@@ -1,8 +1,9 @@
 #!/usr/bin/env python
-"""Modal runs for mference_assistant: the eval of a model (vLLM and the evaluator in one GPU container), the SFT cold
-start, and the CPU gates (ruff and the CPU tests) inside the Halo image. Every function runs this checkout, added
-over ``/workspace`` (``/overlay`` in the vLLM image), not the Halo the image bakes. Async GRPO needs a rollout server
-beside the trainer, which Halo has no Modal recipe for: it runs on Hugging Face Jobs (``launch_assistant_jobs.py grpo``).
+"""Modal runs for mference_assistant: the eval of a model (vLLM in a GPU sandbox of the Halo vLLM image, the evaluator
+in a plain Python function reaching it through the sandbox's tunnel), the SFT cold start, and the CPU gates (ruff and
+the CPU tests) inside the Halo image. Every function runs this checkout, not the Halo the image bakes. Async GRPO needs
+a rollout server beside the trainer, which Halo has no Modal recipe for: it runs on Hugging Face Jobs
+(``launch_assistant_jobs.py grpo``).
 
     modal run scripts/environments/mference_assistant/assistant_modal_app.py::cpu_gates
     modal run scripts/environments/mference_assistant/assistant_modal_app.py::evaluate_model --model Qwen/Qwen3.5-4B
@@ -30,10 +31,12 @@ VLLM_IMAGE = "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0"
 IGNORE = [".git", "**/__pycache__", "data", "checkpoints", "**/*.log", ".venv"]
 RUNS = "/runs"
 HF_SECRET = modal.Secret.from_name(os.environ.get("MODAL_HF_SECRET", "huggingface-secret"))
+TEMPLATE = "jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja"
 TOOL_SERVING = [
     "--enable-auto-tool-choice", "--tool-call-parser", "qwen3_xml", "--reasoning-parser", "qwen3",
-    "--max-model-len", "32768", "--chat-template", "/overlay/jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja",
+    "--max-model-len", "32768",
 ]  # fmt: skip
+VLLM_PORT = 8000
 CPU_TESTS = [
     "tests/cpu/conventions",
     "tests/cpu/config/test_script_help.py",
@@ -63,14 +66,10 @@ gates_image = (
     .env({"PYTHONPATH": "/repo", "TMPDIR": "/tmp"})
     .add_local_dir(REPO, "/repo", copy=True, ignore=IGNORE)
 )
-# The vLLM image's interpreter is python3 (3.12, with its packages); Modal's runtime starts ``python``.
-vllm_image = (
-    modal.Image.from_registry(VLLM_IMAGE)
-    .entrypoint([])
-    .run_commands('ln -sf "$(command -v python3)" /usr/local/bin/python')
-    .env({"HF_HOME": f"{RUNS}/hf"})
-    .add_local_dir(REPO, "/overlay", ignore=IGNORE)
-)
+# The vLLM image runs only as a sandbox, which needs no Modal runtime inside it (the image carries none of its
+# packages); the evaluator, standard library only, runs beside it on plain Python.
+vllm_image = modal.Image.from_registry(VLLM_IMAGE).entrypoint([]).env({"HF_HOME": f"{RUNS}/hf"})
+eval_image = modal.Image.debian_slim(python_version="3.12").add_local_dir(REPO, "/overlay", ignore=IGNORE)
 
 
 @app.function(image=gates_image, cpu=8.0, memory=32768, timeout=3600)
@@ -89,48 +88,64 @@ def cpu_gates() -> None:
             raise RuntimeError(f"{' '.join(command)} exited {code}")
 
 
-@app.function(image=vllm_image, gpu="H100", volumes={RUNS: volume}, secrets=[HF_SECRET], timeout=4 * 3600)
+def _record_server(server: modal.Sandbox, log: pathlib.Path, exit_file: pathlib.Path) -> None:
+    """Copies the server's output to ``log``, then writes its exit code to ``exit_file``, which the evaluator watches,
+    so a server that dies stops the run at once."""
+    with log.open("w") as handle:
+        for line in server.stdout:
+            handle.write(line)
+            handle.flush()
+    server.wait(raise_on_termination=False)
+    exit_file.write_text(f"{server.returncode}\n")
+
+
+@app.function(image=eval_image, volumes={RUNS: volume}, secrets=[HF_SECRET], timeout=4 * 3600)
 def evaluate_model(
     model: str = "Qwen/Qwen3.5-4B", run_name: str = "qwen3.5-4b-baseline", seeds: int = 3, thinking: str = "off"
 ) -> dict:
-    """Serves ``model`` with vLLM in this container and scores it; returns the report."""
+    """Serves ``model`` with vLLM in an H100 sandbox and scores it from this container; returns the report."""
     out = pathlib.Path(RUNS) / run_name
     out.mkdir(parents=True, exist_ok=True)
     exit_file = out / "vllm.exit"
     exit_file.unlink(missing_ok=True)
-    with (out / "vllm.log").open("w") as log:
-        server = subprocess.Popen(
-            ["vllm", "serve", model, "--port", "8000", *TOOL_SERVING], stdout=log, stderr=subprocess.STDOUT
+    template = pathlib.Path(RUNS) / "templates" / pathlib.Path(TEMPLATE).name
+    template.parent.mkdir(parents=True, exist_ok=True)
+    template.write_text((pathlib.Path("/overlay") / TEMPLATE).read_text())
+    volume.commit()
+    serve = ["vllm", "serve", model, "--port", str(VLLM_PORT), *TOOL_SERVING, "--chat-template", str(template)]
+    server = modal.Sandbox.create(
+        "bash", "-c", " ".join(serve) + " 2>&1",
+        image=vllm_image, gpu="H100", volumes={RUNS: volume}, secrets=[HF_SECRET],
+        encrypted_ports=[VLLM_PORT], timeout=4 * 3600,
+    )  # fmt: skip
+    threading.Thread(target=_record_server, args=(server, out / "vllm.log", exit_file), daemon=True).start()
+    try:
+        base_url = server.tunnels()[VLLM_PORT].url.rstrip("/") + "/v1"
+        subprocess.run(
+            [
+                sys.executable,
+                "/overlay/scripts/environments/mference_assistant/evaluate_assistant.py",
+                "--base-url",
+                base_url,
+                "--model",
+                model,
+                "--out",
+                str(out),
+                "--seeds",
+                str(seeds),
+                "--thinking",
+                thinking,
+                "--wait-for-server",
+                "1800",
+                "--server-exit-file",
+                str(exit_file),
+                "--save-episodes",
+            ],  # fmt: skip
+            check=True,
+            env={**os.environ, "PYTHONPATH": "/overlay"},
         )
-        # Records the server's exit code, so the evaluator stops waiting the moment vLLM dies.
-        threading.Thread(target=lambda: exit_file.write_text(f"{server.wait()}\n"), daemon=True).start()
-        try:
-            subprocess.run(
-                [
-                    sys.executable,
-                    "/overlay/scripts/environments/mference_assistant/evaluate_assistant.py",
-                    "--base-url",
-                    "http://127.0.0.1:8000/v1",
-                    "--model",
-                    model,
-                    "--out",
-                    str(out),
-                    "--seeds",
-                    str(seeds),
-                    "--thinking",
-                    thinking,
-                    "--wait-for-server",
-                    "1800",
-                    "--server-exit-file",
-                    str(exit_file),
-                    "--save-episodes",
-                ],  # fmt: skip
-                check=True,
-                env={**os.environ, "PYTHONPATH": "/overlay"},
-            )
-        finally:
-            server.terminate()
-            server.wait(timeout=120)
+    finally:
+        server.terminate()
     volume.commit()
     return json.loads((out / "report.json").read_text())
 
