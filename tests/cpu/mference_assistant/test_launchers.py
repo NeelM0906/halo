@@ -75,6 +75,7 @@ def test_eval_serves_and_scores_in_one_job():
     assert shlex.split(script)  # one well-formed shell string
 
 
+@pytest.mark.skipif(not (REPO_ROOT / ".git").exists(), reason="staging archives a git checkout; this tree has no .git")
 def test_staging_copies_the_committed_tree(tmp_path):
     staged = launch.stage_code(tmp_path / "stage")
     head = subprocess.check_output(["git", "ls-files"], cwd=REPO_ROOT, text=True).split()

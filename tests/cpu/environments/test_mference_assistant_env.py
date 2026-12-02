@@ -7,6 +7,7 @@ import ast
 import json
 
 import pytest
+import transformers.training_args
 
 from halo.configs.grpo_environmental import EnvironmentConfig
 from halo.configs.parser import HaloArgumentParser
@@ -130,6 +131,13 @@ def test_a_row_without_its_task_is_refused(env):
         env.reset(["hello"], [{}])
 
 
+@pytest.fixture
+def bf16_capable(monkeypatch):
+    """``bf16`` is checked against a GPU in ``TrainingArguments.__post_init__``; report a bf16-capable device, as the
+    shipped examples' parse test does, so the recipes parse on a CPU host."""
+    monkeypatch.setattr(transformers.training_args, "is_torch_bf16_gpu_available", lambda: True)
+
+
 def _parser(script: str) -> HaloArgumentParser:
     module = load_script_module(
         f"scripts/training/{script}", "mference_" + script.replace("/", "_")[:-3], register=True
@@ -147,7 +155,7 @@ def _parser(script: str) -> HaloArgumentParser:
     ("recipe", "script"),
     [("grpo-qwen3.5-4b.yaml", "grpo/environmental.py"), ("sft-qwen3.5-4b.yaml", "sft.py")],
 )
-def test_recipes_parse_against_their_entry_scripts(isolated_registry, recipe, script):
+def test_recipes_parse_against_their_entry_scripts(isolated_registry, bf16_capable, recipe, script):
     register_environment(ENVIRONMENT_TYPE, build_mference_assistant)
     path = REPO_ROOT / "mference_assistant" / "recipes" / recipe
     parsed = _parser(script).parse_yaml_file(str(path))
