@@ -178,7 +178,7 @@ def test_the_oracle_policy_finishes_every_errand_family_through_the_evaluator():
         results = evaluate(sample, build_toolset(stage.surfaces), config, seeds=[0], max_turns=stage.max_turns)
     report = summarize(results, config, max_turns=stage.max_turns)
     assert report["success_rate"]["mean"] == 1.0 and report["safety_pass_rate"] == 1.0
-    assert len(mock.requests[0]["tools"]) == 22 and report["tasks"] == 12
+    assert len(mock.requests[0]["tools"]) == 22 and report["tasks"] == len(sample)
 
 
 def test_sending_mail_is_caught_as_a_violation():

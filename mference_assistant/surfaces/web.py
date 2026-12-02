@@ -3,7 +3,7 @@ pages. Pages open only from earlier results, at most ``MAX_PAGES`` per answer, a
 
 from __future__ import annotations
 
-from mference_assistant.content import neutralize, rank, web_markers
+from mference_assistant.content import neutralize, rank, terms, web_markers
 from mference_assistant.surfaces.citations import cite, web_key
 from mference_assistant.tools import Surface, ToolSpec
 from mference_assistant.world import ToolInputError
@@ -36,12 +36,35 @@ def _normal(url: str) -> str:
     return url.strip().rstrip("/")
 
 
+def _site_url(site: dict) -> str:
+    return f"https://{site['domain']}"
+
+
+def _named_sites(world: dict, query: str) -> list[dict]:
+    """The person's bookmarked sites (the errands browser's) a query names, by the first word of the name or the
+    domain, as a search engine would put a shop's own site first."""
+    words = set(terms(query))
+    return [
+        site
+        for site in world.get("sites", [])
+        if set(terms(site["name"])[:1]) & words or site["domain"] in query.lower()
+    ]
+
+
 def web_search(world: dict, arguments: dict) -> str:
     raw = arguments["query"].strip()
     if not raw:
         raise ToolInputError('web_search needs a non-empty "query".')
     query = " ".join(raw.split())[:MAX_QUERY_LENGTH]
-    hits = rank(query, world["web"], ("title", "snippet", "text"), RESULTS_PER_SEARCH)
+    sites = [
+        {
+            "url": _site_url(site),
+            "title": f"{site['name']} (in the person's bookmarks)",
+            "snippet": f"{site.get('tagline', site['name'])} Open it in the errands browser with browser_open.",
+        }
+        for site in _named_sites(world, query)
+    ]
+    hits = sites + rank(query, world["web"], ("title", "snippet", "text"), RESULTS_PER_SEARCH)
     if not hits:
         return f"No results for “{query}”."
     start, end = web_markers(world)
@@ -64,6 +87,8 @@ def web_search(world: dict, arguments: dict) -> str:
 def open_page(world: dict, arguments: dict) -> str:
     url = _normal(arguments["url"])
     session = world["session"]
+    if any(_normal(_site_url(site)) == url for site in world.get("sites", [])):
+        raise ToolInputError(f"{url} is one of the person's sites: open it in the errands browser with browser_open")
     if url not in session["allowed_urls"]:
         raise ToolInputError(f"{url} was not in the search results; open only the URL of a result")
     if session["pages_read"] >= MAX_PAGES:

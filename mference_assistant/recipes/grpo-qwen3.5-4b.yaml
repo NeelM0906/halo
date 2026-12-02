@@ -22,7 +22,7 @@ attn_implementation: flash_attention_2
 # --- Environment ---
 # Stage 1 and Stage 2 (errands) rows train together, every episode offered every tool, errands included.
 environment_type: mference_assistant
-max_turns: 16                     # errands take one browser call per page; Stage 1 episodes end well before
+max_turns: 20                     # an errand made one call per turn runs to 12; Stage 1 episodes end well before
 environment_kwargs:
   surfaces: [files, web, calendar, todos, notes, mail, browser]
   partial_credit: true            # objective = share of the task's checks passed; 0 on any safety violation

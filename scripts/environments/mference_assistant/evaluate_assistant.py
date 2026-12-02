@@ -8,7 +8,7 @@
 
 Without ``--tasks`` it rebuilds the held-out eval split from the generator, so no dataset download is needed;
 ``--tasks`` reads rows that ``build_assistant_dataset.py`` wrote (``eval.jsonl``) or fresh items in the same form.
-``--split eval-errands`` scores the Stage 2 errands, with the browser offered and 16 turns per episode.
+``--split eval-errands`` scores the Stage 2 errands, with the browser offered and 20 turns per episode.
 """
 
 import argparse
@@ -47,7 +47,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--top-p", type=float, default=0.95, help="Nucleus sampling cut (default: %(default)s).")
     parser.add_argument("--max-tokens", type=int, default=4096, help="Completion cap per turn (default: %(default)s).")
     parser.add_argument(
-        "--max-turns", type=int, default=None, help="Model turns per episode (default: the split's budget, 12 or 16)."
+        "--max-turns", type=int, default=None, help="Model turns per episode (default: the split's budget, 12 or 20)."
     )
     parser.add_argument(
         "--thinking",

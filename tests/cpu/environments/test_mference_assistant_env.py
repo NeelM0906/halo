@@ -200,7 +200,7 @@ def test_recipes_parse_against_their_entry_scripts(isolated_registry, bf16_capab
     if environment is not None:
         built = build_environment(environment.environment_type, environment.to_env_config())
         names = [tool["function"]["name"] for tool in json.loads(json.dumps(built.get_tools_schema()))]
-        assert built.max_turns == 16 and "browser_click" in names and "search_files" in names
+        assert built.max_turns == 20 and "browser_click" in names and "search_files" in names
 
 
 if __name__ == "__main__":

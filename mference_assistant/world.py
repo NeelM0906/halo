@@ -21,14 +21,15 @@ class ToolInputError(ValueError):
 
 def new_session() -> dict:
     """Per-answer state. ``browser`` is the open page, its numbered elements, the values typed into page fields that
-    are not a site's saved state (search boxes, quantities, option pickers) and every URL shown."""
+    are not a site's saved state (search boxes, quantities, option pickers), every URL shown and every press of a
+    site's final button (placing an order, booking, submitting), kept even if a later click undoes its effect."""
     return {
         "citations": {},
         "pages_read": 0,
         "allowed_urls": [],
         "calls": 0,
         "trace": [],
-        "browser": {"url": "", "elements": [], "fields": {}, "notice": "", "visited": []},
+        "browser": {"url": "", "elements": [], "fields": {}, "notice": "", "visited": [], "commits": []},
     }
 
 

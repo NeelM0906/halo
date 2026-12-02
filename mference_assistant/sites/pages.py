@@ -16,6 +16,11 @@ def button(label: str, action: str, **params) -> dict:
     return {"kind": "button", "label": label, "action": action, **params}
 
 
+def final_button(label: str, action: str) -> dict:
+    """The button that places an order, books or submits: the browser records every press of it."""
+    return {**button(label, action), "final": True}
+
+
 def checkbox(label: str, checked: bool, action: str, **params) -> dict:
     return {"kind": "checkbox", "label": label, "checked": checked, "action": action, **params}
 
@@ -51,7 +56,6 @@ def require_form(world: dict, site: dict, form: str) -> dict:
             "form": form,
             "values": {},
             "checks": {},
-            "committed": False,
         }
         world.setdefault("forms", []).append(item)
     return item

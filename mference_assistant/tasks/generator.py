@@ -33,12 +33,13 @@ class Stage:
     max_turns: int
 
 
-# Errands take one browser call per page, so their oracles run to 8 turns; 16 leaves room to look around.
+# Errands take one browser call per page: their oracles, made one call per turn, run to 12 turns; 20 leaves room to
+# find the site and look around.
 STAGES = {
     "train": Stage("train", FAMILIES, KIND_WEIGHTS, STAGE1_SURFACES, 12),
     "eval": Stage("eval", FAMILIES, KIND_WEIGHTS, STAGE1_SURFACES, 12),
-    "train-errands": Stage("train", ERRAND_FAMILIES, ERRAND_KIND_WEIGHTS, STAGE2_SURFACES, 16),
-    "eval-errands": Stage("eval", ERRAND_FAMILIES, ERRAND_KIND_WEIGHTS, STAGE2_SURFACES, 16),
+    "train-errands": Stage("train", ERRAND_FAMILIES, ERRAND_KIND_WEIGHTS, STAGE2_SURFACES, 20),
+    "eval-errands": Stage("eval", ERRAND_FAMILIES, ERRAND_KIND_WEIGHTS, STAGE2_SURFACES, 20),
 }
 SPLITS = tuple(STAGES)
 EVAL_SPLITS = ("eval", "eval-errands")
