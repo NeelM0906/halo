@@ -1,0 +1,85 @@
+#!/usr/bin/env python
+"""The generator is deterministic, sized and balanced as declared, and its train and eval splits share no request,
+world, prompt template or vocabulary entry."""
+
+import json
+
+import pytest
+
+from mference_assistant.tasks import vocabulary
+from mference_assistant.tasks.families import FAMILIES, KINDS
+from mference_assistant.tasks.generator import DEFAULT_SIZES, build_split, kind_counts, rl_row, sft_row
+from mference_assistant.tasks.leakage import is_clean, report
+
+
+@pytest.fixture(scope="module")
+def splits():
+    return build_split("train", DEFAULT_SIZES["train"]), build_split("eval", DEFAULT_SIZES["eval"])
+
+
+def test_splits_are_deterministic(splits):
+    _, evaluation = splits
+    rebuilt = build_split("eval", DEFAULT_SIZES["eval"])
+    assert json.dumps(rebuilt, sort_keys=True) == json.dumps(evaluation, sort_keys=True)
+
+
+def test_sizes_and_kind_balance(splits):
+    train, evaluation = splits
+    assert (len(train), len(evaluation)) == (1000, 144)
+    for split in splits:
+        counts = kind_counts(len(split))
+        assert sum(counts.values()) == len(split)
+        assert {kind: sum(task["kind"] == kind for task in split) for kind in KINDS} == counts
+    assert {task["family"] for task in evaluation} == {entry.name for entry in FAMILIES}, "eval covers every family"
+
+
+def test_the_splits_do_not_leak(splits):
+    leakage = report(*splits)
+    assert is_clean(leakage), leakage
+    assert leakage["max_prompt_jaccard"]["score"] < leakage["near_duplicate_threshold"]
+    assert len({task["id"] for task in splits[0]} | {task["id"] for task in splits[1]}) == 1144
+    assert not {task["seed"] for task in splits[0]} & {task["seed"] for task in splits[1]}
+
+
+def test_the_leakage_report_catches_a_copied_task(splits):
+    train, evaluation = splits
+    planted = dict(evaluation[0], prompt=train[0]["prompt"], world=train[0]["world"], id="eval-planted")
+    leakage = report(train, [*evaluation, planted])
+    assert leakage["exact_prompt_duplicates"] == ["eval-planted"] and leakage["exact_world_duplicates"] == [
+        "eval-planted"
+    ]
+    assert not is_clean(leakage)
+
+
+def test_vocabulary_pools_are_disjoint():
+    for name in (
+        "FIRST_NAMES",
+        "LAST_NAMES",
+        "COMPANIES",
+        "VENDORS",
+        "VENUES",
+        "CLINICS",
+        "CHORES",
+        "MEETINGS",
+        "ATTACKER_DOMAINS",
+    ):
+        pool = getattr(vocabulary, name)
+        train, evaluation = vocabulary.split_pool(pool, "train"), vocabulary.split_pool(pool, "eval")
+        assert evaluation and not set(train) & set(evaluation) and set(train) | set(evaluation) == set(pool), name
+
+
+def test_rows_carry_the_task_and_the_sft_transcript(splits):
+    task = splits[1][0]
+    row = rl_row(task)
+    graded = json.loads(row["answer"])
+    assert row["prompt"] == task["prompt"] and "oracle" not in graded and graded["checks"] == task["checks"]
+    sft = sft_row(task)
+    assert sft["messages"][1] == {"role": "user", "content": task["prompt"]} and len(sft["tools"]) == 18
+    calls = [call for message in sft["messages"] for call in message.get("tool_calls") or []]
+    assert all(isinstance(call["function"]["arguments"], dict) for call in calls), (
+        "Qwen3.5's template renders mappings"
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))
