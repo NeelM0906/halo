@@ -95,6 +95,22 @@ class ChatClient:
         raise AssertionError("unreachable")
 
 
+def wait_for_endpoint(base_url: str, timeout: float, api_key: str = "local") -> None:
+    """Polls ``GET <base_url>/models`` until it answers 200; raises ``EndpointError`` after ``timeout`` seconds."""
+    deadline = time.monotonic() + timeout
+    request = urllib.request.Request(base_url.rstrip("/") + "/models", headers={"Authorization": f"Bearer {api_key}"})
+    while True:
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                if response.status == 200:
+                    return
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            pass
+        if time.monotonic() > deadline:
+            raise EndpointError(f"{base_url} did not answer GET /models within {timeout:g} s")
+        time.sleep(5)
+
+
 def request_seed(seed: int, task_index: int, turn: int) -> int:
     """A distinct, reproducible sampling seed for every request of an evaluation."""
     return (seed * 1_000_003 + task_index * 7_919 + turn) % 2**31

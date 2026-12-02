@@ -17,7 +17,7 @@ import os
 import pathlib
 
 from mference_assistant.catalog import STAGE1_SURFACES, build_toolset
-from mference_assistant.evaluation import EndpointConfig, evaluate, markdown, summarize
+from mference_assistant.evaluation import EndpointConfig, evaluate, markdown, summarize, wait_for_endpoint
 from mference_assistant.tasks.generator import DEFAULT_SIZES, build_split
 
 
@@ -66,6 +66,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--timeout", type=float, default=300.0, help="Seconds per request (default: %(default)s).")
     parser.add_argument("--all-or-nothing", action="store_true", help="Score the objective without partial credit.")
     parser.add_argument("--save-episodes", action="store_true", help="Also write every transcript to episodes.jsonl.")
+    parser.add_argument(
+        "--wait-for-server",
+        type=float,
+        default=0.0,
+        help="Seconds to wait for the endpoint's /models to answer before starting; 0 = do not wait.",
+    )
     return parser.parse_args()
 
 
@@ -94,6 +100,8 @@ def main() -> None:
         timeout=args.timeout,
         extra_body=json.loads(args.extra_body),
     )
+    if args.wait_for_server:
+        wait_for_endpoint(args.base_url, args.wait_for_server, args.api_key)
     tasks = _load_tasks(args)
     toolset = build_toolset(tuple(args.surfaces))
     results = evaluate(

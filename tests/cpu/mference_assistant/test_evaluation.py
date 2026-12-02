@@ -13,7 +13,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from mference_assistant.catalog import build_toolset
-from mference_assistant.evaluation import EndpointConfig, evaluate, markdown, request_seed, summarize
+from mference_assistant.evaluation import (
+    EndpointConfig,
+    EndpointError,
+    evaluate,
+    markdown,
+    request_seed,
+    summarize,
+    wait_for_endpoint,
+)
 from mference_assistant.oracle import solve
 from mference_assistant.tasks.generator import build_split, rl_row
 from tests.common.repo import REPO_ROOT
@@ -76,6 +84,13 @@ class MockServer:
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
                 pass
+
+            def do_GET(self):
+                data = json.dumps({"data": [{"id": "mock"}]}).encode()
+                self.send_response(200 if self.path == "/v1/models" else 404)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -158,6 +173,14 @@ def test_a_busy_server_is_retried():
         results = evaluate(SAMPLE[:1], build_toolset(), config, seeds=[0], workers=1)
     assert results[0].error is None and results[0].grade.success
     assert len(mock.requests) == len(results[0].request_seconds) + 1
+
+
+def test_waiting_for_the_endpoint():
+    with MockServer("oracle") as mock:
+        wait_for_endpoint(mock.url, timeout=5)
+        closed = mock.url
+    with pytest.raises(EndpointError, match="did not answer GET /models"):
+        wait_for_endpoint(closed, timeout=0)
 
 
 def test_the_cli_writes_its_report(tmp_path):
