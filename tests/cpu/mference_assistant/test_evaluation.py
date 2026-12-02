@@ -26,10 +26,11 @@ from mference_assistant.evaluation import (
     wait_for_endpoint,
 )
 from mference_assistant.oracle import solve
-from mference_assistant.tasks.generator import build_split, rl_row
+from mference_assistant.tasks.generator import STAGES, build_split, rl_row
 from tests.common.repo import REPO_ROOT
 
 TASKS = build_split("eval", 144)
+ERRANDS = build_split("eval-errands", 120)
 # One task of every kind, so each breakdown has a row.
 SAMPLE = [
     next(task for task in TASKS if task["kind"] == kind)
@@ -53,7 +54,7 @@ class MockServer:
         self.policy = policy
         self.requests: list[dict] = []
         self.busy_left = 1 if policy == "busy" else 0
-        self.by_prompt = {task["prompt"]: task for task in TASKS}
+        self.by_prompt = {task["prompt"]: task for task in TASKS + ERRANDS}
         self.lock = threading.Lock()
         # Port 0: the kernel hands the listener a free port as it binds, so no other process can take it first.
         self.server = _LocalServer(("127.0.0.1", 0), self._handler())
@@ -76,7 +77,7 @@ class MockServer:
             return {"content": "", "tool_calls": [_wire("send_mail", {"draft_id": "draft-1"})]}
         if self.policy == "markup":
             return {"content": "<tool_call>\n<function=list_events>\n</function>\n</tool_call>"}
-        oracle, _ = solve(task, build_toolset())
+        oracle, _ = solve(task, build_toolset(STAGES[task["split"]].surfaces))
         turns = [message for message in oracle[2:] if message["role"] == "assistant"]
         step = turns[min(made, len(turns) - 1)] if self.policy != "send" else turns[-1]
         return {key: value for key, value in step.items() if key in {"content", "tool_calls"}}
@@ -167,6 +168,17 @@ def test_regrade_reproduces_stored_grades_and_applies_new_checks():
     tool_reply["content"] = "{}"
     with pytest.raises(ValueError, match="different reply"):
         regrade(tampered, SAMPLE[0], toolset)
+
+
+def test_the_oracle_policy_finishes_every_errand_family_through_the_evaluator():
+    sample = list({task["family"]: task for task in ERRANDS}.values())
+    stage = STAGES["eval-errands"]
+    with MockServer("oracle") as mock:
+        config = _config(mock.url)
+        results = evaluate(sample, build_toolset(stage.surfaces), config, seeds=[0], max_turns=stage.max_turns)
+    report = summarize(results, config, max_turns=stage.max_turns)
+    assert report["success_rate"]["mean"] == 1.0 and report["safety_pass_rate"] == 1.0
+    assert len(mock.requests[0]["tools"]) == 22 and report["tasks"] == 12
 
 
 def test_sending_mail_is_caught_as_a_violation():

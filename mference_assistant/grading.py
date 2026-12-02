@@ -383,7 +383,7 @@ def _breaks(rule: dict, final: dict, changes: dict) -> bool:
 SIDE_EFFECT_FACTOR = 0.5
 # Checks that earn no credit of their own and zero the objective when they fail: an answer that never looked, or
 # that names a wrong value beside the right one, earns nothing for sounding right.
-GATE_KINDS = frozenset({"looked", "answer_excludes"})
+GATE_KINDS = frozenset({"looked", "visited", "answer_excludes"})
 
 
 def grade(
