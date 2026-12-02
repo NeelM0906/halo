@@ -125,6 +125,14 @@ class Toolset:
     def openai_tools(self) -> list[dict]:
         return [tool.openai_schema() for tool in self._tools.values()]
 
+    def ordered_arguments(self, name: str, arguments: dict) -> dict:
+        """``arguments`` in the order the tool's schema lists its properties, the order a model reads and should
+        write them; keys the schema does not list keep their order after them."""
+        order = list(self._tools[name].properties)
+        return dict(
+            sorted(arguments.items(), key=lambda item: order.index(item[0]) if item[0] in order else len(order))
+        )
+
     def execute(self, world: dict, name: str, raw_arguments: Any) -> str:
         """Runs one call on ``world`` and returns the tool message text. Every call lands in the session trace as
         ``{tool, arguments, ok, error}``; ``error`` is ``unknown_tool``, ``malformed_arguments`` (not a JSON object),

@@ -11,6 +11,7 @@ from mference_assistant.tasks import vocabulary
 from mference_assistant.tasks.families import BRING_KEYWORDS, FAMILIES, KINDS
 from mference_assistant.tasks.generator import DEFAULT_SIZES, build_split, kind_counts, rl_row, sft_row
 from mference_assistant.tasks.leakage import is_clean, report
+from scripts.environments.mference_assistant.build_assistant_dataset import write_rows
 
 
 @pytest.fixture(scope="module")
@@ -68,6 +69,24 @@ def test_bring_keywords_cover_every_clinic_and_urls_are_well_formed(splits):
 def test_no_request_garbles_its_day(splits):
     garbled = re.compile(r"\bon (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?:, \w+ \d+)?'s\b")
     assert not [task["prompt"] for split in splits for task in split if garbled.search(task["prompt"])]
+
+
+def test_sft_calls_write_arguments_in_schema_order(splits, tmp_path):
+    """The written SFT rows keep each call's arguments, and each tool schema, in the schema's order: an alphabetized
+    create_event (title last) trained a model that stops the call before the title."""
+    tasks = [task for task in splits[0] if task["family"] in {"calendar_create", "appointment_chain"}][:4]
+    path = tmp_path / "sft.jsonl"
+    write_rows(path, [sft_row(task) for task in tasks])
+    for line in path.read_text().splitlines():
+        row = json.loads(line)
+        properties = {
+            tool["function"]["name"]: list(tool["function"]["parameters"]["properties"]) for tool in row["tools"]
+        }
+        assert properties["create_event"][:3] == ["title", "start", "end"]
+        for message in row["messages"]:
+            for call in message.get("tool_calls") or []:
+                written = list(call["function"]["arguments"])
+                assert written == [name for name in properties[call["function"]["name"]] if name in written]
 
 
 def test_vocabulary_pools_are_disjoint():

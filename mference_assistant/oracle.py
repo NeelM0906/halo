@@ -38,6 +38,7 @@ def solve(task: dict, toolset: Toolset, arguments_as_text: bool = True) -> tuple
     world = build_episode_world(task["world"])
     messages = opening_messages(task, world, toolset)
     for turn, step in enumerate(task["oracle"]["steps"]):
+        step = [{**call, "arguments": toolset.ordered_arguments(call["name"], call["arguments"])} for call in step]
         calls = [
             {
                 "id": f"call_{turn}_{index}",

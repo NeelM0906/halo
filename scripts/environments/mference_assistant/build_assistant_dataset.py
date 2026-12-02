@@ -35,8 +35,10 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def _write(path: pathlib.Path, rows: list[dict]) -> str:
-    text = "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows)
+def write_rows(path: pathlib.Path, rows: list[dict]) -> str:
+    """Writes ``rows`` as JSONL and returns the file's SHA-256."""
+    # Key order is data here: a transcript's call arguments and its tool schemas train in the order they are written.
+    text = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
     path.write_text(text, encoding="utf-8")
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -51,9 +53,9 @@ def main() -> None:
         raise SystemExit("the train and eval splits leak into each other; nothing was written")
     args.out.mkdir(parents=True, exist_ok=True)
     digests = {
-        "train.jsonl": _write(args.out / "train.jsonl", [rl_row(task) for task in train]),
-        "eval.jsonl": _write(args.out / "eval.jsonl", [rl_row(task) for task in evaluation]),
-        "sft_train.jsonl": _write(
+        "train.jsonl": write_rows(args.out / "train.jsonl", [rl_row(task) for task in train]),
+        "eval.jsonl": write_rows(args.out / "eval.jsonl", [rl_row(task) for task in evaluation]),
+        "sft_train.jsonl": write_rows(
             args.out / "sft_train.jsonl", [sft_row(task, tuple(args.surfaces)) for task in train]
         ),
     }
