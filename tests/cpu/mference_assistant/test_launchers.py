@@ -22,6 +22,7 @@ def _args(job: str, **overrides) -> argparse.Namespace:
         "model": "Qwen/Qwen3.5-4B",
         "run_name": "baseline",
         "flavor": "h200",
+        "train_flavor": "rtx-pro-6000",
         "timeout": "4h",
         "seeds": 3,
         "thinking": "off",
@@ -40,7 +41,9 @@ def test_every_job_runs_the_staged_checkout_and_names_real_paths(job):
         assert "hf://buckets/someone/halo-runs:/outputs" in command
         script = _script(command)
         image = command[command.index("--") - 1]
-        if image == launch.HALO_IMAGE:
+        if image == launch.TRAIN_IMAGE:
+            assert command[command.index("--flavor") + 1] == "rtx-pro-6000"
+            assert launch.TRAIN_ATTENTION in _script(command), "the RTX PRO 6000 runs SDPA attention"
             assert script.startswith("set -euo pipefail; cp -a /overlay/. /workspace/ && cd /workspace")
         for path in re.findall(r"(?:/overlay/|\b)((?:scripts|mference_assistant|jinja-templates)/[\w./-]+)", script):
             assert (REPO_ROOT / path).exists(), f"{job} names {path}, which the checkout does not have"

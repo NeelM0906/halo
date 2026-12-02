@@ -18,7 +18,11 @@ import subprocess
 import sys
 import tempfile
 
-HALO_IMAGE = "public.ecr.aws/whitecircle/halo:hopper-1.3.0"
+# Training runs on Blackwell: on Hopper, fla refuses Qwen3.5's gated-delta backward under the image's Triton (it
+# computes wrong gradients there), and HF Jobs' one Blackwell flavor is the RTX PRO 6000, where Halo's README asks
+# for SDPA attention.
+TRAIN_IMAGE = "public.ecr.aws/whitecircle/halo:blackwell-1.3.0"
+TRAIN_ATTENTION = "--attn_implementation=sdpa"
 VLLM_IMAGE = "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0"
 TEMPLATE = "jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja"
 DATA_DIR = "data/mference_assistant"
@@ -53,7 +57,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--run-name", default="qwen3.5-4b-baseline", help="Folder under /outputs for this run's files."
     )
-    parser.add_argument("--flavor", default="h200", help="GPU flavor of each job (default: %(default)s).")
+    parser.add_argument("--flavor", default="h200", help="GPU flavor of the vLLM jobs (default: %(default)s).")
+    parser.add_argument(
+        "--train-flavor",
+        default="rtx-pro-6000",
+        help="Blackwell GPU flavor of the training jobs (default: %(default)s).",
+    )
     parser.add_argument("--timeout", default="4h", help="Job timeout, as hf jobs reads it (default: %(default)s).")
     parser.add_argument("--seeds", type=int, default=3, help="Eval seeds (default: %(default)s).")
     parser.add_argument("--thinking", choices=("on", "off"), default="off", help="Eval thinking mode (default: off).")
@@ -81,8 +90,20 @@ def _job(
     group: str = "",
     alias: str = "",
     env: tuple[str, ...] = (),
+    flavor: str = "",
 ) -> list[str]:
-    spec = ["hf", "jobs", "run", "--detach", "--name", name, "--flavor", args.flavor, "--timeout", args.timeout]
+    spec = [
+        "hf",
+        "jobs",
+        "run",
+        "--detach",
+        "--name",
+        name,
+        "--flavor",
+        flavor or args.flavor,
+        "--timeout",
+        args.timeout,
+    ]
     if group:
         spec += ["--network-group", group]
     if alias:
@@ -123,20 +144,22 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     if args.job == "sft":
         script = (
             f"{_TO_WORKSPACE} && {BUILD_DATA} && python scripts/training/sft.py {SFT_RECIPE} "
-            f"--model_name_or_path={model} --output_dir={out}/sft"
+            f"--model_name_or_path={model} --output_dir={out}/sft {TRAIN_ATTENTION}"
         )
-        return [_job(args, f"mference-sft-{args.run_name}", HALO_IMAGE, _shell(script), stage)]
+        return [
+            _job(args, f"mference-sft-{args.run_name}", TRAIN_IMAGE, _shell(script), stage, flavor=args.train_flavor)
+        ]
     group = f"mference-grpo-{args.run_name}"
     server = f"vllm serve {model} --port 8000 {TOOL_SERVING} {WEIGHT_SYNC_SERVING}"
     trainer = (
         f"{_TO_WORKSPACE} && {BUILD_DATA} && torchrun --nproc_per_node=1 "
         f"scripts/environments/mference_assistant/train_assistant_grpo.py {GRPO_RECIPE} "
         f"--model_name_or_path={model} --rollout_server_url=http://${{HF_NETWORK_GROUP_PREFIX}}vllm:8000 "
-        f"--output_dir={out}/grpo"
+        f"--output_dir={out}/grpo {TRAIN_ATTENTION}"
     )
     return [
         _job(args, f"{group}-vllm", VLLM_IMAGE, _shell(server), stage, group=group, alias="vllm", env=SYNC_SERVER_ENV),
-        _job(args, f"{group}-trainer", HALO_IMAGE, _shell(trainer), stage, group=group),
+        _job(args, f"{group}-trainer", TRAIN_IMAGE, _shell(trainer), stage, group=group, flavor=args.train_flavor),
     ]
 
 

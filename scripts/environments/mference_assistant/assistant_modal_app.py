@@ -27,6 +27,8 @@ import modal
 # /root, and the directories it adds come from the image, not from this path.
 REPO = pathlib.Path(__file__).resolve().parents[3] if modal.is_local() else pathlib.Path("/workspace")
 HALO_IMAGE = "public.ecr.aws/whitecircle/halo:hopper-1.3.0"
+# Training runs on Blackwell: on Hopper, fla refuses Qwen3.5's gated-delta backward under the image's Triton.
+TRAIN_IMAGE = "public.ecr.aws/whitecircle/halo:blackwell-1.3.0"
 VLLM_IMAGE = "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0"
 IGNORE = [".git", "**/__pycache__", "data", "checkpoints", "**/*.log", ".venv"]
 RUNS = "/runs"
@@ -46,8 +48,8 @@ CPU_TESTS = [
 
 app = modal.App("mference-assistant")
 volume = modal.Volume.from_name("mference-runs", create_if_missing=True, version=2)
-halo_image = (
-    modal.Image.from_registry(HALO_IMAGE)
+train_image = (
+    modal.Image.from_registry(TRAIN_IMAGE)
     .entrypoint([])
     .env(
         {
@@ -153,7 +155,7 @@ def evaluate_model(
     return json.loads((out / "report.json").read_text())
 
 
-@app.function(image=halo_image, gpu="H200", volumes={RUNS: volume}, secrets=[HF_SECRET], timeout=8 * 3600)
+@app.function(image=train_image, gpu="B200", volumes={RUNS: volume}, secrets=[HF_SECRET], timeout=8 * 3600)
 def sft(model: str = "Qwen/Qwen3.5-4B", run_name: str = "qwen3.5-4b-sft") -> int:
     """Builds the dataset in the container and runs the SFT recipe; the checkpoint lands under ``<run name>/sft``."""
     os.chdir("/workspace")
