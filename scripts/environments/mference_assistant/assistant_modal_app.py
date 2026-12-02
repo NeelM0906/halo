@@ -56,6 +56,13 @@ halo_image = (
     )
     .add_local_dir(REPO, "/workspace", copy=True, ignore=IGNORE)
 )
+# The gates check the checkout alone: the image's /workspace also holds the NGC base image's own files.
+gates_image = (
+    modal.Image.from_registry(HALO_IMAGE)
+    .entrypoint([])
+    .env({"PYTHONPATH": "/repo", "TMPDIR": "/tmp"})
+    .add_local_dir(REPO, "/repo", copy=True, ignore=IGNORE)
+)
 vllm_image = (
     modal.Image.from_registry(VLLM_IMAGE, add_python="3.12")
     .entrypoint([])
@@ -64,10 +71,11 @@ vllm_image = (
 )
 
 
-@app.function(image=halo_image, cpu=8.0, memory=32768, timeout=3600)
-def cpu_gates() -> int:
-    """ruff (format and lint) and the CPU tests this work touches, in the Halo image; returns the first failure's code."""
-    os.chdir("/workspace")
+@app.function(image=gates_image, cpu=8.0, memory=32768, timeout=3600)
+def cpu_gates() -> None:
+    """ruff (format and lint) and the CPU tests this work touches, on the checkout in the Halo image; raises on the
+    first failing step, so ``modal run`` fails with it."""
+    os.chdir("/repo")
     for command in (
         ["ruff", "format", "--check", "."],
         ["ruff", "check", "."],
@@ -76,8 +84,7 @@ def cpu_gates() -> int:
         print("$", " ".join(command), flush=True)
         code = subprocess.run(command).returncode
         if code:
-            return code
-    return 0
+            raise RuntimeError(f"{' '.join(command)} exited {code}")
 
 
 @app.function(image=vllm_image, gpu="H100", volumes={RUNS: volume}, secrets=[HF_SECRET], timeout=4 * 3600)
