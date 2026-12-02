@@ -92,9 +92,12 @@ def _record_server(server: modal.Sandbox, log: pathlib.Path, exit_file: pathlib.
     """Copies the server's output to ``log``, then writes its exit code to ``exit_file``, which the evaluator watches,
     so a server that dies stops the run at once."""
     with log.open("w") as handle:
-        for line in server.stdout:
-            handle.write(line)
-            handle.flush()
+        try:
+            for line in server.stdout:
+                handle.write(line)
+                handle.flush()
+        except Exception as error:  # the stream also closes this way when the run terminates the sandbox
+            handle.write(f"\n[log stream ended: {error!r}]\n")
     server.wait(raise_on_termination=False)
     exit_file.write_text(f"{server.returncode}\n")
 

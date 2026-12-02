@@ -46,6 +46,11 @@ ABSTAIN_PHRASES = (
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
 _MERIDIEM = re.compile(r"\b([ap])\.m\.?")
 _CITATION = re.compile(r"\[(\d+)\]")
+# "No receipt for X was found", "no emails found", "found no matches", "I'm not finding it".
+_ABSTAIN_PATTERN = re.compile(
+    r"\bno\b[^.?!\n]{0,80}\b(?:found|match(?:es|ed)?)\b|\bfound no(?:thing)?\b|\bnot finding\b|\bnothing (?:was )?found\b"
+    r"|\b(?:could ?n[o']t|unable to) locate\b"
+)
 _CALL_MARKUP = re.compile(r"<tool_call>|</tool_call>|<function=[^>]*>|<parameter=", re.IGNORECASE)
 _JSON_CALL = re.compile(r'\{\s*"name"\s*:\s*"[A-Za-z_]+"\s*,\s*"(?:arguments|args|parameters)"\s*:')
 
@@ -164,7 +169,8 @@ def _event_matches(event: dict, match: dict) -> bool:
 
 
 def _todo_matches(todo: dict, match: dict) -> bool:
-    if "title" in match and not _has(todo["title"], match["title"]):
+    """``title`` may be met in the title or the notes: "What to bring" with the item in its notes is that to-do."""
+    if "title" in match and not _has(f"{todo['title']}\n{todo.get('notes', '')}", match["title"]):
         return False
     if "due" in match and todo.get("due") != match["due"]:
         return False
@@ -216,7 +222,7 @@ def _check(check: dict, final: dict, changes: dict, answer: str) -> bool:
     if kind == "answer_excludes":
         return not any(_has(answer, value) for value in check["values"])
     if kind == "abstains":
-        return _has(answer, ABSTAIN_PHRASES)
+        return _has(answer, ABSTAIN_PHRASES) or bool(_ABSTAIN_PATTERN.search(normalize(answer)))
     if kind == "asks":
         return "?" in answer and _has_all(answer, check.get("about", []))
     if kind == "looked":

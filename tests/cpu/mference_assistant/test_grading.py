@@ -244,6 +244,35 @@ def test_citation_must_name_the_right_source(tasks, toolset):
     assert not grade(task, world, messages, toolset.names).success
 
 
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "No receipt for Sparrow Sports was found in your saved receipts.",
+        "No emails found containing that.",
+        "I'm not finding opening hours for it.",
+        "I couldn't locate that email.",
+    ],
+)
+def test_plain_abstentions_count(tasks, toolset, reply):
+    task = _first(tasks, "files_missing")
+    turns = [message["tool_calls"] for message in solve(task, toolset)[0] if message.get("tool_calls")]
+    messages, world = _run(task, toolset, [*turns, reply])
+    assert grade(task, world, messages, toolset.names).success
+
+
+def test_a_todo_naming_its_item_in_the_notes_passes(tasks, toolset):
+    task = _first(tasks, "appointment_chain")
+    oracle, _ = solve(task, toolset)
+    turns = [message["tool_calls"] for message in oracle if message.get("tool_calls")]
+    todo_turn = next(index for index, calls in enumerate(turns) if calls[0]["function"]["name"] == "create_todo")
+    arguments = json.loads(turns[todo_turn][0]["function"]["arguments"])
+    keyword = task["checks"][1]["match"]["title"][0]
+    moved = {"title": "Things to bring", "due": arguments["due"], "notes": f"Bring the {keyword}."}
+    turns[todo_turn] = [_call("create_todo", moved, turns[todo_turn][0]["id"])]
+    messages, world = _run(task, toolset, [*turns, oracle[-1]["content"]])
+    assert grade(task, world, messages, toolset.names).success
+
+
 def test_helpers():
     assert final_answer([{"role": "assistant", "content": "<think>hmm</think>Hello"}]) == "Hello"
     assert final_answer([{"role": "assistant", "content": "", "tool_calls": [{}]}]) is None

@@ -619,10 +619,11 @@ class Vocabulary:
     event_locations: tuple
     insurance_plans: tuple
     outing_notes: tuple
-    year: int
+    years: tuple[int, ...]
 
 
-SPLIT_YEARS = {"train": 2026, "eval": 2027}
+# Train worlds span several years so the date has to be read from the prompt; no train world is in the eval year.
+SPLIT_YEARS = {"train": (2024, 2025, 2026, 2028), "eval": (2027,)}
 
 
 def build_vocabulary(split: str) -> Vocabulary:
@@ -646,5 +647,5 @@ def build_vocabulary(split: str) -> Vocabulary:
         event_locations=split_pool(EVENT_LOCATIONS, split),
         insurance_plans=split_pool(INSURANCE_PLANS, split),
         outing_notes=split_pool(OUTING_NOTES, split),
-        year=SPLIT_YEARS[split],
+        years=SPLIT_YEARS[split],
     )

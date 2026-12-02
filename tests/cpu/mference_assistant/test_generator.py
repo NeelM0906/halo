@@ -7,7 +7,7 @@ import json
 import pytest
 
 from mference_assistant.tasks import vocabulary
-from mference_assistant.tasks.families import FAMILIES, KINDS
+from mference_assistant.tasks.families import BRING_KEYWORDS, FAMILIES, KINDS
 from mference_assistant.tasks.generator import DEFAULT_SIZES, build_split, kind_counts, rl_row, sft_row
 from mference_assistant.tasks.leakage import is_clean, report
 
@@ -49,6 +49,19 @@ def test_the_leakage_report_catches_a_copied_task(splits):
         "eval-planted"
     ]
     assert not is_clean(leakage)
+
+
+def test_train_worlds_span_years_and_never_the_eval_year(splits):
+    train, evaluation = splits
+    train_years = {task["world"]["now"][:4] for task in train}
+    eval_years = {task["world"]["now"][:4] for task in evaluation}
+    assert len(train_years) > 1 and not train_years & eval_years, (train_years, eval_years)
+
+
+def test_bring_keywords_cover_every_clinic_and_urls_are_well_formed(splits):
+    assert set(BRING_KEYWORDS) == {bring for _, _, bring in vocabulary.CLINICS}
+    urls = [page["url"] for split in splits for task in split for page in task["world"]["web"]]
+    assert all(" " not in url for url in urls)
 
 
 def test_vocabulary_pools_are_disjoint():

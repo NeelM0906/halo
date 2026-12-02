@@ -69,7 +69,7 @@ class WorldBuilder:
         self.rng = rng
         self.vocabulary = vocabulary
         self._used: set = set()
-        start = date(vocabulary.year, 1, 4) + timedelta(days=rng.randrange(0, 320))
+        start = date(rng.choice(vocabulary.years), 1, 4) + timedelta(days=rng.randrange(0, 320))
         clock = datetime(start.year, start.month, start.day, rng.choice((8, 9, 10)), rng.choice((0, 15, 30)))
         self.world: dict = {
             "seed": seed,
