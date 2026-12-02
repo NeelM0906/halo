@@ -1,0 +1,140 @@
+profiled steps 3, window 7180 ms, GPU busy 3247 ms (idle 54.8%), kernels 123042
+GPU ms by phase: backward 1537, forward 920, recompute 794, optimizer 0
+
+Top kernels (total ms, count, % of GPU time):
+       685.4    56580   21.1%  void at::native::vectorized_elementwise_kernel
+       585.9    18267   18.0%  void at::native::elementwise_kernel
+       291.1      288    8.9%  triton_tem_fused_flex_attention_0
+       256.8      144    7.9%  triton_tem_fused_flex_attention_backward_mul_2
+       240.9      864    7.4%  _ZN7cutlass13device_kernelIN2at4cuda6detail25enable_3x_kernel_for_sm10INS_4gemm6kernel13GemmUniversalINS5_17GroupProblemShapeIN4cute5tupleIJiiiEEEEENS5_10collec
+       239.1    12822    7.3%  void at::native::unrolled_elementwise_kernel
+       225.4      474    6.9%  void magma_sgemmEx_kernel
+        96.0     5244    3.0%  void at::native::reduce_kernel
+        59.4      525    1.8%  void gemv2N_kernel
+        37.5        3    1.1%  void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_bf16_128x256_64x3_nn_align2>(cutlass_80_tensorop_bf16_s16816gemm_bf16_128x256_64x3_nn_align2::Params)
+        36.3     2436    1.1%  Memcpy DtoD (Device -> Device)
+        35.5        3    1.1%  void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_bf16_256x128_64x3_tn_align2>(cutlass_80_tensorop_bf16_s16816gemm_bf16_256x128_64x3_tn_align2::Params)
+        31.6     1173    1.0%  void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized
+        30.4      144    0.9%  triton_poi_fused_flex_attention_backward_mul_3
+        24.0      576    0.7%  nvjet_sm100_tst_128x256_64x6_2x2f_2cta_h_bz_TNT
+        19.5     1008    0.6%  nvjet_sm100_tst_128x256_64x6_2x1_2cta_v_bz_NNT
+        18.6      288    0.6%  cutlass3x_sm100_simt_sgemm_f32_f32_f32_f32_f32_64x32x16_1x1x1_3_tnn_align1_bias_f32_relu
+        18.5      291    0.6%  void at::native::vectorized_gather_kernel<16, long>(char*, char*, long*, int, long, long, long, long, bool)
+        18.4     1440    0.6%  nvjet_sm100_tst_128x256_64x6_2x1_2cta_v_bz_TNT
+        15.0     1056    0.5%  void causal_conv1d_channellast_fwd_kernel<Causal_conv1d_channellast_fwd_kernel_traits<128, 4, 64, true, float, c10::BFloat16>, false>(ConvParamsBase)
+        14.3      432    0.4%  _gather_reduce_kernel
+        13.9      918    0.4%  void at::native::(anonymous namespace)::vectorized_layer_norm_kernel
+        13.8      264    0.4%  void gemv2T_kernel_val
+        12.5     1152    0.4%  nvjet_sm100_tst_128x256_64x6_2x2_2cta_h_bz_TNT
+        12.4      528    0.4%  void causal_conv1d_channellast_bwd_kernel
+
+GPU ms by phase | module:
+       301.2  backward | ?CompiledFunctionBackward
+       265.5  backward | ?MulBackward0
+       187.3  forward | EPInkling2LoopMoELayer
+       187.0  recompute | EPInkling2LoopMoELayer
+       183.0  backward | ?BmmBackward0
+       124.3  forward | Inkling2LoopSlidingAttention
+       123.7  recompute | Inkling2LoopSlidingAttention
+       120.4  backward | ?MmBackward0
+       114.9  backward | ?ToCopyBackward0
+       103.1  backward | ?PowBackward0
+        94.5  forward | Inkling2LoopUnweightedRMSNorm
+        86.8  recompute | Inkling2LoopUnweightedRMSNorm
+        83.9  forward | Linear
+        83.3  forward | Inkling2LoopBlockAttentionResidual
+        82.3  recompute | Inkling2LoopBlockAttentionResidual
+        82.1  backward | ?_GroupedMMFunctionBackward
+        54.8  forward | Inkling2LoopMessageAttentionResidual
+        51.9  recompute | Inkling2LoopMessageGate
+        51.8  forward | Inkling2LoopMessageGate
+        48.4  recompute | Linear
+        48.2  forward | Inkling2LoopFullAttention
+        48.0  forward | Inkling2LoopSoftcap
+        47.5  recompute | Inkling2LoopFullAttention
+        39.5  recompute | Inkling2LoopSoftcap
+        36.9  backward | ?ViewBackward0
+        36.0  backward | ?MeanBackward1
+        35.0  backward | ?UnsafeViewBackward0
+        34.4  backward | ?TanhBackward0
+        31.8  backward | ?LinalgVectorNormBackward0
+        31.4  backward | ?DivBackward0
+        28.3  forward | Inkling2LoopShortConvolution
+        28.3  recompute | Inkling2LoopShortConvolution
+        22.4  backward | ?SliceBackward0
+        20.9  forward | Inkling2LoopScaledL2Clip
+        20.9  recompute | Inkling2LoopScaledL2Clip
+        18.8  backward | ?CatBackward0
+        18.1  recompute | (none)
+        16.1  forward | Inkling2LoopDynamicShortConvolution
+        16.1  recompute | Inkling2LoopDynamicShortConvolution
+        15.5  recompute | Inkling2LoopGatedOutputProjection
+
+GPU ms by innermost halo/modeling frame:
+       342.4  halo/models/attention/inkling2_relative_flex.py(137): inkling2_relative_flex_attention
+       181.4  transformers/models/inkling2_loop/modeling_inkling2_loop.py(72): forward
+       165.5  halo/models/families/inkling2.py(48): _block_attention_residual_forward
+       160.7  halo/kernels/grouped_mm.py(34): forward
+       130.6  transformers/models/inkling2_loop/modeling_inkling2_loop.py(768): forward
+        87.5  transformers/models/inkling2_loop/modeling_inkling2_loop.py(756): forward
+        82.7  halo/models/families/inkling2.py(69): _message_gate_forward
+        82.1  halo/kernels/grouped_mm.py(16): grouped_mm_grads
+        62.8  transformers/models/inkling2_loop/modeling_inkling2_loop.py(540): forward
+        54.8  halo/models/families/inkling2.py(80): _message_attention_residual_forward
+        42.0  transformers/models/inkling2_loop/modeling_inkling2_loop.py(1742): forward
+        41.8  transformers/models/inkling2_loop/modeling_inkling2_loop.py(198): forward
+        41.4  transformers/models/inkling2_loop/modeling_inkling2_loop.py(345): forward
+        34.0  halo/models/families/inkling2.py(62): _gate_projection
+        32.8  transformers/models/inkling2_loop/modeling_inkling2_loop.py(414): forward
+        25.9  halo/distributed/expert_parallel/families/inkling2.py(27): _router_logits
+        23.6  transformers/models/inkling2_loop/modeling_inkling2_loop.py(936): forward
+        21.3  transformers/models/inkling2_loop/modeling_inkling2_loop.py(472): forward
+        20.4  transformers/models/inkling2_loop/modeling_inkling2_loop.py(515): forward
+        19.4  halo/model_loading/liger/fused_modules.py(78): native_rms_norm_forward
+
+Host syncs (ms, count): {"cudaEventSynchronize": [0.024, 3], "cudaStreamSynchronize": [48.42, 51], "cudaDeviceSynchronize": [0.011, 1]}
+       9  halo/models/families/inkling2.py(159): crossing_taps <- aten::nonzero
+       9  halo/model_loading/liger/cross_entropy.py(33): liger_cross_entropy <- aten::_local_scalar_dense
+       6  halo/trainers/loop/step_guard.py(205): _maybe_log_save_evaluate <- aten::_local_scalar_dense
+       6  halo/trainers/metrics/world_metrics.py(308): world_sums <- aten::copy_
+       6  halo/models/attention/inkling2_relative_flex.py(130): inkling2_relative_flex_mask <- aten::_local_scalar_dense
+       3  halo/trainers/loop/step_guard.py(133): _settle_device_verdict <- ?
+       3  halo/trainers/metrics/world_metrics.py(219): _all_reduce_columns <- aten::copy_
+       3  transformers/models/inkling2_loop/modeling_inkling2_loop.py(1304): forward <- aten::_local_scalar_dense
+       3  halo/trainers/metrics/token_metrics.py(188): drain_step_work <- aten::copy_
+       3  aten::copy_ <- aten::copy_
+       3  aten::_local_scalar_dense <- aten::_local_scalar_dense
+       1  halo/callbacks/torch_profiler.py(95): on_step_end <- ?
+
+Top CPU ops, inclusive ms (count):
+      4286.9      144  autograd::engine::evaluate_function: CheckpointFunctionBackward
+      4279.1      144  CheckpointFunctionBackward
+      2324.7      144  CheckpointFunction
+       685.4    40671  aten::to
+       649.0    13395  aten::mm
+       633.9    24288  aten::_to_copy
+       559.6     8589  aten::matmul
+       507.8     7011  aten::linear
+       448.9    25953  aten::mul
+       349.6    28464  aten::copy_
+       327.4     4011  autograd::engine::evaluate_function: MmBackward0
+       290.2     4011  MmBackward0
+       240.4    27780  aten::empty_strided
+       223.0     6903  autograd::engine::evaluate_function: ToCopyBackward0
+       222.6     1056  CausalConv1dFn
+       221.1     4995  autograd::engine::evaluate_function: MulBackward0
+       185.0     8511  aten::add
+       172.7     6903  ToCopyBackward0
+       144.7      528  autograd::engine::evaluate_function: CausalConv1dFnBackward
+       143.7      288  _CountingSort
+       136.5      528  CausalConv1dFnBackward
+       131.7     1056  DaoAILab::_causal_conv1d_fwd_cpp
+       131.1     4995  MulBackward0
+       120.7     6018  aten::div
+       114.2     4248  aten::pow
+
+Memory snapshot: peak 66.689 GiB allocated in the window, 52.694 GiB of it allocated before the window (weights, LoRA, optimizer, ...), reserved at end 68.48 GiB
+    10.828 GiB      56  transformers/models/inkling2_loop/modeling_inkling2_loop.py:forward
+     2.955 GiB      56  halo/models/families/inkling2.py:_message_attention_residual_forward
+     0.211 GiB       4  halo/models/families/inkling2.py:_block_attention_residual_forward
+     0.000 GiB       2  halo/model_loading/liger/fused_modules.py:native_rms_norm_forward

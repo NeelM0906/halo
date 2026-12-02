@@ -1,0 +1,9 @@
+{
+ "stamp": "20261202-181907",
+ "row": "inkling2-mini-sft-lora-1gpu",
+ "image": "public.ecr.aws/whitecircle/halo:blackwell-1.3.0",
+ "commit": "db5cca3f2f529557a50dc9c76d116469dfbbdb32",
+ "uncommitted": [
+  "?? scripts/opt_inkling/"
+ ]
+}

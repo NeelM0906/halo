@@ -1,0 +1,81 @@
+GPU kernel ms/step 1083.7; launches/step 41014
+by phase ms/step: {'bwd': 512.4, 'fwd': 306.8, 'recompute': 264.6, 'optimizer': 0.0}
+
+by region (all phases) ms/step, kernels/step, %:
+     230.1    2436  21.2%  attn:flex
+     205.4    4362  19.0%  BlockAttentionResidual
+     116.1    8968  10.7%  MessageGate
+      94.1    1248   8.7%  moe:grouped_mm
+      83.8    2640   7.7%  moe:glue
+      58.8    6890   5.4%  attn:KeyValueProjection
+      45.0    3016   4.1%  attn:QueryProjection
+      44.7     912   4.1%  moe:Softcap
+      38.2     812   3.5%  MessageAttentionResidual
+      32.9    1824   3.0%  attn:GatedOutputProjection
+      30.6    3160   2.8%  attn:RelativePositionBias
+      24.3       3   2.2%  Linear(?)
+      21.0    1632   1.9%  ShortConvolution
+      12.4     432   1.1%  moe:router
+      10.1     799   0.9%  RMSNorm
+       6.6     327   0.6%  other:aten::_to_copy
+       6.1      12   0.6%  Softcap
+       4.8     300   0.4%  other:SlidingLoopDecoderLayer
+       3.9     335   0.4%  other:aten::copy_
+       2.9       6   0.3%  other:ForConditionalGeneration
+       2.4     146   0.2%  other:aten::add
+       1.6     192   0.1%  attn:Linear
+       1.6      19   0.1%  LigerCrossEntropyLoss
+       1.4      78   0.1%  other:SlidingDecoderLayer
+       1.2      24   0.1%  other:aten::unbind
+       0.9      60   0.1%  other:FullLoopDecoderLayer
+       0.9       2   0.1%  other:<built-in function launch>
+       0.7       2   0.1%  other:aten::argmax
+       0.5     240   0.0%  bwd?torch::autograd::AccumulateGrad
+       0.4      27   0.0%  other:TextModel
+
+by phase|region ms/step:
+     118.1    2070  bwd       BlockAttentionResidual
+     115.5    1008  bwd       attn:flex
+      57.5     756  fwd       attn:flex
+      57.1     672  recompute attn:flex
+      55.2    3976  bwd       MessageGate
+      43.9    1152  fwd       BlockAttentionResidual
+      43.3    1140  recompute BlockAttentionResidual
+      32.3     432  fwd       moe:grouped_mm
+      32.2     432  recompute moe:grouped_mm
+      32.2    1104  bwd       moe:glue
+      30.4    2496  fwd       MessageGate
+      30.4    2496  recompute MessageGate
+      29.5     384  bwd       moe:grouped_mm
+      27.2    3252  bwd       attn:KeyValueProjection
+      25.8     768  recompute moe:glue
+      25.8     768  fwd       moe:glue
+      23.9    1416  bwd       attn:QueryProjection
+      20.6     288  fwd       MessageAttentionResidual
+      20.2    1464  bwd       attn:RelativePositionBias
+      18.3     336  bwd       moe:Softcap
+      17.7     524  bwd       MessageAttentionResidual
+      15.8    1830  fwd       attn:KeyValueProjection
+      15.8    1808  recompute attn:KeyValueProjection
+      13.2     288  recompute moe:Softcap
+      13.2     288  fwd       moe:Softcap
+      12.5       2  bwd       Linear(?)
+      11.9     768  bwd       attn:GatedOutputProjection
+      11.8       1  fwd       Linear(?)
+      10.5     800  fwd       attn:QueryProjection
+      10.5     800  recompute attn:QueryProjection
+      10.5     528  fwd       attn:GatedOutputProjection
+      10.5     528  recompute attn:GatedOutputProjection
+       7.7     672  bwd       ShortConvolution
+       6.6     480  recompute ShortConvolution
+       6.6     480  fwd       ShortConvolution
+       6.6     327  bwd       other:aten::_to_copy
+       5.2     848  recompute attn:RelativePositionBias
+       5.2     848  fwd       attn:RelativePositionBias
+       4.3     144  fwd       moe:router
+       4.3     144  recompute moe:router
+       3.9     264  fwd       other:SlidingLoopDecoderLayer
+       3.8     307  recompute other:aten::copy_
+       3.7     144  bwd       moe:router
+       3.6     166  bwd       RMSNorm
+       3.3       6  bwd       Softcap

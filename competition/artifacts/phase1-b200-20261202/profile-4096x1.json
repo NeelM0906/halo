@@ -1,0 +1,1084 @@
+{
+ "trace_summary": {
+  "trace": "/vol/results/profile/20261202-181907/4096x1/trace/trace-cycle1-rank00.trace.json.gz",
+  "profiled_steps": 3,
+  "window_ms": 7179.859,
+  "gpu_busy_ms": 3247.069,
+  "gpu_idle_fraction": 0.5478,
+  "gpu_kernel_ms_total": 3251.181,
+  "gpu_kernel_ms_per_step": 1083.727,
+  "by_phase_ms": {
+   "backward": 1537.053,
+   "forward": 920.331,
+   "recompute": 793.7,
+   "optimizer": 0.097
+  },
+  "top_kernels": [
+   [
+    "void at::native::vectorized_elementwise_kernel",
+    685.372,
+    56580,
+    21.08
+   ],
+   [
+    "void at::native::elementwise_kernel",
+    585.888,
+    18267,
+    18.02
+   ],
+   [
+    "triton_tem_fused_flex_attention_0",
+    291.074,
+    288,
+    8.95
+   ],
+   [
+    "triton_tem_fused_flex_attention_backward_mul_2",
+    256.81,
+    144,
+    7.9
+   ],
+   [
+    "_ZN7cutlass13device_kernelIN2at4cuda6detail25enable_3x_kernel_for_sm10INS_4gemm6kernel13GemmUniversalINS5_17GroupProblemShapeIN4cute5tupleIJiiiEEEEENS5_10collec",
+    240.938,
+    864,
+    7.41
+   ],
+   [
+    "void at::native::unrolled_elementwise_kernel",
+    239.111,
+    12822,
+    7.35
+   ],
+   [
+    "void magma_sgemmEx_kernel",
+    225.38,
+    474,
+    6.93
+   ],
+   [
+    "void at::native::reduce_kernel",
+    96.035,
+    5244,
+    2.95
+   ],
+   [
+    "void gemv2N_kernel",
+    59.428,
+    525,
+    1.83
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_bf16_128x256_64x3_nn_align2>(cutlass_80_tensorop_bf16_s16816gemm_bf16_128x256_64x3_nn_align2::Params)",
+    37.454,
+    3,
+    1.15
+   ],
+   [
+    "Memcpy DtoD (Device -> Device)",
+    36.253,
+    2436,
+    1.12
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_bf16_256x128_64x3_tn_align2>(cutlass_80_tensorop_bf16_s16816gemm_bf16_256x128_64x3_tn_align2::Params)",
+    35.487,
+    3,
+    1.09
+   ],
+   [
+    "void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized",
+    31.572,
+    1173,
+    0.97
+   ],
+   [
+    "triton_poi_fused_flex_attention_backward_mul_3",
+    30.412,
+    144,
+    0.94
+   ],
+   [
+    "nvjet_sm100_tst_128x256_64x6_2x2f_2cta_h_bz_TNT",
+    24.029,
+    576,
+    0.74
+   ],
+   [
+    "nvjet_sm100_tst_128x256_64x6_2x1_2cta_v_bz_NNT",
+    19.487,
+    1008,
+    0.6
+   ],
+   [
+    "cutlass3x_sm100_simt_sgemm_f32_f32_f32_f32_f32_64x32x16_1x1x1_3_tnn_align1_bias_f32_relu",
+    18.59,
+    288,
+    0.57
+   ],
+   [
+    "void at::native::vectorized_gather_kernel<16, long>(char*, char*, long*, int, long, long, long, long, bool)",
+    18.545,
+    291,
+    0.57
+   ],
+   [
+    "nvjet_sm100_tst_128x256_64x6_2x1_2cta_v_bz_TNT",
+    18.422,
+    1440,
+    0.57
+   ],
+   [
+    "void causal_conv1d_channellast_fwd_kernel<Causal_conv1d_channellast_fwd_kernel_traits<128, 4, 64, true, float, c10::BFloat16>, false>(ConvParamsBase)",
+    15.045,
+    1056,
+    0.46
+   ],
+   [
+    "_gather_reduce_kernel",
+    14.312,
+    432,
+    0.44
+   ],
+   [
+    "void at::native::(anonymous namespace)::vectorized_layer_norm_kernel",
+    13.911,
+    918,
+    0.43
+   ],
+   [
+    "void gemv2T_kernel_val",
+    13.786,
+    264,
+    0.42
+   ],
+   [
+    "nvjet_sm100_tst_128x256_64x6_2x2_2cta_h_bz_TNT",
+    12.513,
+    1152,
+    0.38
+   ],
+   [
+    "void causal_conv1d_channellast_bwd_kernel",
+    12.376,
+    528,
+    0.38
+   ],
+   [
+    "_place_kernel",
+    11.767,
+    288,
+    0.36
+   ],
+   [
+    "_weighted_unpermute_bwd_kernel",
+    10.817,
+    144,
+    0.33
+   ],
+   [
+    "nvjet_sm100_tst_256x192_64x4_2x1_2cta_v_bz_NNT",
+    10.489,
+    288,
+    0.32
+   ],
+   [
+    "void at::native::(anonymous namespace)::layer_norm_grad_input_kernel_vectorized",
+    9.701,
+    459,
+    0.3
+   ],
+   [
+    "void gemmk1_kernel",
+    9.455,
+    264,
+    0.29
+   ],
+   [
+    "nvjet_sm100_sgemv_n_128x40_s3_w8_bz_a1b1",
+    9.183,
+    384,
+    0.28
+   ],
+   [
+    "cutlass3x_sm100_simt_sgemm_f32_f32_f32_f32_f32_64x32x16_1x1x1_3_nnn_align1_bias_f32_relu",
+    8.97,
+    144,
+    0.28
+   ],
+   [
+    "triton_poi_fused_flex_attention_backward_mul_0",
+    8.512,
+    144,
+    0.26
+   ],
+   [
+    "void at::native::sbtopk::gatherTopK",
+    7.219,
+    288,
+    0.22
+   ],
+   [
+    "void at::native::(anonymous namespace)::CatArrayBatchedCopy",
+    7.146,
+    72,
+    0.22
+   ],
+   [
+    "cutlass3x_sm100_simt_sgemm_f32_f32_f32_f32_f32_32x32x16_1x1x1_3_tnn_align1_bias_f32_relu",
+    6.926,
+    102,
+    0.21
+   ],
+   [
+    "void gemmSN_TN_kernel",
+    6.504,
+    96,
+    0.2
+   ],
+   [
+    "nvjet_sm100_tst_8x64_64x16_2x2_h_bz_TNN",
+    6.291,
+    1152,
+    0.19
+   ],
+   [
+    "nvjet_sm100_tst_64x32_64x16_1x4_h_bz_TNT",
+    6.145,
+    672,
+    0.19
+   ],
+   [
+    "nvjet_sm100_tst_16x384_64x4_1x4_2cta_h_bz_TNN",
+    6.142,
+    144,
+    0.19
+   ]
+  ],
+  "by_module_ms": [
+   [
+    "EPInkling2LoopMoELayer",
+    374.321
+   ],
+   [
+    "?CompiledFunctionBackward",
+    301.249
+   ],
+   [
+    "?MulBackward0",
+    265.494
+   ],
+   [
+    "Inkling2LoopSlidingAttention",
+    248.027
+   ],
+   [
+    "?BmmBackward0",
+    182.967
+   ],
+   [
+    "Inkling2LoopUnweightedRMSNorm",
+    181.361
+   ],
+   [
+    "Inkling2LoopBlockAttentionResidual",
+    165.533
+   ],
+   [
+    "Linear",
+    132.313
+   ],
+   [
+    "?MmBackward0",
+    120.421
+   ],
+   [
+    "?ToCopyBackward0",
+    114.912
+   ],
+   [
+    "Inkling2LoopMessageGate",
+    103.643
+   ],
+   [
+    "?PowBackward0",
+    103.131
+   ],
+   [
+    "Inkling2LoopFullAttention",
+    95.628
+   ],
+   [
+    "Inkling2LoopSoftcap",
+    87.507
+   ],
+   [
+    "?_GroupedMMFunctionBackward",
+    82.051
+   ],
+   [
+    "Inkling2LoopShortConvolution",
+    56.589
+   ],
+   [
+    "Inkling2LoopMessageAttentionResidual",
+    54.826
+   ],
+   [
+    "Inkling2LoopScaledL2Clip",
+    41.823
+   ],
+   [
+    "?ViewBackward0",
+    36.931
+   ],
+   [
+    "?MeanBackward1",
+    36.043
+   ],
+   [
+    "?UnsafeViewBackward0",
+    34.976
+   ],
+   [
+    "?TanhBackward0",
+    34.405
+   ],
+   [
+    "Inkling2LoopDynamicShortConvolution",
+    32.23
+   ],
+   [
+    "?LinalgVectorNormBackward0",
+    31.821
+   ],
+   [
+    "?DivBackward0",
+    31.376
+   ],
+   [
+    "Inkling2LoopGatedOutputProjection",
+    30.91
+   ],
+   [
+    "(none)",
+    23.759
+   ],
+   [
+    "?SliceBackward0",
+    22.391
+   ],
+   [
+    "Inkling2LoopRMSNorm",
+    19.404
+   ],
+   [
+    "?CatBackward0",
+    18.841
+   ],
+   [
+    "Inkling2LoopL2Clip",
+    16.505
+   ],
+   [
+    "?CausalConv1dFnBackward",
+    13.988
+   ],
+   [
+    "?SigmoidBackward0",
+    13.779
+   ],
+   [
+    "Inkling2LoopSlidingLoopDecoderLayer",
+    11.848
+   ],
+   [
+    "?MoEWeightedUnpermuteBackward",
+    11.151
+   ],
+   [
+    "?FusedRmsNormBackward0",
+    10.775
+   ],
+   [
+    "Inkling2LoopRelativePositionBias",
+    10.489
+   ],
+   [
+    "?UnsqueezeBackward0",
+    10.22
+   ],
+   [
+    "?UnbindBackward0",
+    6.873
+   ],
+   [
+    "?SplitBackward0",
+    6.735
+   ]
+  ],
+  "by_phase_module_ms": [
+   [
+    "backward | ?CompiledFunctionBackward",
+    301.249
+   ],
+   [
+    "backward | ?MulBackward0",
+    265.494
+   ],
+   [
+    "forward | EPInkling2LoopMoELayer",
+    187.313
+   ],
+   [
+    "recompute | EPInkling2LoopMoELayer",
+    187.008
+   ],
+   [
+    "backward | ?BmmBackward0",
+    182.967
+   ],
+   [
+    "forward | Inkling2LoopSlidingAttention",
+    124.331
+   ],
+   [
+    "recompute | Inkling2LoopSlidingAttention",
+    123.696
+   ],
+   [
+    "backward | ?MmBackward0",
+    120.421
+   ],
+   [
+    "backward | ?ToCopyBackward0",
+    114.912
+   ],
+   [
+    "backward | ?PowBackward0",
+    103.131
+   ],
+   [
+    "forward | Inkling2LoopUnweightedRMSNorm",
+    94.55
+   ],
+   [
+    "recompute | Inkling2LoopUnweightedRMSNorm",
+    86.811
+   ],
+   [
+    "forward | Linear",
+    83.9
+   ],
+   [
+    "forward | Inkling2LoopBlockAttentionResidual",
+    83.254
+   ],
+   [
+    "recompute | Inkling2LoopBlockAttentionResidual",
+    82.278
+   ],
+   [
+    "backward | ?_GroupedMMFunctionBackward",
+    82.051
+   ],
+   [
+    "forward | Inkling2LoopMessageAttentionResidual",
+    54.826
+   ],
+   [
+    "recompute | Inkling2LoopMessageGate",
+    51.87
+   ],
+   [
+    "forward | Inkling2LoopMessageGate",
+    51.773
+   ],
+   [
+    "recompute | Linear",
+    48.413
+   ],
+   [
+    "forward | Inkling2LoopFullAttention",
+    48.151
+   ],
+   [
+    "forward | Inkling2LoopSoftcap",
+    47.994
+   ],
+   [
+    "recompute | Inkling2LoopFullAttention",
+    47.477
+   ],
+   [
+    "recompute | Inkling2LoopSoftcap",
+    39.513
+   ],
+   [
+    "backward | ?ViewBackward0",
+    36.931
+   ],
+   [
+    "backward | ?MeanBackward1",
+    36.043
+   ],
+   [
+    "backward | ?UnsafeViewBackward0",
+    34.976
+   ],
+   [
+    "backward | ?TanhBackward0",
+    34.405
+   ],
+   [
+    "backward | ?LinalgVectorNormBackward0",
+    31.821
+   ],
+   [
+    "backward | ?DivBackward0",
+    31.376
+   ],
+   [
+    "forward | Inkling2LoopShortConvolution",
+    28.326
+   ],
+   [
+    "recompute | Inkling2LoopShortConvolution",
+    28.263
+   ],
+   [
+    "backward | ?SliceBackward0",
+    22.391
+   ],
+   [
+    "forward | Inkling2LoopScaledL2Clip",
+    20.918
+   ],
+   [
+    "recompute | Inkling2LoopScaledL2Clip",
+    20.905
+   ],
+   [
+    "backward | ?CatBackward0",
+    18.841
+   ],
+   [
+    "recompute | (none)",
+    18.135
+   ],
+   [
+    "forward | Inkling2LoopDynamicShortConvolution",
+    16.144
+   ],
+   [
+    "recompute | Inkling2LoopDynamicShortConvolution",
+    16.086
+   ],
+   [
+    "recompute | Inkling2LoopGatedOutputProjection",
+    15.466
+   ],
+   [
+    "forward | Inkling2LoopGatedOutputProjection",
+    15.444
+   ],
+   [
+    "backward | ?CausalConv1dFnBackward",
+    13.988
+   ],
+   [
+    "backward | ?SigmoidBackward0",
+    13.779
+   ],
+   [
+    "forward | Inkling2LoopSlidingLoopDecoderLayer",
+    11.848
+   ],
+   [
+    "backward | ?MoEWeightedUnpermuteBackward",
+    11.151
+   ],
+   [
+    "backward | ?FusedRmsNormBackward0",
+    10.775
+   ],
+   [
+    "backward | ?UnsqueezeBackward0",
+    10.22
+   ],
+   [
+    "forward | Inkling2LoopRMSNorm",
+    9.738
+   ],
+   [
+    "recompute | Inkling2LoopRMSNorm",
+    9.665
+   ],
+   [
+    "forward | Inkling2LoopL2Clip",
+    8.256
+   ],
+   [
+    "recompute | Inkling2LoopL2Clip",
+    8.249
+   ],
+   [
+    "backward | ?UnbindBackward0",
+    6.873
+   ],
+   [
+    "backward | ?SplitBackward0",
+    6.735
+   ],
+   [
+    "forward | Inkling2LoopForConditionalGeneration",
+    6.556
+   ],
+   [
+    "backward | ?RsqrtBackward0",
+    5.874
+   ],
+   [
+    "forward | (none)",
+    5.527
+   ],
+   [
+    "backward | ?TransposeBackward0",
+    5.505
+   ],
+   [
+    "backward | ?UnfoldBackward0",
+    5.441
+   ],
+   [
+    "forward | Inkling2LoopRelativePositionBias",
+    5.254
+   ],
+   [
+    "recompute | Inkling2LoopRelativePositionBias",
+    5.235
+   ]
+  ],
+  "by_halo_or_modeling_frame_ms": [
+   [
+    "halo/models/attention/inkling2_relative_flex.py(137): inkling2_relative_flex_attention",
+    342.448
+   ],
+   [
+    "transformers/models/inkling2_loop/modeling_inkling2_loop.py(72): forward",
+    181.361
+   ],
+   [
+    "halo/models/families/inkling2.py(48): _block_attention_residual_forward",
+    165.533
+   ],
+   [
+    "halo/kernels/grouped_mm.py(34): forward",
+    160.677
+   ],
+   [
+    "transformers/models/inkling2_loop/modeling_inkling2_loop.py(768): forward",
+    130.574
+   ],
+   [
+    "transformers/models/inkling2_loop/modeling_inkling2_loop.py(756): forward",
+    87.507
+   ],
+   [
+    "halo/models/families/inkling2.py(69): _message_gate_forward",
+    82.728
+   ],
+   [
+    "halo/kernels/grouped_mm.py(16): grouped_mm_grads",
+    82.051
+   ],
+   [
+    "transformers/models/inkling2_loop/modeling_inkling2_loop.py(540): forward",
+    62.774
+   ],
+   [
+    "halo/models/families/inkling2.py(80): _message_attention_residual_forward",
+    54.826
+   ],
+   [
+    "transformers/models/inkling2_loop/modeling_inkling2_loop.py(1742): forward",
+    42.044
+   ],
+   [
+    "transformers/models/inkling2_loop/modeling_inkling2_loop.py(198): forward",
+    41.823
+   ],
+   [
+    "transformers/models/inkling2_loop/modeling_inkling2_loop.py(345): forward",
+    41.409
+   ],
+   [
+    "halo/models/families/inkling2.py(62): _gate_projection",
+    34.0
+   ],
+   [
+    "transformers/models/inkling2_loop/modeling_inkling2_loop.py(414): forward",
+    32.784
+   ],
+   [
+    "halo/distributed/expert_parallel/families/inkling2.py(27): _router_logits",
+    25.873
+   ],
+   [
+    "transformers/models/inkling2_loop/modeling_inkling2_loop.py(936): forward",
+    23.624
+   ],
+   [
+    "transformers/models/inkling2_loop/modeling_inkling2_loop.py(472): forward",
+    21.327
+   ],
+   [
+    "transformers/models/inkling2_loop/modeling_inkling2_loop.py(515): forward",
+    20.437
+   ],
+   [
+    "halo/model_loading/liger/fused_modules.py(78): native_rms_norm_forward",
+    19.404
+   ],
+   [
+    "halo/kernels/moe_permute.py(133): forward",
+    18.515
+   ],
+   [
+    "halo/models/families/inkling2.py(113): forward",
+    17.665
+   ],
+   [
+    "transformers/models/inkling2_loop/modeling_inkling2_loop.py(183): forward",
+    16.505
+   ],
+   [
+    "halo/kernels/hub_kernel_dispatch.py(158): device_aware",
+    15.045
+   ],
+   [
+    "halo/kernels/moe_route_sort.py(131): forward",
+    14.501
+   ],
+   [
+    "halo/kernels/moe_permute.py(92): _gather_reduce",
+    14.312
+   ],
+   [
+    "halo/kernels/moe_permute.py(157): backward",
+    11.151
+   ],
+   [
+    "halo/distributed/expert_parallel/moe_layer/shared_experts_layer.py(118): _group_limited_topk",
+    9.805
+   ],
+   [
+    "transformers/models/inkling2_loop/modeling_inkling2_loop.py(875): forward",
+    6.55
+   ],
+   [
+    "transformers/models/inkling2_loop/modeling_inkling2_loop.py(215): forward",
+    5.066
+   ]
+  ],
+  "host_syncs": {
+   "cudaEventSynchronize": [
+    0.024,
+    3
+   ],
+   "cudaStreamSynchronize": [
+    48.42,
+    51
+   ],
+   "cudaDeviceSynchronize": [
+    0.011,
+    1
+   ]
+  },
+  "host_sync_sites": [
+   [
+    "halo/models/families/inkling2.py(159): crossing_taps <- aten::nonzero",
+    9
+   ],
+   [
+    "halo/model_loading/liger/cross_entropy.py(33): liger_cross_entropy <- aten::_local_scalar_dense",
+    9
+   ],
+   [
+    "halo/trainers/loop/step_guard.py(205): _maybe_log_save_evaluate <- aten::_local_scalar_dense",
+    6
+   ],
+   [
+    "halo/trainers/metrics/world_metrics.py(308): world_sums <- aten::copy_",
+    6
+   ],
+   [
+    "halo/models/attention/inkling2_relative_flex.py(130): inkling2_relative_flex_mask <- aten::_local_scalar_dense",
+    6
+   ],
+   [
+    "halo/trainers/loop/step_guard.py(133): _settle_device_verdict <- ?",
+    3
+   ],
+   [
+    "halo/trainers/metrics/world_metrics.py(219): _all_reduce_columns <- aten::copy_",
+    3
+   ],
+   [
+    "transformers/models/inkling2_loop/modeling_inkling2_loop.py(1304): forward <- aten::_local_scalar_dense",
+    3
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py(188): drain_step_work <- aten::copy_",
+    3
+   ],
+   [
+    "aten::copy_ <- aten::copy_",
+    3
+   ],
+   [
+    "aten::_local_scalar_dense <- aten::_local_scalar_dense",
+    3
+   ],
+   [
+    "halo/callbacks/torch_profiler.py(95): on_step_end <- ?",
+    1
+   ]
+  ],
+  "top_cpu_ops_inclusive_ms": [
+   [
+    "autograd::engine::evaluate_function: CheckpointFunctionBackward",
+    4286.903,
+    144
+   ],
+   [
+    "CheckpointFunctionBackward",
+    4279.054,
+    144
+   ],
+   [
+    "CheckpointFunction",
+    2324.71,
+    144
+   ],
+   [
+    "aten::to",
+    685.396,
+    40671
+   ],
+   [
+    "aten::mm",
+    648.961,
+    13395
+   ],
+   [
+    "aten::_to_copy",
+    633.873,
+    24288
+   ],
+   [
+    "aten::matmul",
+    559.638,
+    8589
+   ],
+   [
+    "aten::linear",
+    507.833,
+    7011
+   ],
+   [
+    "aten::mul",
+    448.899,
+    25953
+   ],
+   [
+    "aten::copy_",
+    349.572,
+    28464
+   ],
+   [
+    "autograd::engine::evaluate_function: MmBackward0",
+    327.406,
+    4011
+   ],
+   [
+    "MmBackward0",
+    290.243,
+    4011
+   ],
+   [
+    "aten::empty_strided",
+    240.436,
+    27780
+   ],
+   [
+    "autograd::engine::evaluate_function: ToCopyBackward0",
+    223.047,
+    6903
+   ],
+   [
+    "CausalConv1dFn",
+    222.636,
+    1056
+   ],
+   [
+    "autograd::engine::evaluate_function: MulBackward0",
+    221.094,
+    4995
+   ],
+   [
+    "aten::add",
+    184.959,
+    8511
+   ],
+   [
+    "ToCopyBackward0",
+    172.68,
+    6903
+   ],
+   [
+    "autograd::engine::evaluate_function: CausalConv1dFnBackward",
+    144.672,
+    528
+   ],
+   [
+    "_CountingSort",
+    143.716,
+    288
+   ],
+   [
+    "CausalConv1dFnBackward",
+    136.545,
+    528
+   ],
+   [
+    "DaoAILab::_causal_conv1d_fwd_cpp",
+    131.726,
+    1056
+   ],
+   [
+    "MulBackward0",
+    131.051,
+    4995
+   ],
+   [
+    "aten::div",
+    120.691,
+    6018
+   ],
+   [
+    "aten::pow",
+    114.193,
+    4248
+   ],
+   [
+    "Torch-Compiled Region: 1/1",
+    109.573,
+    144
+   ],
+   [
+    "autograd::engine::evaluate_function: PowBackward0",
+    101.503,
+    1080
+   ],
+   [
+    "autograd::engine::evaluate_function: CompiledFunctionBackward",
+    99.974,
+    144
+   ],
+   [
+    "autograd::engine::evaluate_function: ViewBackward0",
+    99.333,
+    5598
+   ],
+   [
+    "CompiledFunctionBackward",
+    97.161,
+    144
+   ],
+   [
+    "aten::cat",
+    95.011,
+    2394
+   ],
+   [
+    "aten::empty",
+    94.371,
+    10101
+   ],
+   [
+    "aten::transpose",
+    89.615,
+    23412
+   ],
+   [
+    "Torch-Compiled Region: 1/0",
+    87.857,
+    144
+   ],
+   [
+    "aten::reshape",
+    85.618,
+    19437
+   ],
+   [
+    "aten::t",
+    81.295,
+    15351
+   ],
+   [
+    "autograd::engine::evaluate_function: RsqrtBackward0",
+    78.083,
+    1080
+   ],
+   [
+    "PowBackward0",
+    76.049,
+    1080
+   ],
+   [
+    "CompiledFunction",
+    73.118,
+    144
+   ],
+   [
+    "RsqrtBackward0",
+    69.112,
+    1080
+   ]
+  ],
+  "kernel_launches": 123042
+ },
+ "memory_summary": {
+  "snapshot": "/vol/results/profile/20261202-181907/4096x1/trace/mem-trace-rank00.pickle",
+  "events": 66626,
+  "allocated_at_end_gib": 49.212,
+  "reserved_at_end_gib": 68.48,
+  "peak_allocated_in_window_gib": 66.689,
+  "allocated_at_window_start_gib": 52.952,
+  "live_at_peak_allocated_in_window_gib": 13.995,
+  "live_at_peak_allocated_before_window_gib": 52.694,
+  "live_at_peak_by_owner_gib": [
+   [
+    "transformers/models/inkling2_loop/modeling_inkling2_loop.py:forward",
+    10.828,
+    56
+   ],
+   [
+    "halo/models/families/inkling2.py:_message_attention_residual_forward",
+    2.955,
+    56
+   ],
+   [
+    "halo/models/families/inkling2.py:_block_attention_residual_forward",
+    0.211,
+    4
+   ],
+   [
+    "halo/model_loading/liger/fused_modules.py:native_rms_norm_forward",
+    0.0,
+    2
+   ]
+  ]
+ }
+}
