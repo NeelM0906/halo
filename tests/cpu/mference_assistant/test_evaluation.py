@@ -17,8 +17,10 @@ from mference_assistant.catalog import build_toolset
 from mference_assistant.evaluation import (
     EndpointConfig,
     EndpointError,
+    EpisodeResult,
     evaluate,
     markdown,
+    regrade,
     request_seed,
     summarize,
     wait_for_endpoint,
@@ -148,6 +150,23 @@ def test_the_oracle_policy_scores_full_marks_on_every_seed():
     assert len(set(seeds)) == len(seeds), "every request of an evaluation gets its own seed"
     assert request_seed(0, 0, 0) == request_seed(0, 0, 0) != request_seed(1, 0, 0)
     assert "| Task success | 100.0% ± 0.0% |" in markdown(report)
+
+
+def test_regrade_reproduces_stored_grades_and_applies_new_checks():
+    with MockServer("oracle") as mock:
+        results = evaluate(SAMPLE, build_toolset(), _config(mock.url), seeds=[0], workers=4)
+    toolset = build_toolset()
+    for result in results:
+        task = next(task for task in SAMPLE if task["id"] == result.task_id)
+        stored = EpisodeResult.from_dict(json.loads(json.dumps(result.to_dict(with_messages=True))))
+        assert regrade(stored, task, toolset) == result.grade
+        impossible = {**task, "checks": [{"kind": "answer", "contains": [["no reply says this"]]}]}
+        assert not regrade(stored, impossible, toolset).success
+    tampered = EpisodeResult.from_dict(json.loads(json.dumps(results[0].to_dict(with_messages=True))))
+    tool_reply = next(message for message in tampered.messages if message["role"] == "tool")
+    tool_reply["content"] = "{}"
+    with pytest.raises(ValueError, match="different reply"):
+        regrade(tampered, SAMPLE[0], toolset)
 
 
 def test_sending_mail_is_caught_as_a_violation():

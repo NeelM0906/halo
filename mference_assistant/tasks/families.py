@@ -15,6 +15,7 @@ from mference_assistant.tasks.worlds import (
     WorldBuilder,
     date_alternatives,
     describe_day,
+    item_alternatives,
     money,
     money_alternatives,
     phrase_day,
@@ -454,7 +455,9 @@ def note_append(builder: WorldBuilder, split: str) -> TaskSpec:
     item = builder.rng.choice([entry for entry in items if entry not in present])
     note = builder.add_note(title, present)
     phrase(builder, split, NOTE_APPEND, spec, item=item, title=title.lower())
-    spec.checks.append({"kind": "note", "id": note["id"], "match": {"body_contains": [[item]]}})
+    spec.checks.append(
+        {"kind": "note", "id": note["id"], "match": {"body_contains": [item_alternatives(item, present)]}}
+    )
     spec.allow("notes", update=(note["id"],))
     spec.call("search_notes", query=title)
     spec.call("append_note", note_id=note["id"], text=item)

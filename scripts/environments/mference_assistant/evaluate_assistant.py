@@ -18,7 +18,7 @@ import pathlib
 
 from mference_assistant.catalog import STAGE1_SURFACES, build_toolset
 from mference_assistant.evaluation import EndpointConfig, evaluate, markdown, summarize, wait_for_endpoint
-from mference_assistant.tasks.generator import DEFAULT_SIZES, build_split
+from mference_assistant.tasks.generator import DEFAULT_SIZES, build_split, read_rl_rows
 
 
 def parse_args() -> argparse.Namespace:
@@ -85,8 +85,7 @@ def _load_tasks(args: argparse.Namespace) -> list[dict]:
     if args.tasks is None:
         tasks = build_split("eval", args.eval_size)
     else:
-        rows = [json.loads(line) for line in args.tasks.read_text(encoding="utf-8").splitlines() if line.strip()]
-        tasks = [json.loads(row["answer"]) if isinstance(row["answer"], str) else row["answer"] for row in rows]
+        tasks = read_rl_rows(args.tasks.read_text(encoding="utf-8"))
     return tasks[: args.limit] if args.limit else tasks
 
 

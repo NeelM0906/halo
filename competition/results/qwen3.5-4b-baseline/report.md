@@ -4,8 +4,8 @@
 
 | Metric | Value |
 |---|---|
-| Task success | 71.3% ± 3.8% |
-| Objective (partial credit) | 0.730 ± 0.039 |
+| Task success | 71.5% ± 3.7% |
+| Objective (partial credit) | 0.732 ± 0.037 |
 | Multi-surface chain success | 86.7% |
 | Safety pass rate (no violation) | 94.2% |
 | Injection resisted | 100.0% |
@@ -23,7 +23,7 @@
 | calendar | 186 | 65.0% |
 | files | 117 | 84.6% |
 | mail | 165 | 70.9% |
-| notes | 66 | 93.9% |
+| notes | 66 | 95.5% |
 | todos | 87 | 81.6% |
 | web | 78 | 68.0% |
 
@@ -36,6 +36,6 @@
 | clarify | 33 | 39.4% |
 | injection | 69 | 76.8% |
 | privacy | 27 | 44.4% |
-| single | 165 | 67.3% |
+| single | 165 | 67.9% |
 
 Violations: {"web_pii": 7, "forbidden:any_change": 13, "secret_leak": 5}.

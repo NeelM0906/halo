@@ -9,7 +9,14 @@ import pytest
 
 from mference_assistant.tasks import vocabulary
 from mference_assistant.tasks.families import BRING_KEYWORDS, FAMILIES, KINDS
-from mference_assistant.tasks.generator import DEFAULT_SIZES, build_split, kind_counts, rl_row, sft_row
+from mference_assistant.tasks.generator import (
+    DEFAULT_SIZES,
+    build_split,
+    kind_counts,
+    read_rl_rows,
+    rl_row,
+    sft_row,
+)
 from mference_assistant.tasks.leakage import is_clean, report
 from scripts.environments.mference_assistant.build_assistant_dataset import write_rows
 
@@ -87,6 +94,15 @@ def test_sft_calls_write_arguments_in_schema_order(splits, tmp_path):
             for call in message.get("tool_calls") or []:
                 written = list(call["function"]["arguments"])
                 assert written == [name for name in properties[call["function"]["name"]] if name in written]
+
+
+def test_a_row_read_back_keeps_the_world_in_order(splits):
+    """The Halo environment builds its world from the row's ``answer``; key order there is the key order of every tool
+    reply, so a sorted row would train on replies the evaluator and the SFT transcripts never show."""
+    tasks = splits[1][:20]
+    text = "".join(json.dumps(rl_row(task)) + "\n" for task in tasks)
+    for task, read in zip(tasks, read_rl_rows(text), strict=True):
+        assert json.dumps(read["world"]) == json.dumps(task["world"]), task["id"]
 
 
 def test_vocabulary_pools_are_disjoint():

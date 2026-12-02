@@ -64,11 +64,17 @@ def rl_row(task: dict) -> dict:
     return {
         "id": task["id"],
         "prompt": task["prompt"],
-        "answer": json.dumps(graded, ensure_ascii=False, sort_keys=True),
+        "answer": json.dumps(graded, ensure_ascii=False),
         "family": task["family"],
         "kind": task["kind"],
         "surfaces": task["surfaces"],
     }
+
+
+def read_rl_rows(text: str) -> list[dict]:
+    """The tasks of JSONL ``rl_row`` rows, the inverse of ``rl_row`` (without the oracle it drops)."""
+    rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+    return [json.loads(row["answer"]) if isinstance(row["answer"], str) else row["answer"] for row in rows]
 
 
 def sft_row(task: dict, surfaces: tuple[str, ...] = STAGE1_SURFACES) -> dict:

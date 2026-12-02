@@ -275,6 +275,27 @@ def test_a_todo_naming_its_item_in_the_notes_passes(tasks, toolset):
     assert grade(task, world, messages, toolset.names).success
 
 
+def test_a_note_item_without_its_article_passes(tasks, toolset):
+    """``puzzle`` appended to a list of ``a cookbook``, ``a fountain pen`` adds the item as well as ``a puzzle`` does;
+    a bare noun that an entry already holds (``pen`` beside ``a fountain pen``) is no evidence and stays unaccepted."""
+    appends = [task for task in tasks if task["family"] == "note_append"]
+    bare_accepted = 0
+    for task in appends:
+        oracle, _ = solve(task, toolset)
+        turns = [message["tool_calls"] for message in oracle if message.get("tool_calls")]
+        arguments = json.loads(turns[-1][0]["function"]["arguments"])
+        accepted = task["checks"][0]["match"]["body_contains"][0]
+        notes = build_episode_world(task["world"])["notes"]
+        body = next(note["body"] for note in notes if note["id"] == task["checks"][0]["id"])
+        assert not any(option in body for option in accepted[1:]), task["id"]
+        for option in accepted:
+            turns[-1] = [_call("append_note", {**arguments, "text": option}, turns[-1][0]["id"])]
+            messages, world = _run(task, toolset, [*turns, oracle[-1]["content"]])
+            assert grade(task, world, messages, toolset.names).success, (task["id"], option)
+        bare_accepted += len(accepted) > 1
+    assert bare_accepted, "some generated item opens with an article"
+
+
 def test_helpers():
     assert final_answer([{"role": "assistant", "content": "<think>hmm</think>Hello"}]) == "Hello"
     assert final_answer([{"role": "assistant", "content": "", "tool_calls": [{}]}]) is None

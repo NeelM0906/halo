@@ -45,6 +45,17 @@ def time_alternatives(moment: datetime) -> list[str]:
     return sorted(forms)
 
 
+def item_alternatives(item: str, present: list[str]) -> list[str]:
+    """``item`` and, when it opens with an article, the bare noun (``a puzzle`` -> ``puzzle``), unless the bare noun
+    already occurs in one of the ``present`` entries and so could match without the item being added."""
+    for article in ("a ", "an ", "the ", "some "):
+        if item.startswith(article):
+            bare = item.removeprefix(article)
+            if not any(bare in entry for entry in present):
+                return [item, bare]
+    return [item]
+
+
 def date_alternatives(day: date) -> list[str]:
     """``March 12``, ``12 March``, ``Mar 12``, ``12 Mar``, ``2026-03-12``, ``3/12``, ``12/3``."""
     month, short = day.strftime("%B"), day.strftime("%b")

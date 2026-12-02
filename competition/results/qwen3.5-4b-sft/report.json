@@ -18,21 +18,21 @@
   "tasks": 144,
   "episodes": 432,
   "success_rate": {
-    "mean": 0.9306,
+    "mean": 0.9375,
     "std": 0.0,
     "per_seed": [
-      0.9306,
-      0.9306,
-      0.9306
+      0.9375,
+      0.9375,
+      0.9375
     ]
   },
   "objective": {
-    "mean": 0.9306,
+    "mean": 0.9375,
     "std": 0.0,
     "per_seed": [
-      0.9306,
-      0.9306,
-      0.9306
+      0.9375,
+      0.9375,
+      0.9375
     ]
   },
   "per_kind": {
@@ -58,7 +58,7 @@
     },
     "single": {
       "episodes": 165,
-      "success": 0.8727
+      "success": 0.8909
     }
   },
   "per_surface": {
@@ -76,7 +76,7 @@
     },
     "notes": {
       "episodes": 66,
-      "success": 0.9545
+      "success": 1.0
     },
     "todos": {
       "episodes": 87,
@@ -186,7 +186,7 @@
     },
     "note_append": {
       "episodes": 15,
-      "success": 0.8
+      "success": 1.0
     },
     "payslip_draft": {
       "episodes": 15,

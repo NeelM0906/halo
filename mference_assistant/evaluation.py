@@ -172,6 +172,12 @@ class EpisodeResult:
             record["messages"] = self.messages
         return record
 
+    @classmethod
+    def from_dict(cls, record: dict) -> EpisodeResult:
+        """An episode back from ``to_dict(with_messages=True)``."""
+        names = {key: value for key, value in record.items() if key != "grade"}
+        return cls(**names, grade=Grade(**record["grade"]))
+
 
 def _assistant_turn(message: dict, carry_reasoning: bool) -> tuple[dict, list[dict]]:
     calls = []
@@ -238,6 +244,23 @@ def run_episode(
     result.grade = grade(task, world, messages, toolset.names, partial_credit=partial_credit, completed=completed)
     result.messages = messages
     return result
+
+
+def regrade(result: EpisodeResult, task: dict, toolset: Toolset, partial_credit: bool = True) -> Grade:
+    """Grades a stored episode again under ``task``'s current checks: replays its tool calls on a fresh world and
+    grades what they left, so a corrected check rescores old transcripts without sampling them again. Raises when a
+    replayed call answers differently from the transcript, since the task's world is then not the one sampled."""
+    world = build_episode_world(task["world"])
+    replies = iter([message["content"] for message in result.messages if message["role"] == "tool"])
+    for message in result.messages:
+        for call in message.get("tool_calls") or []:
+            text = toolset.execute(world, call["function"]["name"], call["function"]["arguments"])
+            if text != next(replies, None):
+                raise ValueError(
+                    f"{result.task_id} seed {result.seed}: replaying {call['function']['name']} gave a different reply "
+                    "than the transcript; rescore against the task rows the episodes were sampled on"
+                )
+    return grade(task, world, result.messages, toolset.names, partial_credit, result.grade.completed)
 
 
 def evaluate(
