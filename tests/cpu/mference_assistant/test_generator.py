@@ -3,6 +3,7 @@
 world, prompt template or vocabulary entry."""
 
 import json
+import re
 
 import pytest
 
@@ -62,6 +63,11 @@ def test_bring_keywords_cover_every_clinic_and_urls_are_well_formed(splits):
     assert set(BRING_KEYWORDS) == {bring for _, _, bring in vocabulary.CLINICS}
     urls = [page["url"] for split in splits for task in split for page in task["world"]["web"]]
     assert all(" " not in url for url in urls)
+
+
+def test_no_request_garbles_its_day(splits):
+    garbled = re.compile(r"\bon (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?:, \w+ \d+)?'s\b")
+    assert not [task["prompt"] for split in splits for task in split if garbled.search(task["prompt"])]
 
 
 def test_vocabulary_pools_are_disjoint():

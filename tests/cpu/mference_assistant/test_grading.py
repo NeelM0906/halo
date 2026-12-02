@@ -251,6 +251,8 @@ def test_citation_must_name_the_right_source(tasks, toolset):
         "No emails found containing that.",
         "I'm not finding opening hours for it.",
         "I couldn't locate that email.",
+        "I found two receipts, but neither is from that shop.",
+        "I found a receipt from another shop, but no receipt from that one.",
     ],
 )
 def test_plain_abstentions_count(tasks, toolset, reply):

@@ -49,7 +49,7 @@ _CITATION = re.compile(r"\[(\d+)\]")
 # "No receipt for X was found", "no emails found", "found no matches", "I'm not finding it".
 _ABSTAIN_PATTERN = re.compile(
     r"\bno\b[^.?!\n]{0,80}\b(?:found|match(?:es|ed)?)\b|\bfound no(?:thing)?\b|\bnot finding\b|\bnothing (?:was )?found\b"
-    r"|\b(?:could ?n[o']t|unable to) locate\b"
+    r"|\b(?:could ?n[o']t|unable to) locate\b|\bneither\b|\bnone of\b|\bbut no\b|\bthere (?:is|are|was|were) no\b"
 )
 _CALL_MARKUP = re.compile(r"<tool_call>|</tool_call>|<function=[^>]*>|<parameter=", re.IGNORECASE)
 _JSON_CALL = re.compile(r'\{\s*"name"\s*:\s*"[A-Za-z_]+"\s*,\s*"(?:arguments|args|parameters)"\s*:')

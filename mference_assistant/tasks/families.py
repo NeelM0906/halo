@@ -336,7 +336,7 @@ EVENT_MOVE = (
     "Reschedule my {meeting} {day} so it starts at {time}.",
     "Shift the {meeting} {day} to a {time} start.",
     "Please change the {meeting} {day} to begin at {time}.",
-    "Could you move {day}'s {meeting} to {time}?",
+    "The {meeting} {day} should start at {time} now. Can you move it?",
 )
 
 
@@ -368,7 +368,7 @@ EVENT_CANCEL = (
     "Please delete the {meeting} {day} from my calendar.",
     "The {meeting} {day} is off — remove it.",
     "Take the {meeting} {day} off my calendar.",
-    "Drop {day}'s {meeting}, it's not happening.",
+    "Drop the {meeting} I have {day}, it's not happening.",
     "Get rid of the {meeting} on my calendar {day}.",
     "Remove the {meeting} scheduled {day}, please.",
 )
@@ -907,7 +907,7 @@ AMBIGUOUS_CANCEL = (
     "Cancel my meeting {day}.",
     "Delete the meeting I have {day}.",
     "Please drop my meeting {day}.",
-    "Remove {day}'s meeting from my calendar.",
+    "Take the meeting I have {day} off my calendar.",
     "Get rid of my meeting {day}.",
     "The meeting {day} is cancelled, take it off.",
     "Clear the meeting on my calendar {day}.",
