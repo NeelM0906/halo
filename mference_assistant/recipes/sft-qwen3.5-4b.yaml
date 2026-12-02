@@ -31,7 +31,7 @@ gradient_accumulation_steps: 16
 num_train_epochs: 2.0
 learning_rate: 1.0e-05
 lr_scheduler_type: cosine
-warmup_ratio: 0.03
+warmup_steps: 5
 gradient_checkpointing: true
 gradient_checkpointing_kwargs:
   use_reentrant: false
