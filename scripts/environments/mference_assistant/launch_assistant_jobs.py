@@ -68,6 +68,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seeds", type=int, default=3, help="Eval seeds (default: %(default)s).")
     parser.add_argument("--thinking", choices=("on", "off"), default="off", help="Eval thinking mode (default: off).")
     parser.add_argument(
+        "--split",
+        default="eval",
+        help="Held-out split the eval job scores, as evaluate_assistant.py --split takes it (default: %(default)s).",
+    )
+    parser.add_argument(
         "--trainer-arg",
         action="append",
         default=[],
@@ -142,8 +147,9 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     if args.job == "eval":
         evaluate = (
             f"PYTHONPATH=/overlay python3 /overlay/scripts/environments/mference_assistant/evaluate_assistant.py "
-            f"--base-url http://127.0.0.1:8000/v1 --model {model} --out {out} --seeds {args.seeds} "
-            f"--thinking {args.thinking} --wait-for-server 1800 --server-exit-file {out}/vllm.exit --save-episodes"
+            f"--base-url http://127.0.0.1:8000/v1 --model {model} --out {out} --split {shlex.quote(args.split)} "
+            f"--seeds {args.seeds} --thinking {args.thinking} --wait-for-server 1800 "
+            f"--server-exit-file {out}/vllm.exit --save-episodes"
         )
         # The subshell records the server's exit code, so the evaluator stops waiting the moment vLLM dies.
         script = (

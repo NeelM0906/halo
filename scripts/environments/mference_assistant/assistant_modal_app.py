@@ -137,9 +137,14 @@ def _serve(model: str, out: pathlib.Path, extra: tuple[str, ...] = ()) -> tuple[
 
 @app.function(image=eval_image, volumes={RUNS: volume}, secrets=[HF_SECRET], timeout=4 * 3600)
 def evaluate_model(
-    model: str = "Qwen/Qwen3.5-4B", run_name: str = "qwen3.5-4b-baseline", seeds: int = 3, thinking: str = "off"
+    model: str = "Qwen/Qwen3.5-4B",
+    run_name: str = "qwen3.5-4b-baseline",
+    seeds: int = 3,
+    thinking: str = "off",
+    split: str = "eval",
 ) -> dict:
-    """Serves ``model`` with vLLM in an H100 sandbox and scores it from this container; returns the report."""
+    """Serves ``model`` with vLLM in an H100 sandbox and scores it on ``split`` (``eval`` or ``eval-errands``) from
+    this container; returns the report."""
     out = pathlib.Path(RUNS) / run_name
     server, base_url, exit_file = _serve(model, out)
     try:
@@ -153,6 +158,8 @@ def evaluate_model(
                 model,
                 "--out",
                 str(out),
+                "--split",
+                split,
                 "--seeds",
                 str(seeds),
                 "--thinking",

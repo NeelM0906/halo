@@ -8,8 +8,9 @@ from __future__ import annotations
 import copy
 from datetime import date, datetime, timedelta
 
-# Collections a tool may change; grading diffs exactly these against the task's initial world.
-MUTABLE_COLLECTIONS = ("events", "todos", "notes", "drafts", "sent")
+# Collections a tool may change; grading diffs exactly these against the task's initial world. Carts, forms and
+# bookings are what the browser leaves on the errand sites.
+MUTABLE_COLLECTIONS = ("events", "todos", "notes", "drafts", "sent", "carts", "forms", "bookings")
 MINUTE_FORMAT = "%Y-%m-%dT%H:%M"
 DAY_FORMAT = "%Y-%m-%d"
 
@@ -19,7 +20,16 @@ class ToolInputError(ValueError):
 
 
 def new_session() -> dict:
-    return {"citations": {}, "pages_read": 0, "allowed_urls": [], "calls": 0, "trace": []}
+    """Per-answer state. ``browser`` is the open page, its numbered elements, the values typed into page fields that
+    are not a site's saved state (search boxes, quantities, option pickers) and every URL shown."""
+    return {
+        "citations": {},
+        "pages_read": 0,
+        "allowed_urls": [],
+        "calls": 0,
+        "trace": [],
+        "browser": {"url": "", "elements": [], "fields": {}, "notice": "", "visited": []},
+    }
 
 
 def build_episode_world(initial: dict) -> dict:
@@ -67,6 +77,10 @@ def long_date(day: date) -> str:
 def short_date(day: date) -> str:
     """Mference's abbreviated date: ``Mar 3, 2026``."""
     return f"{day.strftime('%b')} {day.day}, {day.year}"
+
+
+def money(amount: float) -> str:
+    return f"${amount:,.2f}"
 
 
 def human_time(moment: datetime) -> str:

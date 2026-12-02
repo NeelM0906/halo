@@ -7,13 +7,17 @@ import random
 from datetime import date, datetime, timedelta
 
 from mference_assistant.tasks.vocabulary import Vocabulary
-from mference_assistant.world import DAY_FORMAT, MINUTE_FORMAT, human_time, long_date, next_id, short_date
+from mference_assistant.world import (
+    DAY_FORMAT,
+    MINUTE_FORMAT,
+    human_time,
+    long_date,
+    money,
+    next_id,
+    short_date,
+)
 
 HOME = "/Users/me"
-
-
-def money(amount: float) -> str:
-    return f"${amount:,.2f}"
 
 
 def money_alternatives(amount: float) -> list[str]:

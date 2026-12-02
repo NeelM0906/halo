@@ -26,6 +26,7 @@ def _args(job: str, **overrides) -> argparse.Namespace:
         "timeout": "4h",
         "seeds": 3,
         "thinking": "off",
+        "split": "eval",
         "trainer_arg": [],
     }
     return argparse.Namespace(**(values | overrides))
@@ -82,10 +83,10 @@ def test_trainer_overrides_reach_only_the_trainer():
 
 
 def test_eval_serves_and_scores_in_one_job():
-    (command,) = launch.build_jobs(_args("eval", seeds=5, thinking="on"), "/stage")
+    (command,) = launch.build_jobs(_args("eval", seeds=5, thinking="on", split="eval-errands"), "/stage")
     assert command[command.index("--") - 1] == launch.VLLM_IMAGE
     script = _script(command)
-    assert "vllm serve Qwen/Qwen3.5-4B" in script and "--seeds 5 --thinking on" in script
+    assert "vllm serve Qwen/Qwen3.5-4B" in script and "--split eval-errands --seeds 5 --thinking on" in script
     assert "export PYTHONPATH" not in script, "the server keeps the image's PYTHONPATH (its vLLM patches)"
     assert (
         "echo $? > /outputs/baseline/vllm.exit" in script

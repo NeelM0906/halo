@@ -8,6 +8,7 @@
 
 Without ``--tasks`` it rebuilds the held-out eval split from the generator, so no dataset download is needed;
 ``--tasks`` reads rows that ``build_assistant_dataset.py`` wrote (``eval.jsonl``) or fresh items in the same form.
+``--split eval-errands`` scores the Stage 2 errands, with the browser offered and 16 turns per episode.
 """
 
 import argparse
@@ -16,9 +17,9 @@ import logging
 import os
 import pathlib
 
-from mference_assistant.catalog import STAGE1_SURFACES, build_toolset
+from mference_assistant.catalog import build_toolset
 from mference_assistant.evaluation import EndpointConfig, evaluate, markdown, summarize, wait_for_endpoint
-from mference_assistant.tasks.generator import DEFAULT_SIZES, build_split, read_rl_rows
+from mference_assistant.tasks.generator import DEFAULT_SIZES, EVAL_SPLITS, STAGES, build_split, read_rl_rows
 
 
 def parse_args() -> argparse.Namespace:
@@ -35,17 +36,19 @@ def parse_args() -> argparse.Namespace:
         "--tasks", type=pathlib.Path, default=None, help="JSONL of task rows; default: rebuild the eval split."
     )
     parser.add_argument(
-        "--eval-size",
-        type=int,
-        default=DEFAULT_SIZES["eval"],
-        help="Eval split size to rebuild (default: %(default)s).",
+        "--split", choices=EVAL_SPLITS, default="eval", help="Held-out split to score (default: %(default)s)."
+    )
+    parser.add_argument(
+        "--eval-size", type=int, default=None, help="Eval split size to rebuild (default: the split's own size)."
     )
     parser.add_argument("--limit", type=int, default=0, help="Score only the first N tasks; 0 = all.")
     parser.add_argument("--seeds", type=int, default=3, help="Seeds per task, numbered from 0 (default: %(default)s).")
     parser.add_argument("--temperature", type=float, default=0.6, help="Sampling temperature (default: %(default)s).")
     parser.add_argument("--top-p", type=float, default=0.95, help="Nucleus sampling cut (default: %(default)s).")
     parser.add_argument("--max-tokens", type=int, default=4096, help="Completion cap per turn (default: %(default)s).")
-    parser.add_argument("--max-turns", type=int, default=12, help="Model turns per episode (default: %(default)s).")
+    parser.add_argument(
+        "--max-turns", type=int, default=None, help="Model turns per episode (default: the split's budget, 12 or 16)."
+    )
     parser.add_argument(
         "--thinking",
         choices=("on", "off", "default"),
@@ -60,7 +63,7 @@ def parse_args() -> argparse.Namespace:
         "--extra-body", default="{}", help='JSON merged into every request, e.g. \'{"top_k": 20, "min_p": 0}\'.'
     )
     parser.add_argument(
-        "--surfaces", nargs="+", default=list(STAGE1_SURFACES), help="Surfaces whose tools are offered."
+        "--surfaces", nargs="+", default=None, help="Surfaces whose tools are offered (default: the split's own)."
     )
     parser.add_argument("--workers", type=int, default=8, help="Episodes in flight at once (default: %(default)s).")
     parser.add_argument("--timeout", type=float, default=300.0, help="Seconds per request (default: %(default)s).")
@@ -78,12 +81,17 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="While waiting, stop at once if this file appears (the launcher writes the server's exit code to it).",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    stage = STAGES[args.split]
+    args.eval_size = args.eval_size or DEFAULT_SIZES[args.split]
+    args.max_turns = args.max_turns or stage.max_turns
+    args.surfaces = args.surfaces or list(stage.surfaces)
+    return args
 
 
 def _load_tasks(args: argparse.Namespace) -> list[dict]:
     if args.tasks is None:
-        tasks = build_split("eval", args.eval_size)
+        tasks = build_split(args.split, args.eval_size)
     else:
         tasks = read_rl_rows(args.tasks.read_text(encoding="utf-8"))
     return tasks[: args.limit] if args.limit else tasks
