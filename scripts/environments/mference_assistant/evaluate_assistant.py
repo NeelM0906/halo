@@ -72,6 +72,12 @@ def parse_args() -> argparse.Namespace:
         default=0.0,
         help="Seconds to wait for the endpoint's /models to answer before starting; 0 = do not wait.",
     )
+    parser.add_argument(
+        "--server-exit-file",
+        type=pathlib.Path,
+        default=None,
+        help="While waiting, stop at once if this file appears (the launcher writes the server's exit code to it).",
+    )
     return parser.parse_args()
 
 
@@ -101,7 +107,7 @@ def main() -> None:
         extra_body=json.loads(args.extra_body),
     )
     if args.wait_for_server:
-        wait_for_endpoint(args.base_url, args.wait_for_server, args.api_key)
+        wait_for_endpoint(args.base_url, args.wait_for_server, args.api_key, args.server_exit_file)
     tasks = _load_tasks(args)
     toolset = build_toolset(tuple(args.surfaces))
     results = evaluate(

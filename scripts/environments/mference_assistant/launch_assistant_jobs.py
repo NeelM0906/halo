@@ -29,6 +29,9 @@ TOOL_SERVING = (
     "--enable-auto-tool-choice --tool-call-parser qwen3_xml --reasoning-parser qwen3 --max-model-len 32768 "
     "--chat-template /overlay/" + TEMPLATE
 )
+# The vLLM image bakes both in; stated anyway, as Halo's own HF Jobs recipe does, so the weight-sync routes and the
+# grammar-free sampling the trainer's preflight requires never depend on the platform keeping image env.
+SYNC_SERVER_ENV = ("VLLM_SERVER_DEV_MODE=1", "VLLM_ENFORCE_STRICT_TOOL_CALLING=0")
 WEIGHT_SYNC_SERVING = (
     '--weight-transfer-config \'{"backend": "nccl"}\' --return-tokens-as-token-ids '
     "--logprobs-mode processed_logprobs --enable-prefix-caching"
@@ -69,13 +72,23 @@ def _shell(script: str) -> list[str]:
 
 
 def _job(
-    args, name: str, image: str, command: list[str], stage: str, *, group: str = "", alias: str = ""
+    args,
+    name: str,
+    image: str,
+    command: list[str],
+    stage: str,
+    *,
+    group: str = "",
+    alias: str = "",
+    env: tuple[str, ...] = (),
 ) -> list[str]:
     spec = ["hf", "jobs", "run", "--detach", "--name", name, "--flavor", args.flavor, "--timeout", args.timeout]
     if group:
         spec += ["--network-group", group]
     if alias:
         spec += ["--network-alias", alias]
+    for assignment in env:
+        spec += ["-e", assignment]
     spec += [
         "--secrets", "HF_TOKEN",
         "-e", "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True",
@@ -98,12 +111,13 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
         evaluate = (
             f"PYTHONPATH=/overlay python3 /overlay/scripts/environments/mference_assistant/evaluate_assistant.py "
             f"--base-url http://127.0.0.1:8000/v1 --model {model} --out {out} --seeds {args.seeds} "
-            f"--thinking {args.thinking} --wait-for-server 1800 --save-episodes"
+            f"--thinking {args.thinking} --wait-for-server 1800 --server-exit-file {out}/vllm.exit --save-episodes"
         )
+        # The subshell records the server's exit code, so the evaluator stops waiting the moment vLLM dies.
         script = (
-            f"mkdir -p {out}; "
-            f"vllm serve {model} --port 8000 {TOOL_SERVING} > {out}/vllm.log 2>&1 & server=$!; "
-            f"{evaluate}; kill $server"
+            f"mkdir -p {out}; rm -f {out}/vllm.exit; "
+            f"(vllm serve {model} --port 8000 {TOOL_SERVING} > {out}/vllm.log 2>&1; echo $? > {out}/vllm.exit) & "
+            f"server=$!; {evaluate}; kill $server"
         )
         return [_job(args, f"mference-eval-{args.run_name}", VLLM_IMAGE, _shell(script), stage)]
     if args.job == "sft":
@@ -121,7 +135,7 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
         f"--output_dir={out}/grpo"
     )
     return [
-        _job(args, f"{group}-vllm", VLLM_IMAGE, _shell(server), stage, group=group, alias="vllm"),
+        _job(args, f"{group}-vllm", VLLM_IMAGE, _shell(server), stage, group=group, alias="vllm", env=SYNC_SERVER_ENV),
         _job(args, f"{group}-trainer", HALO_IMAGE, _shell(trainer), stage, group=group),
     ]
 

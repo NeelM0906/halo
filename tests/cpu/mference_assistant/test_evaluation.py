@@ -8,6 +8,7 @@ import socketserver
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -181,6 +182,15 @@ def test_waiting_for_the_endpoint():
         closed = mock.url
     with pytest.raises(EndpointError, match="did not answer GET /models"):
         wait_for_endpoint(closed, timeout=0)
+
+
+def test_waiting_stops_when_the_server_died(tmp_path):
+    exit_file = tmp_path / "vllm.exit"
+    exit_file.write_text("1\n")
+    started = time.monotonic()
+    with pytest.raises(EndpointError, match="exited with code 1"):
+        wait_for_endpoint("http://127.0.0.1:9/v1", timeout=600, server_exit_file=exit_file)
+    assert time.monotonic() - started < 5, "a dead server must not cost the wait timeout"
 
 
 def test_the_cli_writes_its_report(tmp_path):

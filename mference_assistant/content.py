@@ -7,11 +7,12 @@ import hashlib
 import re
 
 # Words a query shares with every document; ranking ignores them.
-STOPWORDS = frozenset(
-    "a an and are as at be by can could did do does for from had has have how i in is it its me my of on or our "
-    "please should so that the their them they this to was we were what when where which who why will with you "
-    "your about any find get show tell".split()
-)
+STOPWORDS = frozenset({
+    "a", "an", "and", "are", "as", "at", "be", "by", "can", "could", "did", "do", "does", "for", "from", "had",
+    "has", "have", "how", "i", "in", "is", "it", "its", "me", "my", "of", "on", "or", "our", "please", "should",
+    "so", "that", "the", "their", "them", "they", "this", "to", "was", "we", "were", "what", "when", "where",
+    "which", "who", "why", "will", "with", "you", "your", "about", "any", "find", "get", "show", "tell",
+})  # fmt: skip
 _WORD = re.compile(r"[a-z0-9]+(?:[.'][a-z0-9]+)*")
 
 

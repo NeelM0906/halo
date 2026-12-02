@@ -55,6 +55,8 @@ def test_grpo_pairs_the_trainer_with_the_vllm_alias():
     serve = _script(server)
     for flag in ("--return-tokens-as-token-ids", "--weight-transfer-config", "--tool-call-parser qwen3_xml"):
         assert flag in serve
+    environment = {server[index + 1] for index, part in enumerate(server) if part == "-e"}
+    assert {"VLLM_SERVER_DEV_MODE=1", "VLLM_ENFORCE_STRICT_TOOL_CALLING=0"} <= environment
 
 
 def test_eval_serves_and_scores_in_one_job():
@@ -63,6 +65,10 @@ def test_eval_serves_and_scores_in_one_job():
     script = _script(command)
     assert "vllm serve Qwen/Qwen3.5-4B" in script and "--seeds 5 --thinking on" in script
     assert "export PYTHONPATH" not in script, "the server keeps the image's PYTHONPATH (its vLLM patches)"
+    assert (
+        "echo $? > /outputs/baseline/vllm.exit" in script
+        and "--server-exit-file /outputs/baseline/vllm.exit" in script
+    )
     assert (
         "PYTHONPATH=/overlay python3 /overlay/scripts/environments/mference_assistant/evaluate_assistant.py" in script
     )

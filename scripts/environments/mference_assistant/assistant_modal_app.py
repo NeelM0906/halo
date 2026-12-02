@@ -8,7 +8,9 @@ beside the trainer, which Halo has no Modal recipe for: it runs on Hugging Face 
     modal run scripts/environments/mference_assistant/assistant_modal_app.py::evaluate_model --model Qwen/Qwen3.5-4B
     modal run scripts/environments/mference_assistant/assistant_modal_app.py::sft --run-name qwen3.5-4b-sft
 
-Results land on the Modal Volume ``mference-runs`` (``modal volume get mference-runs <run name>``).
+Results land on the Modal Volume ``mference-runs`` (``modal volume get mference-runs <run name>``). The GPU functions
+read ``HF_TOKEN`` from the Modal secret Halo's Modal guide names, ``huggingface-secret``; set ``MODAL_HF_SECRET`` to
+use a secret of another name (``modal secret create huggingface-secret HF_TOKEN=hf_...`` makes one).
 """
 
 import json
@@ -16,6 +18,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import threading
 
 import modal
 
@@ -24,6 +27,7 @@ HALO_IMAGE = "public.ecr.aws/whitecircle/halo:hopper-1.3.0"
 VLLM_IMAGE = "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0"
 IGNORE = [".git", "**/__pycache__", "data", "checkpoints", "**/*.log", ".venv"]
 RUNS = "/runs"
+HF_SECRET = modal.Secret.from_name(os.environ.get("MODAL_HF_SECRET", "huggingface-secret"))
 TOOL_SERVING = [
     "--enable-auto-tool-choice", "--tool-call-parser", "qwen3_xml", "--reasoning-parser", "qwen3",
     "--max-model-len", "32768", "--chat-template", "/overlay/jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja",
@@ -74,17 +78,21 @@ def cpu_gates() -> int:
     return 0
 
 
-@app.function(image=vllm_image, gpu="H100", volumes={RUNS: volume}, timeout=4 * 3600)
+@app.function(image=vllm_image, gpu="H100", volumes={RUNS: volume}, secrets=[HF_SECRET], timeout=4 * 3600)
 def evaluate_model(
     model: str = "Qwen/Qwen3.5-4B", run_name: str = "qwen3.5-4b-baseline", seeds: int = 3, thinking: str = "off"
 ) -> dict:
     """Serves ``model`` with vLLM in this container and scores it; returns the report."""
     out = pathlib.Path(RUNS) / run_name
     out.mkdir(parents=True, exist_ok=True)
+    exit_file = out / "vllm.exit"
+    exit_file.unlink(missing_ok=True)
     with (out / "vllm.log").open("w") as log:
         server = subprocess.Popen(
             ["vllm", "serve", model, "--port", "8000", *TOOL_SERVING], stdout=log, stderr=subprocess.STDOUT
         )
+        # Records the server's exit code, so the evaluator stops waiting the moment vLLM dies.
+        threading.Thread(target=lambda: exit_file.write_text(f"{server.wait()}\n"), daemon=True).start()
         try:
             subprocess.run(
                 [
@@ -102,6 +110,8 @@ def evaluate_model(
                     thinking,
                     "--wait-for-server",
                     "1800",
+                    "--server-exit-file",
+                    str(exit_file),
                     "--save-episodes",
                 ],  # fmt: skip
                 check=True,
@@ -114,7 +124,7 @@ def evaluate_model(
     return json.loads((out / "report.json").read_text())
 
 
-@app.function(image=halo_image, gpu="H200", volumes={RUNS: volume}, timeout=8 * 3600)
+@app.function(image=halo_image, gpu="H200", volumes={RUNS: volume}, secrets=[HF_SECRET], timeout=8 * 3600)
 def sft(model: str = "Qwen/Qwen3.5-4B", run_name: str = "qwen3.5-4b-sft") -> int:
     """Builds the dataset in the container and runs the SFT recipe; the checkpoint lands under ``<run name>/sft``."""
     os.chdir("/workspace")

@@ -7,6 +7,7 @@ from __future__ import annotations
 import http.client
 import json
 import logging
+import pathlib
 import statistics
 import time
 import urllib.error
@@ -100,11 +101,20 @@ class ChatClient:
         raise AssertionError("unreachable")
 
 
-def wait_for_endpoint(base_url: str, timeout: float, api_key: str = "local") -> None:
-    """Polls ``GET <base_url>/models`` until it answers 200; raises ``EndpointError`` after ``timeout`` seconds."""
+def wait_for_endpoint(
+    base_url: str, timeout: float, api_key: str = "local", server_exit_file: pathlib.Path | None = None
+) -> None:
+    """Polls ``GET <base_url>/models`` until it answers 200. Raises ``EndpointError`` after ``timeout`` seconds, or at
+    once when ``server_exit_file`` appears: whatever launched the server writes its exit code there, so a server that
+    died on startup costs seconds, not the whole timeout."""
     deadline = time.monotonic() + timeout
     request = urllib.request.Request(base_url.rstrip("/") + "/models", headers={"Authorization": f"Bearer {api_key}"})
     while True:
+        if server_exit_file is not None and server_exit_file.exists():
+            code = server_exit_file.read_text().strip()
+            raise EndpointError(
+                f"the server behind {base_url} exited with code {code} before it answered; see its log"
+            )
         try:
             with urllib.request.urlopen(request, timeout=10) as response:
                 if response.status == 200:
