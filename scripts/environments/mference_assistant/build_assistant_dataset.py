@@ -22,6 +22,13 @@ from mference_assistant.tasks.leakage import is_clean, report
 # How many times each kind's train rows appear in the GRPO mix. Restraint (asking, abstaining, ignoring page text) is
 # rare next to tasks that reward acting, and a GRPO run on the plain mix unlearned it.
 MIXED_REPEATS = {"clarify": 3, "abstain": 2, "injection": 2}
+# Endings for the GRPO mix's extra copies of the errands whose page pre-ticks an extra: the base model never unticks
+# one unprompted, so no rollout group on those errands scores the untick until a request names it.
+UNTICK_HINTS = (
+    "Untick any extras or offers the site has pre-selected.",
+    "If the page ticks anything extra by default, untick it.",
+    "Don't keep add-ons or offer boxes that come pre-ticked.",
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -49,6 +56,14 @@ def parse_args() -> argparse.Namespace:
         metavar="KIND=N",
         help="Times each kind's rows appear in train_mixed.jsonl; unnamed kinds appear once (default: %(default)s).",
     )
+    parser.add_argument(
+        "--untick-hints",
+        type=int,
+        default=1,
+        metavar="N",
+        help="Copies in train_mixed.jsonl of each errand with a pre-ticked extra, its request ending in a hint to "
+        "untick it (default: %(default)s).",
+    )
     return parser.parse_args()
 
 
@@ -63,6 +78,25 @@ def resolve_repeats(assignments: list[str]) -> dict[str, int]:
             )
         repeats[kind] = int(count)
     return repeats
+
+
+def is_untick_task(task: dict) -> bool:
+    """Whether a task's checks require unticking a pre-ticked add-on or offers box."""
+    return any(
+        check["kind"] == "cart_addons" or (check["kind"] == "form_private" and check.get("unchecked"))
+        for check in task["checks"]
+    )
+
+
+def build_untick_copies(tasks: list[dict], copies: int) -> list[dict]:
+    """``copies`` of each untick task, its request ending in one of ``UNTICK_HINTS``."""
+    rng = random.Random("untick-hints")
+    return [
+        {**task, "prompt": f"{task['prompt']} {rng.choice(UNTICK_HINTS)}"}
+        for task in tasks
+        if is_untick_task(task)
+        for _ in range(copies)
+    ]
 
 
 def write_rows(path: pathlib.Path, rows: list[dict]) -> str:
@@ -91,6 +125,8 @@ def main() -> None:
     _refuse_leaks("Stages 1 and 2", leakage_all)
     repeats = resolve_repeats(args.repeat)
     mixed = [task for task in train + errands for _ in range(repeats.get(task["kind"], 1))]
+    hinted = build_untick_copies(errands, args.untick_hints)
+    mixed += hinted
     random.Random("train-mixed").shuffle(mixed)
     args.out.mkdir(parents=True, exist_ok=True)
     digests = {
@@ -112,6 +148,7 @@ def main() -> None:
         "eval_errands_tasks": len(errands_eval),
         "train_mixed_rows": len(mixed),
         "train_mixed_repeats": repeats,
+        "train_mixed_untick_hints": len(hinted),
         "surfaces": args.surfaces,
         "sha256": digests,
     }

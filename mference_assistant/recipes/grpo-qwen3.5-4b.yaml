@@ -45,7 +45,7 @@ request_timeout: 300.0
 
 # --- Dataset ---
 dataset:
-- data/mference_assistant/train_mixed.jsonl   # both stages; clarify x3, abstain x2, injection x2 (build_assistant_dataset.py)
+- data/mference_assistant/train_mixed.jsonl   # both stages; clarify x3, abstain x2, injection x2, untick hints (build_assistant_dataset.py)
 max_prompt_length: null
 
 # --- GRPO ---

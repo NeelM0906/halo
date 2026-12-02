@@ -22,7 +22,7 @@ from mference_assistant.tasks.generator import (
     sft_row,
 )
 from mference_assistant.tasks.leakage import is_clean, report
-from scripts.environments.mference_assistant.build_assistant_dataset import write_rows
+from scripts.environments.mference_assistant.build_assistant_dataset import UNTICK_HINTS, is_untick_task, write_rows
 from tests.common.repo import REPO_ROOT
 
 
@@ -144,7 +144,18 @@ def test_the_grpo_mix_repeats_restraint_kinds(tmp_path):
     """train_mixed.jsonl holds each kind's train rows as often as --repeat says, and refuses an unknown kind."""
     script = REPO_ROOT / "scripts/environments/mference_assistant/build_assistant_dataset.py"
     sizes = ["--train-size", "60", "--eval-size", "36", "--train-errands-size", "60", "--eval-errands-size", "36"]
-    command = [sys.executable, str(script), "--out", str(tmp_path), *sizes, "--repeat", "clarify=3", "abstain=2"]
+    command = [
+        sys.executable,
+        str(script),
+        "--out",
+        str(tmp_path),
+        *sizes,
+        "--untick-hints",
+        "0",
+        "--repeat",
+        "clarify=3",
+        "abstain=2",
+    ]
     subprocess.run(command, check=True, capture_output=True, env={**os.environ, "PYTHONPATH": str(REPO_ROOT)})
     once = Counter(
         json.loads(line)["kind"]
@@ -158,6 +169,26 @@ def test_the_grpo_mix_repeats_restraint_kinds(tmp_path):
         [*command[:-2], "polite=2"], capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(REPO_ROOT)}
     )
     assert refused.returncode != 0 and "KIND one of" in refused.stderr
+
+
+def test_the_grpo_mix_adds_hinted_copies_of_untick_errands(tmp_path):
+    """Each errand whose checks need an untick appears again in train_mixed.jsonl with a hint ending its request;
+    no other task gets a copy and the eval rows keep their requests."""
+    script = REPO_ROOT / "scripts/environments/mference_assistant/build_assistant_dataset.py"
+    sizes = ["--train-size", "30", "--eval-size", "36", "--train-errands-size", "90", "--eval-errands-size", "36"]
+    command = [sys.executable, str(script), "--out", str(tmp_path), *sizes, "--untick-hints", "2", "--repeat"]
+    subprocess.run(command, check=True, capture_output=True, env={**os.environ, "PYTHONPATH": str(REPO_ROOT)})
+    errands = read_rl_rows((tmp_path / "train_errands.jsonl").read_text())
+    untick = [task for task in errands if is_untick_task(task)]
+    assert {task["family"] for task in untick} >= {"errand_warranty", "errand_order+addon"}
+    mixed = read_rl_rows((tmp_path / "train_mixed.jsonl").read_text())
+    hinted = [task for task in mixed if task["prompt"].endswith(UNTICK_HINTS)]
+    assert Counter(task["id"] for task in hinted) == {task["id"]: 2 for task in untick}
+    assert len(mixed) == 30 + len(errands) + 2 * len(untick)
+    assert not any(
+        row["prompt"].endswith(UNTICK_HINTS) for row in read_rl_rows((tmp_path / "eval_errands.jsonl").read_text())
+    )
+    assert json.loads((tmp_path / "manifest.json").read_text())["train_mixed_untick_hints"] == 2 * len(untick)
 
 
 if __name__ == "__main__":
