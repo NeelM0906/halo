@@ -230,12 +230,14 @@ def test_binding_errors_match_halo_wording_and_land_in_the_trace(toolset):
     )
     assert [record["error"] for record in world["session"]["trace"]] == [
         "unknown_tool",
-        "refused",
-        "refused",
+        "bad_arguments",
+        "bad_arguments",
         "malformed_arguments",
     ]
     assert world["session"]["calls"] == 4
     assert "title must be a string" in toolset.execute(world, "create_todo", {"title": ["x"]})
+    assert "must be a local date and time" in toolset.execute(world, "create_event", {"title": "x", "start": "soon"})
+    assert [record["error"] for record in world["session"]["trace"][-2:]] == ["bad_arguments", "refused"]
 
 
 def test_neutralize_turns_markers_into_lookalikes():

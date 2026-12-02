@@ -1,0 +1,45 @@
+# SFT cold start: Qwen/Qwen3.5-4B on the oracle transcripts of the mference_assistant train split (tool calls, tool
+# results and final replies), rendered with the template the GRPO run serves, thinking off.
+#
+# Data (deterministic, leak-checked; data/ is gitignored):
+#   python scripts/environments/mference_assistant/build_assistant_dataset.py --out data/mference_assistant
+# Train on one GPU:
+#   PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/sft.py mference_assistant/recipes/sft-qwen3.5-4b.yaml
+
+# --- Model ---
+model_name_or_path: Qwen/Qwen3.5-4B
+chat_template: jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja
+force_chat_template: true
+attn_implementation: flash_attention_2
+
+# --- Data ---
+dataset:
+- data/mference_assistant/sft_train.jsonl
+conversation_field: messages
+tools_field: tools
+assistant_message_template: "<|im_start|>assistant\n"   # loss on assistant turns only; tool results render as user turns
+eos_token: <|im_end|>
+pad_token: <|endoftext|>
+max_length: 16384
+packing: false
+test_size: 0.02
+
+# --- Training ---
+use_peft: false
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 16
+num_train_epochs: 2.0
+learning_rate: 1.0e-05
+lr_scheduler_type: cosine
+warmup_ratio: 0.03
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+# --- Output ---
+output_dir: checkpoints/mference-assistant-sft-qwen3.5-4b
+eval_strategy: epoch
+save_strategy: epoch
+save_only_model: true
+logging_steps: 1
+report_to: none

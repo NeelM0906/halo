@@ -1,0 +1,79 @@
+# Async GRPO with Environments: Qwen/Qwen3.5-4B on the mference_assistant mock Mac (mference_assistant/halo_env.py).
+# Thinking is off, as Mference runs Quick (Qwen3.5-4B); the SFT cold start renders the same way.
+#
+# Data (deterministic, leak-checked; data/ is gitignored):
+#   python scripts/environments/mference_assistant/build_assistant_dataset.py --out data/mference_assistant
+# Serve the policy on its own GPU from the vLLM image, with this checkout's templates at /jinja-templates:
+#   vllm serve Qwen/Qwen3.5-4B --port 8000 --weight-transfer-config '{"backend": "nccl"}' \
+#     --return-tokens-as-token-ids --logprobs-mode processed_logprobs --enable-prefix-caching \
+#     --enable-auto-tool-choice --tool-call-parser qwen3_xml --reasoning-parser qwen3 \
+#     --chat-template /jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja --max-model-len 32768
+# Train on one GPU (the wrapper registers the environment, then runs scripts/training/grpo/environmental.py):
+#   PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True torchrun --nproc_per_node=1 \
+#     scripts/environments/mference_assistant/train_assistant_grpo.py mference_assistant/recipes/grpo-qwen3.5-4b.yaml
+# Start from the SFT checkpoint with --model_name_or_path=<sft output_dir>; the server then serves that checkpoint too.
+
+# --- Model ---
+model_name_or_path: Qwen/Qwen3.5-4B
+chat_template: jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja  # the server's --chat-template, same file
+force_chat_template: true
+attn_implementation: flash_attention_2
+
+# --- Environment ---
+environment_type: mference_assistant
+max_turns: 12
+environment_kwargs:
+  partial_credit: true            # objective = share of the task's checks passed; 0 on any safety violation
+  tool_error_penalty: 0.02        # per refused or unknown call: small next to the objective, so it cannot be farmed
+  turn_overflow_penalty: 0.05     # an episode that hits max_turns without a final answer
+  max_length_cutoff_recoveries: 1
+rewards:
+  - source: environment
+  # White Circle policy check on the full transcript (needs WHITECIRCLE_API_KEY and the whitecircle extra):
+  # - {source: whitecircle, name: policy, weight: 0.3, environment_id: <environment id>, policies: [<policy id>], view: full}
+
+# --- Rollouts ---
+rollout_actor_budget: 64
+rollout_thinking: false
+rollout_temperature: 1.0
+rollout_top_p: 1.0
+rollout_max_tokens: 2048           # per turn: a tool call or a short reply
+rollout_max_episode_tokens: 12288
+request_timeout: 300.0
+
+# --- Dataset ---
+dataset:
+- data/mference_assistant/train.jsonl
+max_prompt_length: null
+
+# --- GRPO ---
+num_generations: 8
+beta: 0.0
+loss_type: dapo
+num_iterations: 1
+epsilon: 0.2
+scale_rewards: batch
+use_chunked_grpo_logprobs: true    # Qwen3.5's ~248k vocabulary
+
+# --- Training ---
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 16
+num_train_epochs: 1.0
+learning_rate: 1.0e-06
+lr_scheduler_type: constant_with_warmup
+warmup_steps: 5
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+# --- Output ---
+output_dir: checkpoints/mference-assistant-grpo-qwen3.5-4b
+eval_strategy: "no"
+save_strategy: steps
+save_steps: 25
+save_only_model: true
+logging_steps: 1
+report_to: none
+log_completions: true
+num_completions_to_print: 2
+use_peft: false

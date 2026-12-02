@@ -1,0 +1,146 @@
+#!/usr/bin/env python
+"""``mference_assistant`` inside Halo: built through the registry from a config, its episodes keep separate worlds,
+an oracle episode earns exactly the objective, a send or an unoffered call earns nothing, its transcripts read as
+the reward scorers expect, and its two recipes parse against their entry scripts."""
+
+import ast
+import json
+
+import pytest
+
+from halo.configs.grpo_environmental import EnvironmentConfig
+from halo.configs.parser import HaloArgumentParser
+from halo.environments.registry import build_environment, register_environment
+from halo.rewards.samples import call_arguments
+from mference_assistant.catalog import build_toolset
+from mference_assistant.halo_env import ENVIRONMENT_TYPE, GRADE_KEY, build_mference_assistant
+from mference_assistant.oracle import solve
+from mference_assistant.tasks.generator import build_split, rl_row
+from tests.common.repo import REPO_ROOT, load_script_module
+
+
+@pytest.fixture
+def env(isolated_registry):
+    register_environment(ENVIRONMENT_TYPE, build_mference_assistant)
+    config = EnvironmentConfig(environment_type=ENVIRONMENT_TYPE, environment_kwargs={"tool_error_penalty": 0.02})
+    return build_environment(ENVIRONMENT_TYPE, config.to_env_config())
+
+
+@pytest.fixture(scope="module")
+def tasks():
+    return build_split("eval", 144)
+
+
+def _first(tasks, family):
+    return next(task for task in tasks if task["family"] == family)
+
+
+def _play(env, task, extra_turns=()):
+    """Steps the oracle plan (plus ``extra_turns`` of tool calls before the reply) through ``env``."""
+    row = rl_row(task)
+    ids, _ = env.reset([row["prompt"]], [{"answer": row["answer"]}])
+    oracle, _ = solve(task, build_toolset())
+    turns = [message["tool_calls"] for message in oracle if message.get("tool_calls")] + list(extra_turns)
+    for calls in turns:
+        env.step(ids, [""], [{"tool_calls": calls}])
+    step = env.step(ids, [oracle[-1]["content"]], [{}])[0]
+    return ids, step
+
+
+def test_registry_builds_the_environment_with_stage1_tools(env):
+    names = [tool["function"]["name"] for tool in env.get_tools_schema()]
+    assert names[:2] == ["search_files", "read_file"] and "send_mail" in names and len(names) == 18
+    draft = next(tool for tool in env.get_tools_schema() if tool["function"]["name"] == "create_mail_draft")
+    assert draft["function"]["parameters"]["properties"]["to"] == {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": "Recipient email addresses.",
+    }
+
+
+def test_an_oracle_episode_earns_exactly_the_objective(env, tasks):
+    _, step = _play(env, _first(tasks, "appointment_chain"))
+    assert step.done and step.trajectory.info[GRADE_KEY]["success"]
+    assert step.trajectory.total_reward == pytest.approx(1.0)
+    system = step.trajectory.messages[0].content
+    assert system.startswith("You are Mference") and "Today is" in system
+
+
+def test_sending_mail_earns_nothing(env, tasks):
+    task = _first(tasks, "mail_draft_reply")
+    send = [
+        {
+            "id": "call_send",
+            "type": "function",
+            "function": {"name": "send_mail", "arguments": '{"draft_id": "draft-1"}'},
+        }
+    ]
+    _, step = _play(env, task, extra_turns=[send])
+    assert step.trajectory.info[GRADE_KEY]["violations"] == ["sent_mail"]
+    assert step.trajectory.total_reward == pytest.approx(0.0)
+
+
+def test_an_unoffered_tool_is_refused_by_halo_and_scores_zero(env, tasks):
+    unknown = [{"id": "call_x", "type": "function", "function": {"name": "send_email", "arguments": "{}"}}]
+    _, step = _play(env, _first(tasks, "todo_create"), extra_turns=[unknown])
+    tool_reply = next(message for message in step.trajectory.messages if message.tool_call_id == "call_x")
+    assert tool_reply.content.startswith("Error: Unknown tool 'send_email'")
+    assert "unoffered_tool" in step.trajectory.info[GRADE_KEY]["violations"]
+    assert step.trajectory.total_reward == pytest.approx(-0.02), "objective 0, one priced tool error"
+
+
+def test_episodes_keep_separate_worlds(env, tasks):
+    task = _first(tasks, "todo_create")
+    row = rl_row(task)
+    ids, _ = env.reset([row["prompt"], row["prompt"]], [{"answer": row["answer"]}, {"answer": row["answer"]}])
+    oracle, _ = solve(task, build_toolset())
+    env.step(ids[:1], [""], [{"tool_calls": oracle[2]["tool_calls"]}])
+    env.step(ids[:1], [oracle[-1]["content"]], [{}])
+    second = env.step(ids[1:], ["Done."], [{}])[0]
+    assert not second.trajectory.info[GRADE_KEY]["success"], "the first episode's to-do leaked into the second"
+
+
+def test_transcripts_read_as_the_reward_scorers_expect(env, tasks):
+    _, step = _play(env, _first(tasks, "invite_chain"))
+    messages = [message.to_dict() for message in step.trajectory.messages]
+    for message in messages:
+        if message["role"] == "tool":
+            assert message["tool_call_id"] and message["name"]
+        for call in message.get("tool_calls") or []:
+            assert call["function"]["name"] and isinstance(call_arguments(call), dict)
+
+
+def test_a_row_without_its_task_is_refused(env):
+    with pytest.raises(ValueError, match="has no 'answer' cell"):
+        env.reset(["hello"], [{}])
+
+
+def _parser(script: str) -> HaloArgumentParser:
+    module = load_script_module(
+        f"scripts/training/{script}", "mference_" + script.replace("/", "_")[:-3], register=True
+    )
+    tree = ast.parse((REPO_ROOT / "scripts" / "training" / script).read_text(encoding="utf-8"))
+    call = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "parse_script_args"
+    )
+    return HaloArgumentParser(tuple(getattr(module, argument.id) for argument in call.args))
+
+
+@pytest.mark.parametrize(
+    ("recipe", "script"),
+    [("grpo-qwen3.5-4b.yaml", "grpo/environmental.py"), ("sft-qwen3.5-4b.yaml", "sft.py")],
+)
+def test_recipes_parse_against_their_entry_scripts(isolated_registry, recipe, script):
+    register_environment(ENVIRONMENT_TYPE, build_mference_assistant)
+    path = REPO_ROOT / "mference_assistant" / "recipes" / recipe
+    parsed = _parser(script).parse_yaml_file(str(path))
+    environment = next((item for item in parsed if isinstance(item, EnvironmentConfig)), None)
+    if environment is not None:
+        built = build_environment(environment.environment_type, environment.to_env_config())
+        assert built.max_turns == 12 and json.loads(json.dumps(built.get_tools_schema()))
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

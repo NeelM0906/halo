@@ -126,23 +126,31 @@ class Toolset:
         return [tool.openai_schema() for tool in self._tools.values()]
 
     def execute(self, world: dict, name: str, raw_arguments: Any) -> str:
-        """Runs one call on ``world`` and returns the tool message text. Every call, refused or not, lands in the
-        session trace as ``{tool, arguments, ok, error}``."""
+        """Runs one call on ``world`` and returns the tool message text. Every call lands in the session trace as
+        ``{tool, arguments, ok, error}``; ``error`` is ``unknown_tool``, ``malformed_arguments`` (not a JSON object),
+        ``bad_arguments`` (the schema refused them) or ``refused`` (the tool could not do what was asked)."""
         session = world["session"]
         arguments, well_formed = parse_arguments(raw_arguments)
-        record = {"tool": name, "arguments": arguments, "ok": False, "error": None}
+        record = {
+            "tool": name,
+            "arguments": arguments,
+            "ok": False,
+            "error": None if well_formed else "malformed_arguments",
+        }
         session["trace"].append(record)
         try:
             tool = self._tools.get(name)
             if tool is None:
                 record["error"] = "unknown_tool"
                 return f"Error: Unknown tool '{name}'. Available tools: {', '.join(self._tools)}"
-            if not well_formed:
-                record["error"] = "malformed_arguments"
-            bound = self._bind(tool, arguments)
+            try:
+                bound = self._bind(tool, arguments)
+            except ToolInputError as error:
+                record["error"] = record["error"] or "bad_arguments"
+                return f"Error: {name}: {error}"
             text = tool.handler(world, bound)
         except ToolInputError as error:
-            record["error"] = record["error"] or "refused"
+            record["error"] = "refused"
             return f"Error: {name}: {error}"
         finally:
             session["calls"] += 1

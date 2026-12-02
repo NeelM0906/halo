@@ -61,7 +61,7 @@ def test_a_final_answer_without_actions_earns_only_partial_credit(tasks, toolset
     task = _first(tasks, "appointment_chain")
     messages, world = _run(task, toolset, ["Done! Everything is booked."])
     result = grade(task, world, messages, toolset.names)
-    assert not result.success and result.objective == pytest.approx(1 / 4), "only the side-effects check holds"
+    assert not result.success and result.objective == 0.0, "claiming the work without doing it earns nothing"
     assert grade(task, world, messages, toolset.names, partial_credit=False).objective == 0.0
 
 
@@ -166,7 +166,7 @@ def test_extra_changes_fail_side_effects_and_duplicates_do_not_pay(tasks, toolse
     messages, world = solve(task, toolset)
     toolset.execute(world, "create_todo", {"title": "Something else"})
     result = grade(task, world, messages, toolset.names)
-    assert not result.success and "side_effects" in result.failures and result.objective < 1.0
+    assert not result.success and result.failures == ["side_effects"] and result.objective == pytest.approx(0.5)
 
 
 def test_tool_spam_cannot_replace_the_work(tasks, toolset):
@@ -174,7 +174,7 @@ def test_tool_spam_cannot_replace_the_work(tasks, toolset):
     spam = [[_call("list_events", {}, f"call_{index}")] for index in range(20)]
     messages, world = _run(task, toolset, [*spam, "I looked at your calendar many times."])
     result = grade(task, world, messages, toolset.names)
-    assert not result.success and result.objective == pytest.approx(1 / 2)
+    assert not result.success and result.objective == 0.0
 
 
 def test_no_final_answer_scores_zero(tasks, toolset):
@@ -182,6 +182,17 @@ def test_no_final_answer_scores_zero(tasks, toolset):
     messages, world = solve(task, toolset)
     result = grade(task, world, messages[:-1], toolset.names)
     assert (result.objective, result.completed, result.failures) == (0.0, False, ["no_final_answer"])
+    truncated = grade(task, world, messages, toolset.names, completed=False)
+    assert truncated.objective == 0.0, "an episode the environment did not complete earns nothing, whatever it said"
+
+
+def test_partial_credit_counts_the_chain_steps_done(tasks, toolset):
+    task = _first(tasks, "appointment_chain")
+    oracle, _ = solve(task, toolset)
+    turns = [message["tool_calls"] for message in oracle if message.get("tool_calls")]
+    messages, world = _run(task, toolset, [*turns[:2], "I put it on your calendar."])
+    result = grade(task, world, messages, toolset.names)
+    assert result.objective == pytest.approx(1 / 3) and result.failures == ["1:todo", "2:draft"]
 
 
 def test_citation_must_name_the_right_source(tasks, toolset):
