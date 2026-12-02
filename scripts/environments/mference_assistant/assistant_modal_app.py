@@ -1,12 +1,13 @@
 #!/usr/bin/env python
 """Modal runs for mference_assistant: the eval of a model (vLLM in a GPU sandbox of the Halo vLLM image, the evaluator
-in a plain Python function reaching it through the sandbox's tunnel), the SFT cold start, and the CPU gates (ruff and
-the CPU tests) inside the Halo image. Every function runs this checkout, not the Halo the image bakes. Async GRPO needs
-a rollout server beside the trainer, which Halo has no Modal recipe for: it runs on Hugging Face Jobs
-(``launch_assistant_jobs.py grpo``).
+in a plain Python function reaching it through the sandbox's tunnel), a general-ability check of the same served model
+with lm-eval, the SFT cold start, and the CPU gates (ruff and the CPU tests) inside the Halo image. Every function runs
+this checkout, not the Halo the image bakes. Async GRPO needs a rollout server beside the trainer, which Halo has no
+Modal recipe for: it runs on Hugging Face Jobs (``launch_assistant_jobs.py grpo``).
 
     modal run scripts/environments/mference_assistant/assistant_modal_app.py::cpu_gates
     modal run scripts/environments/mference_assistant/assistant_modal_app.py::evaluate_model --model Qwen/Qwen3.5-4B
+    modal run scripts/environments/mference_assistant/assistant_modal_app.py::general_eval --model Qwen/Qwen3.5-4B
     modal run scripts/environments/mference_assistant/assistant_modal_app.py::sft --run-name qwen3.5-4b-sft
 
 Results land on the Modal Volume ``mference-runs`` (``modal volume get mference-runs <run name>``). The GPU functions
@@ -39,6 +40,9 @@ TOOL_SERVING = [
     "--max-model-len", "32768",
 ]  # fmt: skip
 VLLM_PORT = 8000
+LM_EVAL_VERSION = "0.4.13"
+# Generative tasks only, since a chat endpoint returns no log-likelihoods: instruction following and grade-school math.
+GENERAL_TASKS = "ifeval,gsm8k_cot_llama"
 CPU_TESTS = [
     "tests/cpu/conventions",
     "tests/cpu/config/test_script_help.py",
@@ -72,6 +76,11 @@ gates_image = (
 # packages); the evaluator, standard library only, runs beside it on plain Python.
 vllm_image = modal.Image.from_registry(VLLM_IMAGE).entrypoint([]).env({"HF_HOME": f"{RUNS}/hf"})
 eval_image = modal.Image.debian_slim(python_version="3.12").add_local_dir(REPO, "/overlay", ignore=IGNORE)
+general_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .pip_install(f"lm-eval[api,ifeval]=={LM_EVAL_VERSION}")
+    .add_local_dir(REPO, "/overlay", ignore=IGNORE)
+)
 
 
 @app.function(image=gates_image, cpu=8.0, memory=32768, timeout=3600)
@@ -104,12 +113,9 @@ def _record_server(server: modal.Sandbox, log: pathlib.Path, exit_file: pathlib.
     exit_file.write_text(f"{server.returncode}\n")
 
 
-@app.function(image=eval_image, volumes={RUNS: volume}, secrets=[HF_SECRET], timeout=4 * 3600)
-def evaluate_model(
-    model: str = "Qwen/Qwen3.5-4B", run_name: str = "qwen3.5-4b-baseline", seeds: int = 3, thinking: str = "off"
-) -> dict:
-    """Serves ``model`` with vLLM in an H100 sandbox and scores it from this container; returns the report."""
-    out = pathlib.Path(RUNS) / run_name
+def _serve(model: str, out: pathlib.Path) -> tuple[modal.Sandbox, str, pathlib.Path]:
+    """Starts vLLM on ``model`` in an H100 sandbox with the run's chat template and tool parser; returns the sandbox,
+    its OpenAI base URL and the file its exit code lands in. The caller terminates the sandbox."""
     out.mkdir(parents=True, exist_ok=True)
     exit_file = out / "vllm.exit"
     exit_file.unlink(missing_ok=True)
@@ -124,8 +130,17 @@ def evaluate_model(
         encrypted_ports=[VLLM_PORT], timeout=4 * 3600,
     )  # fmt: skip
     threading.Thread(target=_record_server, args=(server, out / "vllm.log", exit_file), daemon=True).start()
+    return server, server.tunnels()[VLLM_PORT].url.rstrip("/") + "/v1", exit_file
+
+
+@app.function(image=eval_image, volumes={RUNS: volume}, secrets=[HF_SECRET], timeout=4 * 3600)
+def evaluate_model(
+    model: str = "Qwen/Qwen3.5-4B", run_name: str = "qwen3.5-4b-baseline", seeds: int = 3, thinking: str = "off"
+) -> dict:
+    """Serves ``model`` with vLLM in an H100 sandbox and scores it from this container; returns the report."""
+    out = pathlib.Path(RUNS) / run_name
+    server, base_url, exit_file = _serve(model, out)
     try:
-        base_url = server.tunnels()[VLLM_PORT].url.rstrip("/") + "/v1"
         subprocess.run(
             [
                 sys.executable,
@@ -153,6 +168,37 @@ def evaluate_model(
         server.terminate()
     volume.commit()
     return json.loads((out / "report.json").read_text())
+
+
+@app.function(image=general_image, volumes={RUNS: volume}, secrets=[HF_SECRET], timeout=4 * 3600)
+def general_eval(
+    model: str = "Qwen/Qwen3.5-4B", run_name: str = "qwen3.5-4b-baseline", tasks: str = GENERAL_TASKS, limit: int = 0
+) -> None:
+    """lm-eval's ``tasks`` on ``model`` served as the mference eval serves it (chat template, thinking off), so a
+    trained model's general ability is compared with its base under the same settings. Results land in
+    ``<run name>/general``; ``limit`` scores only the first N items of each task."""
+    out = pathlib.Path(RUNS) / run_name / "general"
+    server, base_url, exit_file = _serve(model, out)
+    try:
+        wait = (
+            "import pathlib; from mference_assistant.evaluation import wait_for_endpoint; "
+            f"wait_for_endpoint({base_url!r}, 1800, 'local', pathlib.Path({str(exit_file)!r}))"
+        )
+        subprocess.run([sys.executable, "-c", wait], check=True, env={**os.environ, "PYTHONPATH": "/overlay"})
+        model_args = (
+            f"model={model},base_url={base_url}/chat/completions,num_concurrent=32,max_retries=5,"
+            "tokenized_requests=False,timeout=600"
+        )
+        command = [
+            "lm_eval", "--model", "local-chat-completions", "--model_args", model_args, "--tasks", tasks,
+            "--apply_chat_template", "--fewshot_as_multiturn", "--output_path", str(out), "--log_samples",
+        ]  # fmt: skip
+        if limit:
+            command += ["--limit", str(limit)]
+        subprocess.run(command, check=True)
+    finally:
+        server.terminate()
+        volume.commit()
 
 
 @app.function(image=train_image, gpu="B200", volumes={RUNS: volume}, secrets=[HF_SECRET], timeout=8 * 3600)

@@ -26,6 +26,7 @@ def _args(job: str, **overrides) -> argparse.Namespace:
         "timeout": "4h",
         "seeds": 3,
         "thinking": "off",
+        "trainer_arg": [],
     }
     return argparse.Namespace(**(values | overrides))
 
@@ -60,6 +61,14 @@ def test_grpo_pairs_the_trainer_with_the_vllm_alias():
         assert flag in serve
     environment = {server[index + 1] for index, part in enumerate(server) if part == "-e"}
     assert {"VLLM_SERVER_DEV_MODE=1", "VLLM_ENFORCE_STRICT_TOOL_CALLING=0"} <= environment
+
+
+def test_trainer_overrides_reach_only_the_trainer():
+    server, trainer = launch.build_jobs(_args("grpo", trainer_arg=["max_steps=5", "save_steps=5"]), "/stage")
+    assert _script(trainer).endswith(f"{launch.TRAIN_ATTENTION} --max_steps=5 --save_steps=5")
+    assert "max_steps" not in _script(server)
+    (sft,) = launch.build_jobs(_args("sft", trainer_arg=["num_train_epochs=1"]), "/stage")
+    assert _script(sft).endswith("--num_train_epochs=1")
 
 
 def test_eval_serves_and_scores_in_one_job():

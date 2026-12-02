@@ -67,6 +67,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seeds", type=int, default=3, help="Eval seeds (default: %(default)s).")
     parser.add_argument("--thinking", choices=("on", "off"), default="off", help="Eval thinking mode (default: off).")
     parser.add_argument(
+        "--trainer-arg",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="A config override for the SFT or GRPO trainer, passed as --KEY=VALUE; repeatable (e.g. max_steps=5).",
+    )
+    parser.add_argument(
         "--stage-dir", type=pathlib.Path, default=None, help="Where to stage the code; default: a temp dir."
     )
     parser.add_argument("--submit", action="store_true", help="Stage the code and submit the jobs.")
@@ -128,6 +135,7 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     """The ``hf jobs run`` command lines of the launch, in submission order."""
     out = f"/outputs/{args.run_name}"
     model = shlex.quote(args.model)
+    overrides = "".join(f" {shlex.quote('--' + assignment)}" for assignment in args.trainer_arg)
     if args.job == "eval":
         evaluate = (
             f"PYTHONPATH=/overlay python3 /overlay/scripts/environments/mference_assistant/evaluate_assistant.py "
@@ -144,7 +152,7 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     if args.job == "sft":
         script = (
             f"{_TO_WORKSPACE} && {BUILD_DATA} && python scripts/training/sft.py {SFT_RECIPE} "
-            f"--model_name_or_path={model} --output_dir={out}/sft {TRAIN_ATTENTION}"
+            f"--model_name_or_path={model} --output_dir={out}/sft {TRAIN_ATTENTION}{overrides}"
         )
         return [
             _job(args, f"mference-sft-{args.run_name}", TRAIN_IMAGE, _shell(script), stage, flavor=args.train_flavor)
@@ -155,7 +163,7 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
         f"{_TO_WORKSPACE} && {BUILD_DATA} && torchrun --nproc_per_node=1 "
         f"scripts/environments/mference_assistant/train_assistant_grpo.py {GRPO_RECIPE} "
         f"--model_name_or_path={model} --rollout_server_url=http://${{HF_NETWORK_GROUP_PREFIX}}vllm:8000 "
-        f"--output_dir={out}/grpo {TRAIN_ATTENTION}"
+        f"--output_dir={out}/grpo {TRAIN_ATTENTION}{overrides}"
     )
     return [
         _job(args, f"{group}-vllm", VLLM_IMAGE, _shell(server), stage, group=group, alias="vllm", env=SYNC_SERVER_ENV),
