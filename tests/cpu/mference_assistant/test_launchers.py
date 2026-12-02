@@ -63,6 +63,16 @@ def test_grpo_pairs_the_trainer_with_the_vllm_alias():
     assert {"VLLM_SERVER_DEV_MODE=1", "VLLM_ENFORCE_STRICT_TOOL_CALLING=0"} <= environment
 
 
+@pytest.mark.parametrize("job", ["eval", "sft", "grpo"])
+def test_job_names_and_groups_take_the_characters_hf_jobs_accepts(job):
+    for command in launch.build_jobs(_args(job, run_name="Qwen3.5-4B_grpo.smoke"), "/stage"):
+        for flag in ("--name", "--network-group"):
+            if flag in command:
+                assert re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?", command[command.index(flag) + 1]), command
+        if "/outputs/" in _script(command):
+            assert "/outputs/Qwen3.5-4B_grpo.smoke" in _script(command), "the output folder keeps the run name"
+
+
 def test_trainer_overrides_reach_only_the_trainer():
     server, trainer = launch.build_jobs(_args("grpo", trainer_arg=["max_steps=5", "save_steps=5"]), "/stage")
     assert _script(trainer).endswith(f"{launch.TRAIN_ATTENTION} --max_steps=5 --save_steps=5")

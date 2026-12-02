@@ -13,6 +13,7 @@ code and asks ``hf jobs run --dry-run`` to validate each job spec without starti
 
 import argparse
 import pathlib
+import re
 import shlex
 import subprocess
 import sys
@@ -136,6 +137,8 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     out = f"/outputs/{args.run_name}"
     model = shlex.quote(args.model)
     overrides = "".join(f" {shlex.quote('--' + assignment)}" for assignment in args.trainer_arg)
+    # Job names and network groups take only lowercase letters, digits and dashes; run names hold dots (qwen3.5).
+    label = re.sub(r"[^a-z0-9]+", "-", args.run_name.lower()).strip("-")
     if args.job == "eval":
         evaluate = (
             f"PYTHONPATH=/overlay python3 /overlay/scripts/environments/mference_assistant/evaluate_assistant.py "
@@ -148,16 +151,14 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
             f"(vllm serve {model} --port 8000 {TOOL_SERVING} > {out}/vllm.log 2>&1; echo $? > {out}/vllm.exit) & "
             f"server=$!; {evaluate}; kill $server"
         )
-        return [_job(args, f"mference-eval-{args.run_name}", VLLM_IMAGE, _shell(script), stage)]
+        return [_job(args, f"mference-eval-{label}", VLLM_IMAGE, _shell(script), stage)]
     if args.job == "sft":
         script = (
             f"{_TO_WORKSPACE} && {BUILD_DATA} && python scripts/training/sft.py {SFT_RECIPE} "
             f"--model_name_or_path={model} --output_dir={out}/sft {TRAIN_ATTENTION}{overrides}"
         )
-        return [
-            _job(args, f"mference-sft-{args.run_name}", TRAIN_IMAGE, _shell(script), stage, flavor=args.train_flavor)
-        ]
-    group = f"mference-grpo-{args.run_name}"
+        return [_job(args, f"mference-sft-{label}", TRAIN_IMAGE, _shell(script), stage, flavor=args.train_flavor)]
+    group = f"mference-grpo-{label}"
     server = f"vllm serve {model} --port 8000 {TOOL_SERVING} {WEIGHT_SYNC_SERVING}"
     trainer = (
         f"{_TO_WORKSPACE} && {BUILD_DATA} && torchrun --nproc_per_node=1 "
