@@ -63,9 +63,11 @@ gates_image = (
     .env({"PYTHONPATH": "/repo", "TMPDIR": "/tmp"})
     .add_local_dir(REPO, "/repo", copy=True, ignore=IGNORE)
 )
+# The vLLM image's interpreter is python3 (3.12, with its packages); Modal's runtime starts ``python``.
 vllm_image = (
-    modal.Image.from_registry(VLLM_IMAGE, add_python="3.12")
+    modal.Image.from_registry(VLLM_IMAGE)
     .entrypoint([])
+    .run_commands('ln -sf "$(command -v python3)" /usr/local/bin/python')
     .env({"HF_HOME": f"{RUNS}/hf"})
     .add_local_dir(REPO, "/overlay", ignore=IGNORE)
 )
