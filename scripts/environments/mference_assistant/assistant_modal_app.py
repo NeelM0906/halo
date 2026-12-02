@@ -22,7 +22,9 @@ import threading
 
 import modal
 
-REPO = pathlib.Path(__file__).resolve().parents[3]
+# The checkout this file sits in, read only where the app is launched: in the container Modal runs this file from
+# /root, and the directories it adds come from the image, not from this path.
+REPO = pathlib.Path(__file__).resolve().parents[3] if modal.is_local() else pathlib.Path("/workspace")
 HALO_IMAGE = "public.ecr.aws/whitecircle/halo:hopper-1.3.0"
 VLLM_IMAGE = "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0"
 IGNORE = [".git", "**/__pycache__", "data", "checkpoints", "**/*.log", ".venv"]
