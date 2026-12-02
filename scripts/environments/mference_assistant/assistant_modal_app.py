@@ -113,9 +113,9 @@ def _record_server(server: modal.Sandbox, log: pathlib.Path, exit_file: pathlib.
     exit_file.write_text(f"{server.returncode}\n")
 
 
-def _serve(model: str, out: pathlib.Path) -> tuple[modal.Sandbox, str, pathlib.Path]:
-    """Starts vLLM on ``model`` in an H100 sandbox with the run's chat template and tool parser; returns the sandbox,
-    its OpenAI base URL and the file its exit code lands in. The caller terminates the sandbox."""
+def _serve(model: str, out: pathlib.Path, extra: tuple[str, ...] = ()) -> tuple[modal.Sandbox, str, pathlib.Path]:
+    """Starts vLLM on ``model`` in an H100 sandbox with the run's chat template, tool parser and ``extra`` flags;
+    returns the sandbox, its OpenAI base URL and the file its exit code lands in. The caller terminates the sandbox."""
     out.mkdir(parents=True, exist_ok=True)
     exit_file = out / "vllm.exit"
     exit_file.unlink(missing_ok=True)
@@ -123,7 +123,9 @@ def _serve(model: str, out: pathlib.Path) -> tuple[modal.Sandbox, str, pathlib.P
     template.parent.mkdir(parents=True, exist_ok=True)
     template.write_text((pathlib.Path("/overlay") / TEMPLATE).read_text())
     volume.commit()
-    serve = ["vllm", "serve", model, "--port", str(VLLM_PORT), *TOOL_SERVING, "--chat-template", str(template)]
+    serve = [
+        "vllm", "serve", model, "--port", str(VLLM_PORT), *TOOL_SERVING, "--chat-template", str(template), *extra,
+    ]  # fmt: skip
     server = modal.Sandbox.create(
         "bash", "-c", " ".join(serve) + " 2>&1",
         image=vllm_image, gpu="H100", volumes={RUNS: volume}, secrets=[HF_SECRET],
@@ -172,13 +174,19 @@ def evaluate_model(
 
 @app.function(image=general_image, volumes={RUNS: volume}, secrets=[HF_SECRET], timeout=4 * 3600)
 def general_eval(
-    model: str = "Qwen/Qwen3.5-4B", run_name: str = "qwen3.5-4b-baseline", tasks: str = GENERAL_TASKS, limit: int = 0
+    model: str = "Qwen/Qwen3.5-4B",
+    run_name: str = "qwen3.5-4b-baseline",
+    tasks: str = GENERAL_TASKS,
+    limit: int = 0,
+    thinking: str = "off",
 ) -> None:
     """lm-eval's ``tasks`` on ``model`` served as the mference eval serves it (chat template, thinking off), so a
     trained model's general ability is compared with its base under the same settings. Results land in
     ``<run name>/general``; ``limit`` scores only the first N items of each task."""
     out = pathlib.Path(RUNS) / run_name / "general"
-    server, base_url, exit_file = _serve(model, out)
+    # lm-eval sends no chat_template_kwargs, and the template thinks unless told not to: the server sets the default.
+    default = json.dumps({"enable_thinking": thinking == "on"})
+    server, base_url, exit_file = _serve(model, out, ("--default-chat-template-kwargs", f"'{default}'"))
     try:
         wait = (
             "import pathlib; from mference_assistant.evaluation import wait_for_endpoint; "
