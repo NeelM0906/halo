@@ -62,6 +62,10 @@ def test_eval_serves_and_scores_in_one_job():
     assert command[command.index("--") - 1] == launch.VLLM_IMAGE
     script = _script(command)
     assert "vllm serve Qwen/Qwen3.5-4B" in script and "--seeds 5 --thinking on" in script
+    assert "export PYTHONPATH" not in script, "the server keeps the image's PYTHONPATH (its vLLM patches)"
+    assert (
+        "PYTHONPATH=/overlay python3 /overlay/scripts/environments/mference_assistant/evaluate_assistant.py" in script
+    )
     assert shlex.split(script)  # one well-formed shell string
 
 

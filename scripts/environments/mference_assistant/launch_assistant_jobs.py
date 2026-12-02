@@ -96,12 +96,12 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     model = shlex.quote(args.model)
     if args.job == "eval":
         evaluate = (
-            f"python3 /overlay/scripts/environments/mference_assistant/evaluate_assistant.py "
+            f"PYTHONPATH=/overlay python3 /overlay/scripts/environments/mference_assistant/evaluate_assistant.py "
             f"--base-url http://127.0.0.1:8000/v1 --model {model} --out {out} --seeds {args.seeds} "
             f"--thinking {args.thinking} --wait-for-server 1800 --save-episodes"
         )
         script = (
-            f"mkdir -p {out}; export PYTHONPATH=/overlay; "
+            f"mkdir -p {out}; "
             f"vllm serve {model} --port 8000 {TOOL_SERVING} > {out}/vllm.log 2>&1 & server=$!; "
             f"{evaluate}; kill $server"
         )

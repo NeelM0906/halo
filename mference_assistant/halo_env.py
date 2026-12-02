@@ -14,7 +14,7 @@ from halo.environments.episodes.episode_scoring import EpisodeGrade
 from halo.environments.episodes.messages import Trajectory
 from halo.environments.protocols.native_tool_use import NativeToolUseEnvironment
 from halo.environments.tools.accounting import initial_tool_counters
-from halo.environments.tools.definitions import NativeTool, NativeToolRegistry, ToolParameter
+from halo.environments.tools.definitions import NativeTool, NativeToolRegistry, ToolCallRefused, ToolParameter
 from mference_assistant.catalog import DEFAULT_MODEL_LABEL, STAGE1_SURFACES, build_toolset, system_prompt
 from mference_assistant.grading import grade
 from mference_assistant.tools import Toolset, ToolSpec
@@ -54,7 +54,7 @@ def require_task(context: dict | None) -> dict:
     if raw is None:
         raise ValueError(
             f"{ENVIRONMENT_TYPE}: the row has no {ANSWER_KEY!r} cell; build the dataset with "
-            "scripts/environments/mference_assistant/build_dataset.py"
+            "scripts/environments/mference_assistant/build_assistant_dataset.py"
         )
     task = json.loads(raw) if isinstance(raw, str) else raw
     missing = {"world", "checks", "prompt", "family", "kind"} - set(task)
@@ -106,10 +106,17 @@ class MferenceAssistantEnvironment(NativeToolUseEnvironment):
         )
 
     def _run_tool(self, name: str, **arguments) -> str:
+        """A call the toolset refused (bad arguments, a bad id, a page not in the results) is raised as Halo's
+        ``ToolCallRefused`` with the same text, so Halo prices it as a tool error and never reinforces a turn of them."""
         trajectory = self.active_trajectory()
         if trajectory is None:
             raise RuntimeError(f"{name} ran outside an episode binding: tools read the episode's world")
-        return self.toolset.execute(trajectory.info[WORLD_KEY], name, arguments)
+        world = trajectory.info[WORLD_KEY]
+        text = self.toolset.execute(world, name, arguments)
+        if not world["session"]["trace"][-1]["ok"]:
+            self._uncount_tool_call(trajectory, name)
+            raise ToolCallRefused(text.removeprefix("Error: "))
+        return text
 
     def _grade_episode(self, trajectory: Trajectory, context: dict[str, Any] | None = None) -> EpisodeGrade:
         info = trajectory.info

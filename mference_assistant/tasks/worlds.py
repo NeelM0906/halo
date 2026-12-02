@@ -304,7 +304,7 @@ class WorldBuilder:
             )
         for chore in self.pick(vocabulary.chores, 3):
             self.add_todo(chore[0].capitalize(), self.now.date() + timedelta(days=rng.randint(2, 20)))
-        topics = rng.sample(vocabulary.note_topics, 2)
+        topics = rng.sample(vocabulary.note_topics, 1)
         for title, items in topics:
             self.add_note(title, rng.sample(items, 3))
         self._background_topics = {title for title, _ in topics}

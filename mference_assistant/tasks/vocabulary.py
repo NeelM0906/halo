@@ -488,6 +488,36 @@ NOTE_TOPICS = (
             "picnic in the park",
         ),
     ),
+    (
+        "Garden jobs",
+        ("prune the roses", "plant garlic", "mulch the beds", "fix the trellis", "sow wildflowers", "repot the fern"),
+    ),
+    (
+        "Podcast ideas",
+        (
+            "episode on night trains",
+            "interview a beekeeper",
+            "listener questions",
+            "a history of maps",
+            "budget travel",
+        ),
+    ),
+    (
+        "Recipes to try",
+        ("miso aubergine", "shakshuka", "lemon drizzle cake", "dal makhani", "pea risotto", "banana bread"),
+    ),
+    (
+        "Birthday party",
+        ("order the cake", "book the hall", "buy balloons", "send invitations", "make a playlist", "rent chairs"),
+    ),
+    (
+        "Car maintenance",
+        ("check tyre pressure", "top up washer fluid", "replace wiper blades", "book the MOT", "clean the seats"),
+    ),
+    (
+        "Language practice",
+        ("ten new verbs a day", "watch a film without subtitles", "join a conversation group", "read a short story"),
+    ),
 )
 PRODUCTS = (
     ("cordless drill", 89.99),
@@ -509,7 +539,7 @@ PRODUCTS = (
     ("hand mixer", 52.3),
     ("garden hose", 31.8),
     ("noise machine", 44.0),
-    ("board game", 36.99),
+    ("chess set", 36.99),
 )
 
 
@@ -522,6 +552,48 @@ def split_pool(entries: tuple, split: str) -> tuple:
         raise ValueError(f"split must be one of {SPLITS}, got {split!r}")
     ordered = sorted(entries, key=_hash_order)
     return tuple(entry for index, entry in enumerate(ordered) if (index % EVAL_SHARE == 0) == (split == "eval"))
+
+
+ACTIVITIES = (
+    "Pottery taster evening",
+    "Late-night jazz session",
+    "Stargazing talk",
+    "Sourdough workshop",
+    "Silent disco",
+    "Botanical drawing class",
+    "Vinyl swap meet",
+    "Street food tasting",
+    "Poetry slam",
+    "Beginners' bouldering night",
+    "Chamber music recital",
+    "Candle-making workshop",
+    "Lino printing class",
+    "Comedy improv night",
+    "Herbal tea tasting",
+    "Origami afternoon",
+)
+ROOMS = (
+    "Room 3C",
+    "the Larch room",
+    "Room 5B",
+    "the Atrium",
+    "Room 12",
+    "the Willow suite",
+    "Room 7A",
+    "the Hazel room",
+)
+EVENT_LOCATIONS = (
+    "Room 4A",
+    "the Orchard room",
+    "Room 2C",
+    "the third-floor lounge",
+    "Studio B",
+    "the Cedar room",
+    "Room 9F",
+    "the rooftop terrace",
+)
+INSURANCE_PLANS = ("Bronze Shield", "Silver Shield", "Gold Shield", "Everyday Cover", "Family Cover", "Complete Care")
+OUTING_NOTES = ("Things to do", "Plans this month", "Outings", "Fun stuff", "Ideas for weekends", "Places to go")
 
 
 @dataclass(frozen=True)
@@ -542,6 +614,11 @@ class Vocabulary:
     meetings: tuple
     note_topics: tuple
     products: tuple
+    activities: tuple
+    rooms: tuple
+    event_locations: tuple
+    insurance_plans: tuple
+    outing_notes: tuple
     year: int
 
 
@@ -562,7 +639,12 @@ def build_vocabulary(split: str) -> Vocabulary:
         clinics=split_pool(CLINICS, split),
         chores=split_pool(CHORES, split),
         meetings=split_pool(MEETINGS, split),
-        note_topics=NOTE_TOPICS,
-        products=PRODUCTS,
+        note_topics=split_pool(NOTE_TOPICS, split),
+        products=split_pool(PRODUCTS, split),
+        activities=split_pool(ACTIVITIES, split),
+        rooms=split_pool(ROOMS, split),
+        event_locations=split_pool(EVENT_LOCATIONS, split),
+        insurance_plans=split_pool(INSURANCE_PLANS, split),
+        outing_notes=split_pool(OUTING_NOTES, split),
         year=SPLIT_YEARS[split],
     )

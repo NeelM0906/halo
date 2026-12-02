@@ -3,11 +3,11 @@ requests), shared prompt templates, and eval text that names an entry of a train
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 
 from mference_assistant.tasks import vocabulary
-from mference_assistant.world import fingerprint
 
 NEAR_DUPLICATE_JACCARD = 0.6
 _SPLIT_POOLS = (
@@ -23,7 +23,16 @@ _SPLIT_POOLS = (
     "CLINICS",
     "CHORES",
     "MEETINGS",
+    "NOTE_TOPICS",
+    "PRODUCTS",
+    "ACTIVITIES",
+    "ROOMS",
+    "EVENT_LOCATIONS",
+    "INSURANCE_PLANS",
+    "OUTING_NOTES",
 )
+# Fields that differ between any two tasks whatever their content, so a content comparison leaves them out.
+_INCIDENTAL_FIELDS = ("seed", "now", "id_counters")
 
 
 def _words(text: str) -> list[str]:
@@ -60,12 +69,18 @@ def train_only_strings() -> list[str]:
     return strings
 
 
+def content_fingerprint(world: dict) -> str:
+    """SHA-256 of a world's content: its documents and items, without the seed, clock and id counters."""
+    payload = {key: value for key, value in world.items() if key not in (*_INCIDENTAL_FIELDS, "session")}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 def report(train: list[dict], evaluation: list[dict]) -> dict:
     """The leakage report; every count is 0 and ``max_prompt_jaccard`` is below the threshold on a clean split."""
     train_prompts = {_normal(task["prompt"]) for task in train}
     exact_prompts = sorted(task["id"] for task in evaluation if _normal(task["prompt"]) in train_prompts)
-    train_worlds = {fingerprint(task["world"]) for task in train}
-    exact_worlds = sorted(task["id"] for task in evaluation if fingerprint(task["world"]) in train_worlds)
+    train_worlds = {content_fingerprint(task["world"]) for task in train}
+    exact_worlds = sorted(task["id"] for task in evaluation if content_fingerprint(task["world"]) in train_worlds)
 
     train_grams = [(task["id"], trigrams(task["prompt"])) for task in train]
     worst, near = (0.0, None, None), []

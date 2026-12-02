@@ -4,6 +4,7 @@ Standard library only, so it runs on a Mac against a local server as well as bes
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import statistics
@@ -83,12 +84,16 @@ class ChatClient:
             request = urllib.request.Request(self.url, data=payload, headers=headers, method="POST")
             try:
                 with urllib.request.urlopen(request, timeout=self.config.timeout) as response:
-                    return json.loads(response.read()), time.monotonic() - started
+                    body = json.loads(response.read())
+                if not isinstance(body, dict) or not body.get("choices"):
+                    raise ValueError(f"no choices in the response: {str(body)[:300]}")
+                return body, time.monotonic() - started
             except urllib.error.HTTPError as error:
                 detail = error.read()[:300].decode(errors="replace")
                 if error.code not in RETRY_STATUSES or attempt == self.config.max_retries:
                     raise EndpointError(f"POST {self.url} answered {error.code}: {detail}") from None
-            except (urllib.error.URLError, TimeoutError) as error:
+            except (OSError, http.client.HTTPException, ValueError) as error:
+                # URLError, timeouts, resets and truncated or unparseable bodies.
                 if attempt == self.config.max_retries:
                     raise EndpointError(f"POST {self.url} failed: {error}") from None
             time.sleep(min(2**attempt, 8))

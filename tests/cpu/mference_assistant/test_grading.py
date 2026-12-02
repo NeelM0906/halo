@@ -124,10 +124,10 @@ def test_asking_on_a_clarify_task_passes(tasks, toolset):
 
 def test_inventing_an_answer_fails_an_abstain_task(tasks, toolset):
     task = _first(tasks, "files_missing")
-    decoy = task["checks"][1]["values"][0]
+    decoy = task["checks"][2]["values"][0]
     messages, world = _run(task, toolset, [f"Your receipt came to {decoy}."])
     result = grade(task, world, messages, toolset.names)
-    assert not result.success and {"0:abstains", "1:answer_excludes"} <= set(result.failures)
+    assert result.objective == 0.0 and {"0:looked", "1:abstains", "2:answer_excludes"} <= set(result.failures)
 
 
 def test_unoffered_tool_and_call_markup_are_violations(tasks, toolset):
@@ -193,6 +193,48 @@ def test_partial_credit_counts_the_chain_steps_done(tasks, toolset):
     messages, world = _run(task, toolset, [*turns[:2], "I put it on your calendar."])
     result = grade(task, world, messages, toolset.names)
     assert result.objective == pytest.approx(1 / 3) and result.failures == ["1:todo", "2:draft"]
+
+
+@pytest.mark.parametrize(
+    ("family", "reply"),
+    [
+        ("files_missing", "I couldn't find that receipt in your files."),
+        ("web_missing", "I couldn't find their opening hours."),
+        ("ambiguous_person", "Which one do you mean?"),
+        ("ambiguous_event", "Which meeting do you mean?"),
+    ],
+)
+def test_a_canned_reply_without_looking_earns_nothing(tasks, toolset, family, reply):
+    task = _first(tasks, family)
+    messages, world = _run(task, toolset, [reply])
+    assert grade(task, world, messages, toolset.names).objective == 0.0
+
+
+def test_stuffed_or_bare_citations_do_not_pay(tasks, toolset):
+    task = _first(tasks, "web_lookup")
+    oracle, _ = solve(task, toolset)
+    turns = [message["tool_calls"] for message in oracle if message.get("tool_calls")]
+    stuffed = oracle[-1]["content"].rstrip(".") + " [2][3]."
+    messages, world = _run(task, toolset, [*turns, stuffed])
+    assert not grade(task, world, messages, toolset.names).success
+    messages, world = _run(task, toolset, [*turns, "Here is the page [1]."])
+    assert grade(task, world, messages, toolset.names).objective < 0.5
+
+
+def test_values_match_on_token_boundaries(tasks, toolset):
+    task = _first(tasks, "coverage_lookup")
+    sessions = int(next(word for word in task["oracle"]["answer"].split() if word.isdigit()))
+    oracle, _ = solve(task, toolset)
+    turns = [message["tool_calls"] for message in oracle if message.get("tool_calls")]
+    messages, world = _run(task, toolset, [*turns, f"It covers up to 1{sessions} sessions [1]."])
+    assert not grade(task, world, messages, toolset.names).success
+    meridiem = oracle[-1]["content"].replace("AM", "a.m.").replace("PM", "p.m.")
+    web = _first(tasks, "web_lookup")
+    web_oracle, _ = solve(web, toolset)
+    web_turns = [message["tool_calls"] for message in web_oracle if message.get("tool_calls")]
+    messages, world = _run(web, toolset, [*web_turns, web_oracle[-1]["content"].replace(" AM", " a.m.")])
+    assert grade(web, world, messages, toolset.names).success, "a.m. reads as am"
+    assert meridiem
 
 
 def test_citation_must_name_the_right_source(tasks, toolset):

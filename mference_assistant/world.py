@@ -6,8 +6,6 @@ the tools keep within one answer (citation numbers, pages read, the call trace).
 from __future__ import annotations
 
 import copy
-import hashlib
-import json
 from datetime import date, datetime, timedelta
 
 # Collections a tool may change; grading diffs exactly these against the task's initial world.
@@ -29,12 +27,6 @@ def build_episode_world(initial: dict) -> dict:
     world = copy.deepcopy(initial)
     world["session"] = new_session()
     return world
-
-
-def fingerprint(world: dict) -> str:
-    """SHA-256 of the canonical JSON of everything but the session."""
-    payload = {key: value for key, value in world.items() if key != "session"}
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def next_id(world: dict, prefix: str) -> str:

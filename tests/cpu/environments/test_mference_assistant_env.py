@@ -89,6 +89,21 @@ def test_an_unoffered_tool_is_refused_by_halo_and_scores_zero(env, tasks):
     assert step.trajectory.total_reward == pytest.approx(-0.02), "objective 0, one priced tool error"
 
 
+def test_a_refused_call_is_priced_as_a_tool_error(env, tasks):
+    bad = [
+        {
+            "id": "call_bad",
+            "type": "function",
+            "function": {"name": "delete_event", "arguments": '{"event_id": "evt-999"}'},
+        }
+    ]
+    _, step = _play(env, _first(tasks, "todo_create"), extra_turns=[bad])
+    reply = next(message for message in step.trajectory.messages if message.tool_call_id == "call_bad")
+    assert reply.content == "Error: delete_event: no event with id 'evt-999'; list_events shows the ids"
+    assert step.trajectory.info[GRADE_KEY]["success"]
+    assert step.trajectory.total_reward == pytest.approx(1.0 - 0.02)
+
+
 def test_episodes_keep_separate_worlds(env, tasks):
     task = _first(tasks, "todo_create")
     row = rl_row(task)
