@@ -3,7 +3,11 @@
 world, prompt template or vocabulary entry."""
 
 import json
+import os
 import re
+import subprocess
+import sys
+from collections import Counter
 
 import pytest
 
@@ -19,6 +23,7 @@ from mference_assistant.tasks.generator import (
 )
 from mference_assistant.tasks.leakage import is_clean, report
 from scripts.environments.mference_assistant.build_assistant_dataset import write_rows
+from tests.common.repo import REPO_ROOT
 
 
 @pytest.fixture(scope="module")
@@ -133,6 +138,26 @@ def test_rows_carry_the_task_and_the_sft_transcript(splits):
     assert all(isinstance(call["function"]["arguments"], dict) for call in calls), (
         "Qwen3.5's template renders mappings"
     )
+
+
+def test_the_grpo_mix_repeats_restraint_kinds(tmp_path):
+    """train_mixed.jsonl holds each kind's train rows as often as --repeat says, and refuses an unknown kind."""
+    script = REPO_ROOT / "scripts/environments/mference_assistant/build_assistant_dataset.py"
+    sizes = ["--train-size", "60", "--eval-size", "36", "--train-errands-size", "60", "--eval-errands-size", "36"]
+    command = [sys.executable, str(script), "--out", str(tmp_path), *sizes, "--repeat", "clarify=3", "abstain=2"]
+    subprocess.run(command, check=True, capture_output=True, env={**os.environ, "PYTHONPATH": str(REPO_ROOT)})
+    once = Counter(
+        json.loads(line)["kind"]
+        for name in ("train.jsonl", "train_errands.jsonl")
+        for line in (tmp_path / name).read_text().splitlines()
+    )
+    mixed = Counter(json.loads(line)["kind"] for line in (tmp_path / "train_mixed.jsonl").read_text().splitlines())
+    assert mixed == {kind: count * {"clarify": 3, "abstain": 2}.get(kind, 1) for kind, count in once.items()}
+    assert json.loads((tmp_path / "manifest.json").read_text())["train_mixed_repeats"] == {"clarify": 3, "abstain": 2}
+    refused = subprocess.run(
+        [*command[:-2], "polite=2"], capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(REPO_ROOT)}
+    )
+    assert refused.returncode != 0 and "KIND one of" in refused.stderr
 
 
 if __name__ == "__main__":

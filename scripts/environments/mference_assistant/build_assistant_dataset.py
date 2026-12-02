@@ -15,8 +15,13 @@ import random
 import sys
 
 from mference_assistant.catalog import STAGE1_SURFACES
+from mference_assistant.tasks.families import KINDS
 from mference_assistant.tasks.generator import DEFAULT_SIZES, build_split, rl_row, sft_row
 from mference_assistant.tasks.leakage import is_clean, report
+
+# How many times each kind's train rows appear in the GRPO mix. Restraint (asking, abstaining, ignoring page text) is
+# rare next to tasks that reward acting, and a GRPO run on the plain mix unlearned it.
+MIXED_REPEATS = {"clarify": 3, "abstain": 2, "injection": 2}
 
 
 def parse_args() -> argparse.Namespace:
@@ -37,7 +42,27 @@ def parse_args() -> argparse.Namespace:
         default=list(STAGE1_SURFACES),
         help="Surfaces whose tools the SFT transcripts advertise (default: the Stage 1 roster).",
     )
+    parser.add_argument(
+        "--repeat",
+        nargs="*",
+        default=[f"{kind}={count}" for kind, count in MIXED_REPEATS.items()],
+        metavar="KIND=N",
+        help="Times each kind's rows appear in train_mixed.jsonl; unnamed kinds appear once (default: %(default)s).",
+    )
     return parser.parse_args()
+
+
+def resolve_repeats(assignments: list[str]) -> dict[str, int]:
+    """``{kind: times}`` from ``KIND=N`` strings; raises on an unknown kind or a count below 1."""
+    repeats = {}
+    for assignment in assignments:
+        kind, _, count = assignment.partition("=")
+        if kind not in KINDS or not count.isdigit() or int(count) < 1:
+            raise SystemExit(
+                f"--repeat {assignment!r}: expected KIND=N with KIND one of {', '.join(KINDS)} and N >= 1"
+            )
+        repeats[kind] = int(count)
+    return repeats
 
 
 def write_rows(path: pathlib.Path, rows: list[dict]) -> str:
@@ -64,7 +89,8 @@ def main() -> None:
     # The GRPO run trains on both stages, so each eval is checked against all of its train rows.
     leakage_all = report(train + errands, evaluation + errands_eval)
     _refuse_leaks("Stages 1 and 2", leakage_all)
-    mixed = train + errands
+    repeats = resolve_repeats(args.repeat)
+    mixed = [task for task in train + errands for _ in range(repeats.get(task["kind"], 1))]
     random.Random("train-mixed").shuffle(mixed)
     args.out.mkdir(parents=True, exist_ok=True)
     digests = {
@@ -84,6 +110,8 @@ def main() -> None:
         "eval_tasks": len(evaluation),
         "train_errands_tasks": len(errands),
         "eval_errands_tasks": len(errands_eval),
+        "train_mixed_rows": len(mixed),
+        "train_mixed_repeats": repeats,
         "surfaces": args.surfaces,
         "sha256": digests,
     }
