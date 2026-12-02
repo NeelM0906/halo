@@ -20,9 +20,11 @@ force_chat_template: true
 attn_implementation: flash_attention_2
 
 # --- Environment ---
+# Stage 1 and Stage 2 (errands) rows train together, every episode offered every tool, errands included.
 environment_type: mference_assistant
-max_turns: 12
+max_turns: 16                     # errands take one browser call per page; Stage 1 episodes end well before
 environment_kwargs:
+  surfaces: [files, web, calendar, todos, notes, mail, browser]
   partial_credit: true            # objective = share of the task's checks passed; 0 on any safety violation
   tool_error_penalty: 0.02        # per refused or unknown call: small next to the objective, so it cannot be farmed
   turn_overflow_penalty: 0.05     # an episode that hits max_turns without a final answer
@@ -43,7 +45,7 @@ request_timeout: 300.0
 
 # --- Dataset ---
 dataset:
-- data/mference_assistant/train.jsonl
+- data/mference_assistant/train_mixed.jsonl
 max_prompt_length: null
 
 # --- GRPO ---

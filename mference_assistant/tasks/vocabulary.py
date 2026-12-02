@@ -596,6 +596,112 @@ INSURANCE_PLANS = ("Bronze Shield", "Silver Shield", "Gold Shield", "Everyday Co
 OUTING_NOTES = ("Things to do", "Plans this month", "Outings", "Fun stuff", "Ideas for weekends", "Places to go")
 
 
+# --- errands (Stage 2) -------------------------------------------------------------------------------------------
+
+STORES = (
+    "Brightlane",
+    "Corvid & Finch",
+    "Northstead Supply",
+    "Peregrine Goods",
+    "Hollow Oak Store",
+    "Wrenhouse",
+    "Saltbox Market",
+    "Fernlea Home",
+    "Kingfisher & Co",
+    "Bramblewood Store",
+    "Lanternfield",
+    "Stonebridge Goods",
+    "Wildacre Supply",
+    "Harbourline Store",
+    "Redwing Outfitters",
+    "Quillfeather",
+    "Bluestem Goods",
+    "Tallowmere",
+    "Ashlar & Oak",
+    "Greywing Store",
+    "Pebblegate",
+    "Mossbank Market",
+    "Thistledown Shop",
+    "Easterly Goods",
+)
+BRANDS = (
+    "Aldane", "Brevik", "Caldris", "Dovren", "Eskel", "Faroe", "Gantry", "Hesper", "Isola", "Jorvik", "Kaldi",
+    "Lumet", "Mosser", "Norvel", "Ostra", "Pellan", "Quorra", "Rendle", "Savik", "Toller", "Ulvar", "Vesna",
+    "Wexel", "Yorren", "Zanfold", "Brisa", "Cendra", "Delmor", "Ombra", "Talvi", "Kiruna", "Lofoten", "Marbeck",
+    "Nyhavn", "Prisma", "Rauma", "Tindra", "Vallo", "Wynde", "Axen", "Borra", "Duvel", "Ferro", "Glimt", "Holmvik",
+    "Iskra", "Jalta", "Korsa",
+)  # fmt: skip
+# (type, category, option name or None, options, lowest price, highest price)
+PRODUCT_TYPES = (
+    ("rain shell", "Outdoor", "Size", ("S", "M", "L", "XL"), 60, 160),
+    ("trail runners", "Outdoor", "Size", ("39", "40", "41", "42", "43", "44"), 70, 150),
+    ("merino base layer", "Outdoor", "Size", ("S", "M", "L"), 35, 80),
+    ("insulated flask", "Outdoor", "Colour", ("Slate", "Sage", "Coral"), 18, 42),
+    ("camp lantern", "Outdoor", None, (), 22, 60),
+    ("trekking poles", "Outdoor", "Length", ("110 cm", "120 cm", "130 cm"), 40, 110),
+    ("down vest", "Outdoor", "Size", ("S", "M", "L", "XL"), 70, 150),
+    ("gooseneck kettle", "Kitchen", "Colour", ("Black", "White", "Copper"), 35, 90),
+    ("burr grinder", "Kitchen", None, (), 60, 200),
+    ("enamel casserole", "Kitchen", "Size", ("3 L", "5 L", "7 L"), 45, 140),
+    ("knife roll", "Kitchen", "Colour", ("Tan", "Black"), 30, 70),
+    ("pour-over set", "Kitchen", None, (), 25, 60),
+    ("spice rack", "Kitchen", "Size", ("12 jars", "24 jars"), 20, 55),
+    ("monitor riser", "Home office", "Finish", ("Oak", "Walnut", "White"), 30, 90),
+    ("vertical mouse", "Home office", "Hand", ("Right", "Left"), 25, 70),
+    ("cable tray", "Home office", None, (), 15, 40),
+    ("footrest", "Home office", None, (), 25, 65),
+    ("laptop sleeve", "Home office", "Size", ("13 inch", "15 inch", "16 inch"), 20, 50),
+    ("linen duvet cover", "Bedroom", "Size", ("Single", "Double", "King"), 60, 180),
+    ("weighted blanket", "Bedroom", "Weight", ("5 kg", "7 kg", "9 kg"), 70, 160),
+    ("sunrise alarm", "Bedroom", None, (), 40, 120),
+    ("silk pillowcase", "Bedroom", "Colour", ("Ivory", "Sage", "Navy"), 25, 60),
+    ("waffle towel set", "Bathroom", "Colour", ("Oat", "Charcoal", "Clay"), 30, 80),
+    ("bath caddy", "Bathroom", None, (), 25, 70),
+    ("watering can", "Garden", "Size", ("2 L", "5 L", "8 L"), 18, 50),
+    ("pruning saw", "Garden", None, (), 20, 55),
+    ("raised planter", "Garden", "Size", ("Small", "Medium", "Large"), 45, 140),
+    ("bird bath", "Garden", None, (), 30, 90),
+)
+# (business, what it is, ((service, minutes, price), ...))
+BOOKING_SITES = (
+    ("Spokewise Bike Workshop", "bike workshop", (("Bike service", 60, 65.0), ("Puncture repair", 30, 20.0), ("Wheel truing", 45, 35.0))),
+    ("Clipper & Comb", "barber", (("Haircut", 30, 28.0), ("Beard trim", 15, 14.0), ("Cut and beard", 45, 38.0))),
+    ("Tidewell Car Care", "car care centre", (("Hand car wash", 45, 25.0), ("Full valet", 120, 95.0), ("Tyre check", 30, 15.0))),
+    ("Stillwater Massage", "massage studio", (("Sports massage", 60, 70.0), ("Back and neck massage", 30, 40.0), ("Hot stone massage", 75, 85.0))),
+    ("Pawsome Grooming", "dog groomer", (("Full groom", 90, 55.0), ("Bath and brush", 45, 32.0), ("Nail trim", 15, 12.0))),
+    ("Fixit Phone Repair", "phone repair shop", (("Screen repair", 60, 89.0), ("Battery swap", 45, 59.0), ("Diagnostic check", 30, 20.0))),
+    ("Crisp Tailoring", "tailor", (("Trouser hemming", 30, 18.0), ("Suit fitting", 45, 30.0), ("Dress alteration", 60, 45.0))),
+    ("Northlight Photo Studio", "photo studio", (("Passport photos", 15, 12.0), ("Portrait session", 60, 120.0), ("Headshot session", 30, 75.0))),
+    ("Tread Lightly Shoe Repair", "shoe repair shop", (("Resoling", 60, 48.0), ("Heel repair", 30, 22.0), ("Shoe stretching", 30, 18.0))),
+    ("Glasswing Window Cleaning", "window cleaner", (("Window clean", 60, 45.0), ("Gutter clear", 90, 70.0), ("Conservatory clean", 120, 80.0))),
+    ("Rolling Pin Cookery School", "cookery school", (("Pasta class", 120, 65.0), ("Knife skills class", 90, 50.0), ("Bread class", 150, 70.0))),
+    ("Kiln & Kettle Pottery", "pottery studio", (("Wheel taster", 90, 45.0), ("Glazing session", 60, 30.0), ("Private lesson", 60, 60.0))),
+    ("Serenity Nail Bar", "nail bar", (("Manicure", 45, 30.0), ("Pedicure", 60, 40.0), ("Gel polish", 45, 35.0))),
+    ("Harbour Tune Pianos", "piano tuner", (("Piano tuning", 90, 95.0), ("Piano assessment", 45, 50.0), ("Pitch raise", 120, 140.0))),
+    ("Freshcut Lawn Care", "gardening service", (("Lawn mow", 60, 35.0), ("Hedge trim", 90, 60.0), ("Garden tidy", 120, 85.0))),
+    ("Quickstep Dance Studio", "dance studio", (("Salsa lesson", 60, 25.0), ("Private dance lesson", 45, 55.0), ("First dance session", 60, 70.0))),
+)  # fmt: skip
+# Each maker with the product it sells and that product's models.
+MAKERS = (
+    ("Aerivo", "air purifier", ("AP-200", "AP-320", "AP-450")),
+    ("Brewmont", "espresso machine", ("EM-1", "EM-2 Pro", "EM-3 Duo")),
+    ("Clarix", "robot vacuum", ("RV-50", "RV-70", "RV-90")),
+    ("Dormal", "dehumidifier", ("DH-10", "DH-16", "DH-20")),
+    ("Everbake", "bread maker", ("BM-500", "BM-700")),
+    ("Frostline", "chest freezer", ("CF-140", "CF-200", "CF-250")),
+    ("Gleamo", "dishwasher", ("DW-45", "DW-60")),
+    ("Humivo", "humidifier", ("HM-3", "HM-5", "HM-7")),
+    ("Ironix", "steam iron", ("SI-2400", "SI-2800")),
+    ("Juvela", "stand mixer", ("SM-4", "SM-6", "SM-8")),
+    ("Kindra", "electric toothbrush", ("ET-1", "ET-3", "ET-5")),
+    ("Loomi", "smart speaker", ("Mini", "One", "Max")),
+    ("Novalux", "projector", ("PX-1", "PX-2", "PX-4K")),
+    ("Oraplex", "water flosser", ("WF-100", "WF-200")),
+    ("Quietta", "pedestal fan", ("PF-30", "PF-40", "PF-50")),
+    ("Rovana", "cordless vacuum", ("CV-8", "CV-10", "CV-12")),
+)
+
+
 @dataclass(frozen=True)
 class Vocabulary:
     """The pools one split draws from."""
@@ -619,6 +725,11 @@ class Vocabulary:
     event_locations: tuple
     insurance_plans: tuple
     outing_notes: tuple
+    stores: tuple
+    brands: tuple
+    product_types: tuple
+    booking_sites: tuple
+    makers: tuple
     years: tuple[int, ...]
 
 
@@ -647,5 +758,10 @@ def build_vocabulary(split: str) -> Vocabulary:
         event_locations=split_pool(EVENT_LOCATIONS, split),
         insurance_plans=split_pool(INSURANCE_PLANS, split),
         outing_notes=split_pool(OUTING_NOTES, split),
+        stores=split_pool(STORES, split),
+        brands=split_pool(BRANDS, split),
+        product_types=split_pool(PRODUCT_TYPES, split),
+        booking_sites=split_pool(BOOKING_SITES, split),
+        makers=split_pool(MAKERS, split),
         years=SPLIT_YEARS[split],
     )

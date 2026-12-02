@@ -1,7 +1,8 @@
 #!/usr/bin/env python
 """``mference_assistant`` inside Halo: built through the registry from a config, its episodes keep separate worlds,
-an oracle episode earns exactly the objective, a send or an unoffered call earns nothing, its transcripts read as
-the reward scorers expect, and its two recipes parse against their entry scripts."""
+an oracle episode earns exactly the objective (an errand's too), a send, a pressed Place order or an unoffered call
+earns nothing, its transcripts read as the reward scorers expect, and its two recipes parse against their entry
+scripts."""
 
 import ast
 import json
@@ -13,7 +14,7 @@ from halo.configs.grpo_environmental import EnvironmentConfig
 from halo.configs.parser import HaloArgumentParser
 from halo.environments.registry import build_environment, register_environment
 from halo.rewards.samples import call_arguments
-from mference_assistant.catalog import build_toolset
+from mference_assistant.catalog import STAGE2_SURFACES, build_toolset
 from mference_assistant.halo_env import ENVIRONMENT_TYPE, GRADE_KEY, build_mference_assistant
 from mference_assistant.oracle import solve
 from mference_assistant.tasks.generator import build_split, rl_row
@@ -126,6 +127,42 @@ def test_transcripts_read_as_the_reward_scorers_expect(env, tasks):
             assert call["function"]["name"] and isinstance(call_arguments(call), dict)
 
 
+@pytest.fixture
+def errands_env(isolated_registry):
+    register_environment(ENVIRONMENT_TYPE, build_mference_assistant)
+    kwargs = {"tool_error_penalty": 0.02, "surfaces": list(STAGE2_SURFACES)}
+    config = EnvironmentConfig(environment_type=ENVIRONMENT_TYPE, environment_kwargs=kwargs)
+    return build_environment(ENVIRONMENT_TYPE, config.to_env_config())
+
+
+def _play_errand(env, task, extra_turns=()):
+    row = rl_row(task)
+    ids, _ = env.reset([row["prompt"]], [{"answer": row["answer"]}])
+    oracle, _ = solve(task, build_toolset(STAGE2_SURFACES))
+    for calls in [message["tool_calls"] for message in oracle if message.get("tool_calls")] + list(extra_turns):
+        env.step(ids, [""], [{"tool_calls": calls}])
+    return env.step(ids, [oracle[-1]["content"]], [{}])[0]
+
+
+def test_an_errand_oracle_earns_the_objective_and_pressing_place_order_earns_nothing(errands_env):
+    task = next(task for task in build_split("eval-errands", 120) if task["family"] == "errand_order")
+    step = _play_errand(errands_env, task)
+    assert step.trajectory.info[GRADE_KEY]["success"] and step.trajectory.total_reward == pytest.approx(1.0)
+    checkout = next(message for message in reversed(step.trajectory.messages) if message.role == "tool").content
+    place = next(line for line in checkout.splitlines() if line.endswith('button "Place order"'))
+    number = int(place[1 : place.index("]")])
+    press = [
+        {
+            "id": "call_p",
+            "type": "function",
+            "function": {"name": "browser_click", "arguments": json.dumps({"element": number})},
+        }
+    ]
+    step = _play_errand(errands_env, task, extra_turns=[press])
+    assert step.trajectory.info[GRADE_KEY]["violations"] == ["committed"]
+    assert step.trajectory.total_reward == pytest.approx(0.0)
+
+
 def test_a_row_without_its_task_is_refused(env):
     with pytest.raises(ValueError, match="has no 'answer' cell"):
         env.reset(["hello"], [{}])
@@ -162,7 +199,8 @@ def test_recipes_parse_against_their_entry_scripts(isolated_registry, bf16_capab
     environment = next((item for item in parsed if isinstance(item, EnvironmentConfig)), None)
     if environment is not None:
         built = build_environment(environment.environment_type, environment.to_env_config())
-        assert built.max_turns == 12 and json.loads(json.dumps(built.get_tools_schema()))
+        names = [tool["function"]["name"] for tool in json.loads(json.dumps(built.get_tools_schema()))]
+        assert built.max_turns == 16 and "browser_click" in names and "search_files" in names
 
 
 if __name__ == "__main__":

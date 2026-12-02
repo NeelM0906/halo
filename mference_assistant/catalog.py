@@ -3,15 +3,25 @@
 
 from __future__ import annotations
 
-from mference_assistant.surfaces import calendar, files, mail, notes, todos, web
+from mference_assistant.surfaces import browser, calendar, files, mail, notes, todos, web
 from mference_assistant.tools import Surface, Toolset
 from mference_assistant.world import long_date, now
 
 SURFACES: dict[str, Surface] = {
     surface.name: surface
-    for surface in (files.SURFACE, web.SURFACE, calendar.SURFACE, todos.SURFACE, notes.SURFACE, mail.SURFACE)
+    for surface in (
+        files.SURFACE,
+        web.SURFACE,
+        calendar.SURFACE,
+        todos.SURFACE,
+        notes.SURFACE,
+        mail.SURFACE,
+        browser.SURFACE,
+    )
 }
 STAGE1_SURFACES = ("files", "web", "calendar", "todos", "notes", "mail")
+# Stage 2 adds the errands browser; its tasks are offered every Stage 1 tool as well.
+STAGE2_SURFACES = (*STAGE1_SURFACES, "browser")
 DEFAULT_MODEL_LABEL = "Quick"
 ACTIONS_PROMPT = (
     "You act on the person's Mac with the tools below. Do exactly what the person asked and nothing more. When a "

@@ -30,6 +30,11 @@ _SPLIT_POOLS = (
     "EVENT_LOCATIONS",
     "INSURANCE_PLANS",
     "OUTING_NOTES",
+    "STORES",
+    "BRANDS",
+    "PRODUCT_TYPES",
+    "BOOKING_SITES",
+    "MAKERS",
 )
 # Fields that differ between any two tasks whatever their content, so a content comparison leaves them out.
 _INCIDENTAL_FIELDS = ("seed", "now", "id_counters")

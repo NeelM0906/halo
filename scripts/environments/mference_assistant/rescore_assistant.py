@@ -11,9 +11,9 @@ import argparse
 import json
 import pathlib
 
-from mference_assistant.catalog import STAGE1_SURFACES, build_toolset
+from mference_assistant.catalog import build_toolset
 from mference_assistant.evaluation import EndpointConfig, EpisodeResult, markdown, regrade, summarize
-from mference_assistant.tasks.generator import DEFAULT_SIZES, build_split, read_rl_rows
+from mference_assistant.tasks.generator import DEFAULT_SIZES, EVAL_SPLITS, STAGES, build_split, read_rl_rows
 
 
 def parse_args() -> argparse.Namespace:
@@ -28,16 +28,19 @@ def parse_args() -> argparse.Namespace:
         help="JSONL of the run's task rows; default: rebuild the eval split.",
     )
     parser.add_argument(
-        "--eval-size",
-        type=int,
-        default=DEFAULT_SIZES["eval"],
-        help="Eval split size to rebuild (default: %(default)s).",
+        "--split", choices=EVAL_SPLITS, default="eval", help="Held-out split the run scored (default: %(default)s)."
     )
     parser.add_argument(
-        "--surfaces", nargs="+", default=list(STAGE1_SURFACES), help="Surfaces whose tools the run offered."
+        "--eval-size", type=int, default=None, help="Eval split size to rebuild (default: the split's own size)."
+    )
+    parser.add_argument(
+        "--surfaces", nargs="+", default=None, help="Surfaces whose tools the run offered (default: the split's own)."
     )
     parser.add_argument("--all-or-nothing", action="store_true", help="Score the objective without partial credit.")
-    return parser.parse_args()
+    args = parser.parse_args()
+    args.eval_size = args.eval_size or DEFAULT_SIZES[args.split]
+    args.surfaces = args.surfaces or list(STAGES[args.split].surfaces)
+    return args
 
 
 def main() -> None:
@@ -55,7 +58,7 @@ def main() -> None:
         extra_body=sampling["extra_body"],
     )
     tasks = (
-        build_split("eval", args.eval_size)
+        build_split(args.split, args.eval_size)
         if args.tasks is None
         else read_rl_rows(args.tasks.read_text(encoding="utf-8"))
     )
