@@ -155,6 +155,7 @@ def summarize_trace(path: Path, steps: int) -> dict:
     by_kernel: dict[str, list[float]] = defaultdict(lambda: [0.0, 0])
     by_phase: Counter = Counter()
     by_module: Counter = Counter()
+    by_module_launches: Counter = Counter()
     by_phase_module: Counter = Counter()
     by_halo_frame: Counter = Counter()
     for index, kernel in enumerate(gpu):
@@ -168,6 +169,7 @@ def summarize_trace(path: Path, steps: int) -> dict:
         module = module or "(none)"
         by_phase[phase] += duration
         by_module[module] += duration
+        by_module_launches[module] += 1
         by_phase_module[f"{phase} | {module}"] += duration
         if frame := _innermost_halo_frame(stack):
             by_halo_frame[frame] += duration
@@ -230,6 +232,7 @@ def summarize_trace(path: Path, steps: int) -> dict:
             for name, (total, count) in sorted(by_kernel.items(), key=lambda kv: -kv[1][0])[:40]
         ],
         "by_module_ms": top(by_module, 40),
+        "by_module_launches": by_module_launches.most_common(40),
         "by_phase_module_ms": top(by_phase_module, 60),
         "by_halo_or_modeling_frame_ms": top(by_halo_frame, 30),
         "host_syncs": {name: [round(total, 3), count] for name, (total, count) in syncs.items()},
@@ -310,6 +313,8 @@ def render_text(summary: dict) -> str:
         lines.append("GPU ms by phase: " + ", ".join(f"{k} {v:.0f}" for k, v in t["by_phase_ms"].items()))
         lines.append("\nTop kernels (total ms, count, % of GPU time):")
         lines += [f"  {ms:10.1f}  {n:7d}  {pct:5.1f}%  {name}" for name, ms, n, pct in t["top_kernels"][:25]]
+        lines.append(f"\nKernel launches by module ({t['profiled_steps']} steps):")
+        lines += [f"  {n:10d}  {name}" for name, n in t["by_module_launches"][:30]]
         lines.append("\nGPU ms by phase | module:")
         lines += [f"  {ms:10.1f}  {name}" for name, ms in t["by_phase_module_ms"][:40]]
         lines.append("\nGPU ms by innermost toolkit or modeling frame:")
