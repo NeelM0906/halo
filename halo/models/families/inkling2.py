@@ -1,7 +1,7 @@
 """Inkling 2's patched forwards, on its classes and on Inkling-2-Mini's copies of them: the router and Mini's message
 gates at the run dtype, the compact relative logits ``inkling2_relative_flex`` reads, short convolutions whose taps
-stop at the start of each packed document, and the block and message attention residuals and message gates on fused
-kernels, which the load warms."""
+stop at the start of each packed document, and the block and message attention residuals, message gates and per-head
+query, key, value and relative-logit norms on fused kernels, which the load warms."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import transformers.models.inkling2.modeling_inkling2 as inkling2_modeling
 import transformers.models.inkling2_loop.modeling_inkling2_loop as inkling2_loop_modeling
 
 from halo.kernels.attention_residual import attention_residual, warm_attention_residual_kernels
+from halo.kernels.head_norm import head_l2_clip, head_rms_norm, warm_head_norm_kernels
 from halo.kernels.message_gate import message_gate_inputs, message_gate_mix, warm_message_gate_kernels
 from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX
 from halo.models.gradient_checkpointing import patch_layer_forward
@@ -75,6 +76,57 @@ def _message_attention_residual_forward(self, block_states, partial_block_states
     pass's block states, as :func:`_block_attention_residual_forward`. Upstream hands them to the attention interface,
     which under ``inkling2_relative_flex`` would run the toolkit kernel on a call that has no heads."""
     return attention_residual(block_states, partial_block_states, self.query[loop_layer_idx], self.norm.eps)
+
+
+def _l2_clip_forward(upstream):
+    """On CUDA, :func:`head_l2_clip`: one kernel pair for upstream's chain of casts, norm, clamp and product."""
+
+    @functools.wraps(upstream)
+    def forward(self, hidden_states):
+        if not hidden_states.is_cuda:
+            return upstream(self, hidden_states)
+        return head_l2_clip(hidden_states, self.threshold)
+
+    return forward
+
+
+def _scaled_l2_clip_forward(upstream):
+    """On CUDA, :func:`head_l2_clip` after the learned per-head scale."""
+
+    @functools.wraps(upstream)
+    def forward(self, hidden_states, position_ids=None):
+        if not hidden_states.is_cuda:
+            return upstream(self, hidden_states, position_ids)
+        return head_l2_clip(hidden_states, self.threshold, self.scale)
+
+    return forward
+
+
+def _log_scaled_l2_clip_forward(upstream):
+    """On CUDA, :func:`head_l2_clip` after the learned per-head scale and before the per-token log scale, whose
+    factors the module's own ``log_scale`` computes from ``position_ids``."""
+
+    @functools.wraps(upstream)
+    def forward(self, hidden_states, position_ids):
+        if not hidden_states.is_cuda:
+            return upstream(self, hidden_states, position_ids)
+        ones = torch.ones(*position_ids.shape, 1, 1, device=position_ids.device)
+        token_scale = self.log_scale(ones, position_ids)[..., 0, 0]
+        return head_l2_clip(hidden_states, self.l2_clip.threshold, self.scale, token_scale)
+
+    return forward
+
+
+def _unweighted_rms_norm_forward(upstream):
+    """On CUDA, :func:`head_rms_norm`: one kernel pair over each vector of the last dimension."""
+
+    @functools.wraps(upstream)
+    def forward(self, hidden_states):
+        if not hidden_states.is_cuda:
+            return upstream(self, hidden_states)
+        return head_rms_norm(hidden_states, self.eps)
+
+    return forward
 
 
 def _relative_distance_forward(upstream):
@@ -278,6 +330,10 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
         "relative_position_bias": cls("RelativePositionBias").forward,
         "short_convolution": cls("ShortConvolution").forward,
         "dynamic_short_convolution": cls("DynamicShortConvolution").forward,
+        "l2_clip": cls("L2Clip").forward,
+        "scaled_l2_clip": cls("ScaledL2Clip").forward,
+        "log_scaled_l2_clip": cls("LogScaledL2Clip").forward,
+        "unweighted_rms_norm": cls("UnweightedRMSNorm").forward,
     }
     verify_upstream_parameters(router.forward, ("self", "hidden_states"), "_router_forward")
     verify_upstream_parameters(
@@ -291,6 +347,16 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
     verify_upstream_parameters(upstream["short_convolution"], _CONVOLUTION_PARAMETERS, "_short_convolution_forward")
     verify_upstream_parameters(
         upstream["dynamic_short_convolution"], _CONVOLUTION_PARAMETERS, "_dynamic_short_convolution_forward"
+    )
+    verify_upstream_parameters(upstream["l2_clip"], ("self", "hidden_states"), "_l2_clip_forward")
+    verify_upstream_parameters(
+        upstream["scaled_l2_clip"], ("self", "hidden_states", "position_ids"), "_scaled_l2_clip_forward"
+    )
+    verify_upstream_parameters(
+        upstream["log_scaled_l2_clip"], ("self", "hidden_states", "position_ids"), "_log_scaled_l2_clip_forward"
+    )
+    verify_upstream_parameters(
+        upstream["unweighted_rms_norm"], ("self", "hidden_states"), "_unweighted_rms_norm_forward"
     )
     verify_upstream_parameters(
         cls("BlockAttentionResidual").forward,
@@ -307,6 +373,10 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
     patch_layer_forward(
         cls("DynamicShortConvolution"), _dynamic_short_convolution_forward(upstream["dynamic_short_convolution"])
     )
+    patch_layer_forward(cls("L2Clip"), _l2_clip_forward(upstream["l2_clip"]))
+    patch_layer_forward(cls("ScaledL2Clip"), _scaled_l2_clip_forward(upstream["scaled_l2_clip"]))
+    patch_layer_forward(cls("LogScaledL2Clip"), _log_scaled_l2_clip_forward(upstream["log_scaled_l2_clip"]))
+    patch_layer_forward(cls("UnweightedRMSNorm"), _unweighted_rms_norm_forward(upstream["unweighted_rms_norm"]))
     for name in decoder_layers:
         layer = cls(name)
         patch_layer_forward(layer, _decoder_layer_forward(layer.forward))
@@ -318,11 +388,44 @@ _ATTENTION_RESIDUALS = (
     inkling2_loop_modeling.Inkling2LoopMessageAttentionResidual,
 )
 _TEXT_MODELS = (inkling2_modeling.Inkling2TextModel, inkling2_loop_modeling.Inkling2LoopTextModel)
+_KEY_VALUE_PROJECTIONS = (
+    inkling2_modeling.Inkling2KeyValueProjection,
+    inkling2_loop_modeling.Inkling2LoopKeyValueProjection,
+)
+_L2_CLIPS = (inkling2_modeling.Inkling2L2Clip, inkling2_loop_modeling.Inkling2LoopL2Clip)
+_SCALED_L2_CLIPS = (
+    inkling2_modeling.Inkling2ScaledL2Clip,
+    inkling2_loop_modeling.Inkling2LoopScaledL2Clip,
+    inkling2_modeling.Inkling2LogScaledL2Clip,
+    inkling2_loop_modeling.Inkling2LoopLogScaledL2Clip,
+)
+_LOG_SCALED_L2_CLIPS = (inkling2_modeling.Inkling2LogScaledL2Clip, inkling2_loop_modeling.Inkling2LoopLogScaledL2Clip)
+
+
+def _head_norm_layouts(text_model: nn.Module, dtype: torch.dtype) -> set[tuple]:
+    """``(device, head_dim, warm-up options)`` of each head norm ``text_model`` runs: the key clip and value norm of
+    every key/value projection, and every scaled clip (queries, relative logits) with and without its scale's
+    gradient, since a PEFT wrap freezes it after the load."""
+    layouts = set()
+    for module in text_model.modules():
+        if isinstance(module, _KEY_VALUE_PROJECTIONS):
+            clip = isinstance(module.norm, _L2_CLIPS)
+            layouts.add((module.linear.weight.device, module.head_dim, (("clip", clip),)))
+        elif isinstance(module, _SCALED_L2_CLIPS):
+            for scale_grad in (True, False):
+                options = (
+                    ("scale_dtype", module.scale.dtype),
+                    ("scale_grad", scale_grad),
+                    ("token_scale", isinstance(module, _LOG_SCALED_L2_CLIPS)),
+                )
+                layouts.add((module.scale.device, module.scale.shape[-1], options))
+    return layouts
 
 
 def warm_inkling2_kernels(model: nn.Module) -> None:
-    """Compile the attention-residual and message-gate kernels each CUDA text model of ``model`` runs, at its dtypes: the
-    finished blocks at the embedding's dtype, the partial block at it or in fp32. Rank-local, no collective."""
+    """Compile the attention-residual, message-gate and head-norm kernels each CUDA text model of ``model`` runs, at its
+    dtypes: the finished blocks and the projections' outputs at the embedding's dtype, the partial block at it or in
+    fp32. Rank-local, no collective."""
     for text_model in model.modules():
         if not isinstance(text_model, _TEXT_MODELS) or not text_model.embed_tokens.weight.is_cuda:
             continue
@@ -347,6 +450,8 @@ def warm_inkling2_kernels(model: nn.Module) -> None:
         }
         for device, input_dtype, gate_dtype, eps in sorted(gates, key=str):
             warm_message_gate_kernels(device, input_dtype, gate_dtype, config.hidden_size, eps)
+        for device, head_dim, options in sorted(_head_norm_layouts(text_model, block_dtype), key=str):
+            warm_head_norm_kernels(device, block_dtype, head_dim, **dict(options))
 
 
 def apply_inkling2_patches() -> None:

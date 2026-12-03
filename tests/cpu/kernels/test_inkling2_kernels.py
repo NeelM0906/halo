@@ -1,7 +1,7 @@
 #!/usr/bin/env python
-"""Inkling 2's attention-residual and message-gate kernels under Triton's interpreter, in a fresh process: each kernel
-pair against its eager form, forward and backward, over strided views; and every block count, query count, position
-count and layout launches a binary the load's warm-up compiled, since one compiled mid-run stalls the step."""
+"""Inkling 2's attention-residual, message-gate and head-norm kernels under Triton's interpreter, in a fresh process:
+each kernel pair against its eager form or upstream's module, forward and backward, over strided views; and every
+layout launches a binary the load's warm-up compiled, since one compiled mid-run stalls the step."""
 
 import pytest
 
@@ -26,6 +26,10 @@ def test_the_attention_residual_kernels_match_the_eager_read():
 
 def test_the_message_gate_kernels_match_the_eager_gate():
     assert _findings("message_gate_mismatches") == []
+
+
+def test_the_head_norm_kernels_match_upstreams_norms():
+    assert _findings("head_norm_mismatches") == []
 
 
 def test_every_layout_launches_the_binaries_the_warm_up_compiled():

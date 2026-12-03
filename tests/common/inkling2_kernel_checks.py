@@ -1,14 +1,16 @@
-"""Checks of Inkling 2's fused kernels (``halo/kernels/attention_residual.py``, ``halo/kernels/message_gate.py``) under
-``TRITON_INTERPRET=1``: each kernel pair against its eager form, and every layout's launch against the binaries the
+"""Checks of Inkling 2's fused kernels (``halo/kernels/attention_residual.py``, ``halo/kernels/message_gate.py``,
+``halo/kernels/head_norm.py``) under ``TRITON_INTERPRET=1``: each kernel pair against its eager form, and every layout's launch against the binaries the
 warm-up compiles. Each returns its findings, empty when the check holds."""
 
 from __future__ import annotations
 
 import torch
+import transformers.models.inkling2_loop.modeling_inkling2_loop as loop_modeling
 import triton
 import triton.language as tl
 
 from halo.kernels import attention_residual as residual_kernels
+from halo.kernels import head_norm as head_norm_kernels
 from halo.kernels import message_gate as gate_kernels
 from tests.common.triton_launch_keys import moved_arguments, recorded_launch_keys
 
@@ -90,6 +92,59 @@ def message_gate_mismatches() -> list[str]:
     return findings + _mismatches("gate mix", got, want)
 
 
+# Off a power of two, so each row masks a tail; the released widths are 16 and 128.
+_HEAD_DIM = 20
+_HEADS = 3
+_THRESHOLD = 4.0
+
+
+def _head_norm_cases(head_dim: int = _HEAD_DIM):
+    """``(name, upstream module, its fused form, extra inputs)`` for each head norm."""
+    config = loop_modeling.Inkling2LoopTextConfig(log_scaling_n_floor=2, log_scaling_alpha=0.5)
+    positions = torch.tensor([[0, 1, 2, 0, 1, 2, 3]])
+    scaled = loop_modeling.Inkling2LoopScaledL2Clip(_HEADS, head_dim, _THRESHOLD)
+    log_scaled = loop_modeling.Inkling2LoopLogScaledL2Clip(config, _HEADS, head_dim, _THRESHOLD)
+    for module in (scaled, log_scaled):
+        torch.nn.init.uniform_(module.scale, 0.5, 1.5, generator=torch.Generator().manual_seed(2))
+    tau = log_scaled.log_scale(torch.ones(*positions.shape, 1, 1), positions)[..., 0, 0]
+    return (
+        ("scaled clip", scaled, lambda x, *_: head_norm_kernels.head_l2_clip(x, _THRESHOLD, scaled.scale), ()),
+        (
+            "log-scaled clip",
+            log_scaled,
+            lambda x, *_: head_norm_kernels.head_l2_clip(x, _THRESHOLD, log_scaled.scale, tau),
+            (positions,),
+        ),
+        (
+            "clip",
+            loop_modeling.Inkling2LoopL2Clip(_THRESHOLD),
+            lambda x, *_: head_norm_kernels.head_l2_clip(x, _THRESHOLD),
+            (),
+        ),
+        (
+            "rms norm",
+            loop_modeling.Inkling2LoopUnweightedRMSNorm(_EPS),
+            lambda x, *_: head_norm_kernels.head_rms_norm(x, _EPS),
+            (),
+        ),
+    )
+
+
+def head_norm_mismatches() -> list[str]:
+    """In fp32, where upstream rounds nothing, so the two agree to fp32 rounding; about half the vectors clip."""
+    generator = torch.Generator().manual_seed(3)
+    findings = []
+    for name, module, fused, extra in _head_norm_cases():
+        x = torch.randn(1, 7, _HEADS, _HEAD_DIM, generator=generator) * 1.2
+        x.requires_grad_()
+        probe = torch.randn(x.shape, generator=generator)
+        params = list(module.parameters())
+        want = _scored(lambda x, *_, module=module, extra=extra: module(x, *extra), (x, *params), probe)
+        got = _scored(fused, (x, *params), probe)
+        findings += _mismatches(name, got, want)
+    return findings
+
+
 def _kernels() -> list:
     return [
         residual_kernels._residual_fwd_kernel,
@@ -98,6 +153,8 @@ def _kernels() -> list:
         gate_kernels._inputs_bwd_kernel,
         gate_kernels._mix_fwd_kernel,
         gate_kernels._mix_bwd_kernel,
+        head_norm_kernels._head_norm_fwd_kernel,
+        head_norm_kernels._head_norm_bwd_kernel,
     ]
 
 
@@ -117,6 +174,16 @@ def _run_layouts() -> None:
         gates = [torch.randn(tokens, _KEY_HIDDEN).requires_grad_() for _ in range(2)]
         out = gate_kernels._GateMix.apply(hidden_states, message, *gates)
         torch.autograd.grad(out.sum(), (hidden_states, message, *gates))
+        for heads in (1, _HEADS, 16):
+            x = torch.randn(tokens, heads, 16).requires_grad_()
+            scale = torch.rand(heads, 16) + 0.5
+            for out in (
+                head_norm_kernels.head_l2_clip(x, _THRESHOLD),
+                head_norm_kernels.head_l2_clip(x, _THRESHOLD, scale),
+                head_norm_kernels.head_l2_clip(x, _THRESHOLD, scale.requires_grad_(), torch.rand(tokens) + 1),
+                head_norm_kernels.head_rms_norm(x, _EPS),
+            ):
+                torch.autograd.grad(out.sum(), x, retain_graph=True)
 
 
 def launch_key_findings() -> list[str]:
@@ -134,6 +201,14 @@ def launch_key_findings() -> list[str]:
                 _MAX_BLOCKS,
             )
         gate_kernels.warm_message_gate_kernels(torch.device("cpu"), torch.float32, torch.float32, _KEY_HIDDEN, _EPS)
+        cpu = torch.device("cpu")
+        head_norm_kernels.warm_head_norm_kernels(cpu, torch.float32, 16, clip=True)
+        head_norm_kernels.warm_head_norm_kernels(cpu, torch.float32, 16, clip=False)
+        for scale_grad in (True, False):
+            for token_scale in (True, False):
+                head_norm_kernels.warm_head_norm_kernels(
+                    cpu, torch.float32, 16, scale_dtype=torch.float32, scale_grad=scale_grad, token_scale=token_scale
+                )
     warmed: dict[str, list[tuple]] = {}
     for name, _names, key in warm_launches:
         warmed.setdefault(name, []).append(key)
