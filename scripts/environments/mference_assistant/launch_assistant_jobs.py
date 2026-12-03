@@ -1,6 +1,8 @@
 #!/usr/bin/env python
 """Hugging Face Jobs launches for mference_assistant: the eval of a model (vLLM and the evaluator in one job), the
-SFT cold start, and Async GRPO (a vLLM job and a trainer job in one network group).
+SFT cold start, Async GRPO (a vLLM job and a trainer job in one network group), and Inkling-2-Mini's offline GRPO:
+its eval, the sampling of its turn-level groups, and its training (``inkling-*``, as ``assistant_modal_app.py`` runs
+them on Modal; HF Jobs has no B200, so both run on an H200).
 
 Every job runs this checkout's committed code, not the Halo the image bakes: ``git archive HEAD`` is staged into a
 directory that ``hf jobs run -v`` uploads, and each job copies it over ``/workspace`` (the vLLM job reads it from
@@ -42,10 +44,29 @@ WEIGHT_SYNC_SERVING = (
     "--logprobs-mode processed_logprobs --enable-prefix-caching"
 )
 
+# Inkling-2-Mini serves on upstream vLLM's Inkling 2 build, and a trained Mini as the release plus its attention LoRA
+# (assistant_modal_app.py says why); tests/cpu/mference_assistant/test_launchers.py holds both launchers to one copy.
+INKLING_VLLM_IMAGE = "vllm/vllm-openai@sha256:c2dc759f5984f69c1e2418c6af7c26eb756f5ed2a8934c768ae1253645d1449e"
+INKLING_MODEL = "thinkingmachines/Inkling-2-Mini"
+INKLING_ADAPTER = "tuned"
+INKLING_SERVING = [
+    "--reasoning-parser", "inkling", "--tool-call-parser", "inkling", "--enable-auto-tool-choice",
+    "--max-model-len", "32768", "--enable-lora", "--max-lora-rank", "16", "--max-loras", "1",
+]  # fmt: skip
+INKLING_SAMPLING = ["--thinking", "default", "--carry-reasoning"]
+INKLING_GENERAL_GEN_KWARGS = "max_gen_toks=4096"
+INKLING_RECIPE = "mference_assistant/recipes/offline-grpo-inkling2-mini.yaml"
+INKLING_RECIPE_DATASET = "data/offline-grpo-inkling2-mini/rows.jsonl"
+# Mini at EP1 trains on any Hopper or Blackwell card that holds its 52.8 GB of bf16 weights; HF Jobs' H200 does.
+INKLING_TRAIN_IMAGE = "public.ecr.aws/whitecircle/halo:hopper-1.3.0"
+LM_EVAL = "lm-eval[api,ifeval]==0.4.13"
+GENERAL_TASKS = "ifeval,gsm8k_cot_llama"
+JOBS = ("eval", "sft", "grpo", "inkling-eval", "inkling-generate", "inkling-train")
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Launch mference_assistant eval, SFT or GRPO on Hugging Face Jobs.")
-    parser.add_argument("job", choices=("eval", "sft", "grpo"), help="Which launch to build.")
+    parser.add_argument("job", choices=JOBS, help="Which launch to build.")
     parser.add_argument("--namespace", required=True, help="Your Hugging Face user or organization.")
     parser.add_argument(
         "--bucket", default="halo-runs", help="Storage bucket mounted at /outputs (default: %(default)s)."
@@ -89,6 +110,23 @@ def parse_args() -> argparse.Namespace:
         default=[],
         metavar="KEY=VALUE",
         help="A config override for the SFT or GRPO trainer, passed as --KEY=VALUE; repeatable (e.g. max_steps=5).",
+    )
+    parser.add_argument(
+        "--adapter",
+        default="",
+        help="inkling-eval / inkling-generate: an exported adapter directory under /outputs to serve as the policy.",
+    )
+    parser.add_argument(
+        "--suites",
+        default="eval,eval-errands,general",
+        help="inkling-eval: the held-out splits and 'general' (lm-eval) to score (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--generate-arg",
+        action="append",
+        default=[],
+        metavar="FLAG=VALUE",
+        help="inkling-generate: a generate_offline_grpo.py flag, passed as --FLAG=VALUE; repeatable (e.g. limit=1200).",
     )
     parser.add_argument(
         "--stage-dir", type=pathlib.Path, default=None, help="Where to stage the code; default: a temp dir."
@@ -151,6 +189,79 @@ def _job(
 _TO_WORKSPACE = "cp -a /overlay/. /workspace/ && cd /workspace"
 
 
+def _inkling_server(args: argparse.Namespace, out: str) -> tuple[str, str]:
+    """The shell that starts vLLM on Inkling-2-Mini in the background (with ``args.adapter`` as ``INKLING_ADAPTER``),
+    recording its exit code where the evaluator watches for it, and the model name to request."""
+    serve = f"vllm serve {INKLING_MODEL} --port 8000 {shlex.join(INKLING_SERVING)}"
+    if args.adapter:
+        serve += f" --lora-modules {INKLING_ADAPTER}={shlex.quote(args.adapter)}"
+    script = (
+        f"mkdir -p {out}; rm -f {out}/vllm.exit; "
+        f"({serve} > {out}/vllm.log 2>&1; echo $? > {out}/vllm.exit) & server=$!; "
+    )
+    return script, INKLING_ADAPTER if args.adapter else INKLING_MODEL
+
+
+def _inkling_jobs(args: argparse.Namespace, stage: str, out: str, label: str) -> list[list[str]]:
+    """The one job of an ``inkling-*`` launch."""
+    env = "PYTHONPATH=/overlay"
+    wait = f"--wait-for-server 3600 --server-exit-file {out}/vllm.exit"
+    if args.job == "inkling-train":
+        # The recipe reads its dataset at a checkout-relative path, which a CLI override cannot replace; a run that
+        # finds a checkpoint resumes from it, and every checkpoint without an exported adapter gets one.
+        export = "scripts/environments/mference_assistant/export_inkling_adapter.py"
+        overrides = "".join(f" {shlex.quote('--' + assignment)}" for assignment in args.trainer_arg)
+        script = (
+            f"{_TO_WORKSPACE} && mkdir -p {pathlib.PurePosixPath(INKLING_RECIPE_DATASET).parent} && "
+            f"cp {out}/data/rows.jsonl {INKLING_RECIPE_DATASET} && resume='' && "
+            f"if ls {out}/grpo/checkpoint-*/trainer_state.json >/dev/null 2>&1; then "
+            f"resume=--resume_from_checkpoint=true; fi && "
+            f"python scripts/training/grpo/offline.py {INKLING_RECIPE} --output_dir={out}/grpo $resume{overrides} && "
+            f"for ckpt in {out}/grpo/checkpoint-*; do step=${{ckpt##*-}}; "
+            f"[ -e {out}/adapter-$step ] || python {export} $ckpt {out}/adapter-$step; done"
+        )
+        return [
+            _job(args, f"mference-inkling-train-{label}", INKLING_TRAIN_IMAGE, _shell(script), stage,
+                 secrets=tuple(args.secret), flavor=args.flavor),
+        ]  # fmt: skip
+    server, model = _inkling_server(args, out)
+    sampling = shlex.join(INKLING_SAMPLING)
+    if args.job == "inkling-generate":
+        flags = " ".join(shlex.quote("--" + assignment) for assignment in args.generate_arg)
+        script = (
+            f"{server}{env} python3 /overlay/scripts/environments/mference_assistant/build_assistant_dataset.py "
+            f"--out /tmp/assistant-data && {env} python3 "
+            f"/overlay/scripts/environments/mference_assistant/generate_offline_grpo.py --base-url "
+            f"http://127.0.0.1:8000/v1 --model {model} --out {out}/data {sampling} --temperature 1.0 --top-p 1.0 "
+            f"--tasks /tmp/assistant-data/train_mixed.jsonl {wait} {flags}; kill $server"
+        )
+        return [_job(args, f"mference-inkling-gen-{label}", INKLING_VLLM_IMAGE, _shell(script), stage)]
+    steps = []
+    for suite in args.suites.split(","):
+        if suite == "general":
+            # Installed beside the image's torch, which lm-eval reuses; a scored suite keeps its results on a rerun.
+            model_args = (
+                f"model={model},base_url=http://127.0.0.1:8000/v1/chat/completions,num_concurrent=32,"
+                "max_retries=5,tokenized_requests=False,timeout=600"
+            )
+            steps.append(
+                f"ls {out}/general/*/results_*.json >/dev/null 2>&1 || "
+                f"(python3 -m venv --system-site-packages /tmp/lm-eval && /tmp/lm-eval/bin/pip install -q "
+                f"{shlex.quote(LM_EVAL)} && /tmp/lm-eval/bin/lm_eval --model local-chat-completions --model_args "
+                f"{model_args} --tasks {GENERAL_TASKS} --apply_chat_template --fewshot_as_multiturn --output_path "
+                f"{out}/general --log_samples --gen_kwargs {INKLING_GENERAL_GEN_KWARGS})"
+            )
+        else:
+            steps.append(
+                f"[ -e {out}/{suite}/report.json ] || {env} python3 "
+                f"/overlay/scripts/environments/mference_assistant/evaluate_assistant.py --base-url "
+                f"http://127.0.0.1:8000/v1 --model {model} --out {out}/{suite} --split {shlex.quote(suite)} "
+                f"--seeds {args.seeds} --workers 32 --save-episodes {sampling} {wait}"
+            )
+    script = server + " && ".join(steps) + "; kill $server"
+    return [_job(args, f"mference-inkling-eval-{label}", INKLING_VLLM_IMAGE, _shell(script), stage)]
+
+
 def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     """The ``hf jobs run`` command lines of the launch, in submission order."""
     out = f"/outputs/{args.run_name}"
@@ -158,6 +269,8 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     overrides = "".join(f" {shlex.quote('--' + assignment)}" for assignment in args.trainer_arg)
     # Job names and network groups take only lowercase letters, digits and dashes; run names hold dots (qwen3.5).
     label = re.sub(r"[^a-z0-9]+", "-", args.run_name.lower()).strip("-")
+    if args.job.startswith("inkling-"):
+        return _inkling_jobs(args, stage, out, label)
     if args.job == "eval":
         evaluate = (
             f"PYTHONPATH=/overlay python3 /overlay/scripts/environments/mference_assistant/evaluate_assistant.py "

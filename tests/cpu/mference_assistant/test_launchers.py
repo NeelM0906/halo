@@ -1,9 +1,11 @@
 #!/usr/bin/env python
 """The Hugging Face Jobs launches: each job runs the staged checkout over the image's code, every repository path a
-command names exists, the GRPO pair shares one network group with the trainer pointed at the vLLM alias, and the
-staged tree is the committed one."""
+command names exists, the GRPO pair shares one network group with the trainer pointed at the vLLM alias, the
+Inkling-2-Mini jobs serve the release (and an adapter) as the Modal app does and resume training, and the staged tree
+is the committed one."""
 
 import argparse
+import ast
 import re
 import shlex
 import subprocess
@@ -30,6 +32,9 @@ def _args(job: str, **overrides) -> argparse.Namespace:
         "recipe": launch.GRPO_RECIPE,
         "secret": [],
         "trainer_arg": [],
+        "adapter": "",
+        "suites": "eval,eval-errands,general",
+        "generate_arg": [],
     }
     return argparse.Namespace(**(values | overrides))
 
@@ -38,7 +43,7 @@ def _script(command: list[str]) -> str:
     return command[command.index("--") + 3]
 
 
-@pytest.mark.parametrize("job", ["eval", "sft", "grpo"])
+@pytest.mark.parametrize("job", launch.JOBS)
 def test_every_job_runs_the_staged_checkout_and_names_real_paths(job):
     for command in launch.build_jobs(_args(job), "/stage"):
         assert command[:3] == ["hf", "jobs", "run"] and "/stage:/overlay:ro" in command
@@ -66,7 +71,7 @@ def test_grpo_pairs_the_trainer_with_the_vllm_alias():
     assert {"VLLM_SERVER_DEV_MODE=1", "VLLM_ENFORCE_STRICT_TOOL_CALLING=0"} <= environment
 
 
-@pytest.mark.parametrize("job", ["eval", "sft", "grpo"])
+@pytest.mark.parametrize("job", launch.JOBS)
 def test_job_names_and_groups_take_the_characters_hf_jobs_accepts(job):
     for command in launch.build_jobs(_args(job, run_name="Qwen3.5-4B_grpo.smoke"), "/stage"):
         for flag in ("--name", "--network-group"):
@@ -109,6 +114,49 @@ def test_eval_serves_and_scores_in_one_job():
         "PYTHONPATH=/overlay python3 /overlay/scripts/environments/mference_assistant/evaluate_assistant.py" in script
     )
     assert shlex.split(script)  # one well-formed shell string
+
+
+def test_inkling_eval_serves_the_adapter_and_skips_scored_suites():
+    adapter = "/outputs/r1/adapter-300"
+    (command,) = launch.build_jobs(_args("inkling-eval", run_name="r1-300", adapter=adapter), "/stage")
+    assert command[command.index("--") - 1] == launch.INKLING_VLLM_IMAGE
+    script = _script(command)
+    assert f"vllm serve {launch.INKLING_MODEL} --port 8000 {shlex.join(launch.INKLING_SERVING)}" in script
+    assert f"--lora-modules {launch.INKLING_ADAPTER}={adapter}" in script
+    assert script.count(f"--model {launch.INKLING_ADAPTER} ") == 2 and f"model={launch.INKLING_ADAPTER}," in script
+    for suite in ("eval", "eval-errands"):
+        assert f"[ -e /outputs/r1-300/{suite}/report.json ] || " in script and f"--split {suite} " in script
+    assert "ls /outputs/r1-300/general/*/results_*.json" in script and launch.INKLING_GENERAL_GEN_KWARGS in script
+    (base,) = launch.build_jobs(_args("inkling-eval", suites="eval"), "/stage")
+    assert "--lora-modules" not in _script(base) and f"--model {launch.INKLING_MODEL} " in _script(base)
+    assert "lm_eval" not in _script(base)
+    assert shlex.split(script)
+
+
+def test_inkling_training_resumes_and_exports_every_checkpoint():
+    (command,) = launch.build_jobs(_args("inkling-train", run_name="r1", trainer_arg=["max_steps=3"]), "/stage")
+    assert command[command.index("--") - 1] == launch.INKLING_TRAIN_IMAGE
+    script = _script(command)
+    assert f"cp /outputs/r1/data/rows.jsonl {launch.INKLING_RECIPE_DATASET}" in script
+    assert "if ls /outputs/r1/grpo/checkpoint-*/trainer_state.json" in script
+    assert f"offline.py {launch.INKLING_RECIPE} --output_dir=/outputs/r1/grpo $resume --max_steps=3" in script
+    assert "export_inkling_adapter.py $ckpt /outputs/r1/adapter-$step" in script
+    recipe = (REPO_ROOT / launch.INKLING_RECIPE).read_text()
+    assert f"- {launch.INKLING_RECIPE_DATASET}" in recipe, "the job stages the rows where the recipe reads them"
+
+
+def test_both_launchers_serve_inkling_alike():
+    """``assistant_modal_app.py`` imports modal, so its constants are read off its source."""
+    tree = ast.parse((REPO_ROOT / "scripts/environments/mference_assistant/assistant_modal_app.py").read_text())
+    modal_values = {
+        node.targets[0].id: ast.literal_eval(node.value)
+        for node in tree.body
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "").startswith("INKLING_")
+    }
+    shared = ("INKLING_VLLM_IMAGE", "INKLING_MODEL", "INKLING_ADAPTER", "INKLING_SERVING", "INKLING_SAMPLING")
+    shared += ("INKLING_GENERAL_GEN_KWARGS", "INKLING_RECIPE", "INKLING_RECIPE_DATASET")
+    for name in shared:
+        assert modal_values[name] == getattr(launch, name), name
 
 
 @pytest.mark.skipif(not (REPO_ROOT / ".git").exists(), reason="staging archives a git checkout; this tree has no .git")
