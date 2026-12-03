@@ -15,7 +15,7 @@ from halo.environments.tools.accounting import initial_tool_counters
 from halo.environments.tools.definitions import NativeToolCall, NativeToolResult
 from mference_assistant.halo_env import GRADE_KEY, TASK_KEY, MferenceAssistantEnvironment
 from mference_assistant.multitask import ASSISTANT, FUNCTION_CALL, INSTRUCTION_FOLLOWING, MATH, task_source
-from mference_assistant.verifiers.function_call import call_score
+from mference_assistant.verifiers.function_call import call_parts, call_score
 from mference_assistant.verifiers.instruction_following import follows_all
 from mference_assistant.verifiers.math_answer import matches_integer
 
@@ -97,6 +97,18 @@ class MferenceMultitaskEnvironment(MferenceAssistantEnvironment):
             trajectory.info["final_response"] = action
             return StepOutcome(trajectory=trajectory, reward=0.0, done=True, truncated=False, info={})
         return super()._step_single(trajectory, action, context)
+
+    def _final_answer(self, trajectory: Trajectory) -> str | None:
+        """A function-calling row that ended on its calls answers with them: a scorer of the final answer reads what
+        the policy did, where an empty answer would score below a reply that skipped the call."""
+        calls = trajectory.info.get(CALLS_KEY)
+        if not calls:
+            return super()._final_answer(trajectory)
+        rendered = "\n".join(
+            f"{name}({arguments if isinstance(arguments, str) else json.dumps(arguments)})"
+            for name, arguments in map(call_parts, calls)
+        )
+        return f"{trajectory.info.get('final_response') or ''}\n{rendered}".strip()
 
     def _execute_tool_calls(
         self, tool_calls: list[NativeToolCall], trajectory: Trajectory

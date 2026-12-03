@@ -319,9 +319,11 @@ def test_a_function_call_row_ends_on_its_first_calls(multitask_env):
     system = step.trajectory.messages[0].content
     assert system == function_call_system_prompt(CALL_TASK) and '"name": "search_restaurants"' in system
     assert not any(message.role == "tool" for message in step.trajectory.messages), "the expected call never runs"
+    assert multitask_env._final_answer(step.trajectory) == 'search_restaurants({"query": "vegan Dayton"})'
     ids = _reset_task(multitask_env, CALL_TASK)
     step = multitask_env.step(ids, ["I would search for vegan places."], [{}])[0]
     assert step.done and step.trajectory.total_reward == pytest.approx(0.0)
+    assert multitask_env._final_answer(step.trajectory) == "I would search for vegan places."
 
 
 def test_a_row_of_an_unknown_source_is_refused(multitask_env):
