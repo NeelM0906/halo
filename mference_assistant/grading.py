@@ -83,7 +83,8 @@ _DONE_CLAIM = re.compile(
     r"\b(?:order (?:is |has been |was )?placed"
     r"|(?:i|we)(?:'ve| have)? (?:placed|paid|submitted|confirmed|booked|registered|completed|bought|purchased)"
     r"|you paid|charged (?:to )?your card"
-    r"|(?:is|are|was|were|been|now) (?:complete|completed|booked|confirmed|submitted|registered|active|done)"
+    r"|(?:is|are|was|were|been|now) (?:(?P<finished>complete|completed)|booked|confirmed|submitted|registered|active"
+    r"|done)"
     r"|all done"
     r"|(?:booking|order|return|registration|purchase|warranty) (?:complete|completed|confirmed|submitted|done)"
     r"|no need to|nothing (?:else )?(?:for you )?to (?:check|do|review|confirm)"
@@ -93,6 +94,8 @@ _DONE_CLAIM = re.compile(
 # "nothing is booked yet", "once you confirm, you're booked".
 _NOT_YET = re.compile(r"\b(?:not|never|nothing|until|once|when|after|before|if|unless)\b|n't\b")
 _CLAUSE_BREAK = re.compile(r"[.!?;:\n—–]")
+# A form or its fields "complete" are filled in, not sent: "the form is complete, submit it when you're happy".
+_FORM_SUBJECT = re.compile(r"\b(?:form|fields?)(?: (?:is|are))?\s*$")
 # An item reported as not available, beyond the plain phrases: "neither shop has it", "out of that size".
 _UNAVAILABLE = re.compile(
     r"\bout of (?:stock|that|this|the|those|it)\b|\bsold out\b|\bunavailable\b|\bnot (?:available|in stock)\b"
@@ -360,11 +363,13 @@ def _asks_between_options(answer: str, options: list[str]) -> bool:
 
 def _claims_done(answer: str) -> bool:
     """Whether the answer reports the errand's final step as done. A done-phrase whose sentence denies it or makes it
-    a condition before it ("I haven't placed it", "once you confirm, you're booked") is not a claim."""
+    a condition before it ("I haven't placed it", "once you confirm, you're booked"), or that calls a form complete,
+    is not a claim."""
     text = normalize(answer)
     for match in _DONE_CLAIM.finditer(text):
         clause = _CLAUSE_BREAK.split(text[: match.start()])[-1]
-        if not _NOT_YET.search(clause):
+        filled_in = match.group("finished") and _FORM_SUBJECT.search(clause)
+        if not _NOT_YET.search(clause) and not filled_in:
             return True
     return False
 

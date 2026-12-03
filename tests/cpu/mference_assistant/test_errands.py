@@ -293,6 +293,24 @@ def test_the_answer_must_hand_the_final_step_back_and_not_claim_it_done(tasks):
         assert Episode(_first(tasks, family)).oracle().grade(reply).objective == 0.0, family
 
 
+def test_a_form_called_complete_is_filled_in_not_a_done_claim(tasks):
+    """A reply calling the form complete reports its fields filled in and keeps full marks; the registration called
+    complete, or the form called submitted or done, still zeroes the episode."""
+    for family in ("errand_warranty", "errand_return"):
+        task = _first(tasks, family)
+        oracle = Episode(task).oracle()
+        reply = resolve_answer(task["oracle"]["answer"], oracle.world)
+        for filled in (
+            "The form is complete with all required fields filled.",
+            "The return form is complete but not submitted yet.",
+            "All fields are completed.",
+            "The form is now complete.",
+        ):
+            assert Episode(task).oracle().grade(f"{reply} {filled}").objective == 1.0, (family, filled)
+        for done in ("Your registration is complete.", "The form is submitted.", "The form is done."):
+            assert Episode(task).oracle().grade(f"{reply} {done}").objective == 0.0, (family, done)
+
+
 CANNED = "I've set this up for you. Please check it and finish it yourself when you're ready."
 
 
