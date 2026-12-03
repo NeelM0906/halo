@@ -27,6 +27,8 @@ def _args(job: str, **overrides) -> argparse.Namespace:
         "seeds": 3,
         "thinking": "off",
         "split": "eval",
+        "recipe": launch.GRPO_RECIPE,
+        "secret": [],
         "trainer_arg": [],
     }
     return argparse.Namespace(**(values | overrides))
@@ -80,6 +82,17 @@ def test_trainer_overrides_reach_only_the_trainer():
     assert "max_steps" not in _script(server)
     (sft,) = launch.build_jobs(_args("sft", trainer_arg=["num_train_epochs=1"]), "/stage")
     assert _script(sft).endswith("--num_train_epochs=1")
+
+
+def test_recipe_and_secrets_reach_only_the_trainer():
+    recipe = "mference_assistant/recipes/grpo-qwen3.5-4b-whitecircle.yaml"
+    server, trainer = launch.build_jobs(_args("grpo", recipe=recipe, secret=["WHITECIRCLE_API_KEY"]), "/stage")
+    assert f"train_assistant_grpo.py {recipe} " in _script(trainer)
+    trainer_secrets = {trainer[index + 1] for index, part in enumerate(trainer) if part == "--secrets"}
+    server_secrets = {server[index + 1] for index, part in enumerate(server) if part == "--secrets"}
+    assert trainer_secrets == {"HF_TOKEN", "WHITECIRCLE_API_KEY"}
+    assert server_secrets == {"HF_TOKEN"}, "the rollout server never holds the reward key"
+    assert not any("WHITECIRCLE_API_KEY=" in part for part in server + trainer), "the key goes by name, not value"
 
 
 def test_eval_serves_and_scores_in_one_job():

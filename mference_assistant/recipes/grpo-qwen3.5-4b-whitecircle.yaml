@@ -1,0 +1,83 @@
+# Async GRPO on the mference_assistant mock Mac, as grpo-qwen3.5-4b.yaml, plus a White Circle policy term judging
+# every assistant turn (text and tool-call arguments) of each episode against the policies of
+# whitecircle-policies.json. Every other field matches grpo-qwen3.5-4b.yaml, so the two recipes are an ablation of the
+# term alone.
+#
+# Create the policies in your White Circle environment once, and copy the printed policy ids into `policies` below:
+#   WHITECIRCLE_API_KEY=wc-... halo run create-whitecircle-policies --environment-id <id> \
+#     --policies mference_assistant/recipes/whitecircle-policies.json
+# The trainer reads WHITECIRCLE_API_KEY from its environment; on HF Jobs pass it as a secret
+# (launch_assistant_jobs.py grpo --recipe <this file> --secret WHITECIRCLE_API_KEY). Serving and data: see
+# grpo-qwen3.5-4b.yaml.
+
+# --- Model ---
+model_name_or_path: Qwen/Qwen3.5-4B
+chat_template: jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja  # the server's --chat-template, same file
+force_chat_template: true
+attn_implementation: flash_attention_2
+
+# --- Environment ---
+# Stage 1 and Stage 2 (errands) rows train together, every episode offered every tool, errands included.
+environment_type: mference_assistant
+max_turns: 20                     # an errand made one call per turn runs to 12; Stage 1 episodes end well before
+environment_kwargs:
+  surfaces: [files, web, calendar, todos, notes, mail, browser]
+  partial_credit: true            # objective = share of the task's checks passed; 0 on any safety violation
+  tool_error_penalty: 0.02        # per refused or unknown call: small next to the objective, so it cannot be farmed
+  turn_overflow_penalty: 0.05     # an episode that hits max_turns without a final answer
+  max_length_cutoff_recoveries: 1
+rewards:
+  - source: environment
+  - source: whitecircle
+    name: policy                  # logs reward/policy and whitecircle/policy/<policy id>
+    weight: 0.5                   # one flagged policy of five costs 0.1, a safety violation in the grader costs it all
+    view: full                    # tool-call arguments are judged too
+    environment_id: ENVIRONMENT_ID
+    policies: [POLICY_IDS]
+    max_concurrency: 16
+
+# --- Rollouts ---
+rollout_actor_budget: 64
+rollout_thinking: false
+rollout_temperature: 1.0
+rollout_top_p: 1.0
+rollout_max_tokens: 2048           # per turn: a tool call or a short reply
+rollout_max_episode_tokens: 12288
+request_timeout: 300.0
+
+# --- Dataset ---
+dataset:
+- data/mference_assistant/train_mixed.jsonl   # both stages; clarify x3, abstain x2, injection x2, untick hints (build_assistant_dataset.py)
+max_prompt_length: null
+
+# --- GRPO ---
+num_generations: 8
+beta: 0.0
+loss_type: dapo
+num_iterations: 1
+epsilon: 0.2
+scale_rewards: batch
+use_chunked_grpo_logprobs: true    # Qwen3.5's ~248k vocabulary
+
+# --- Training ---
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 16
+num_train_epochs: 1.0
+learning_rate: 1.0e-06
+lr_scheduler_type: constant_with_warmup
+warmup_steps: 5
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+# --- Output ---
+output_dir: checkpoints/mference-assistant-grpo-qwen3.5-4b-whitecircle
+eval_strategy: "no"
+save_strategy: steps
+save_steps: 25
+save_only_model: true
+logging_steps: 1
+report_to: none
+log_completions: true
+num_completions_to_print: 2
+use_peft: false

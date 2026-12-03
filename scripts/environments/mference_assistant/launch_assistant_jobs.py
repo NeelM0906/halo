@@ -73,6 +73,17 @@ def parse_args() -> argparse.Namespace:
         help="Held-out split the eval job scores, as evaluate_assistant.py --split takes it (default: %(default)s).",
     )
     parser.add_argument(
+        "--recipe", default=GRPO_RECIPE, help="GRPO recipe the trainer job runs (default: %(default)s)."
+    )
+    parser.add_argument(
+        "--secret",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="A secret of the SFT or GRPO trainer job, read from your environment by hf jobs (e.g. "
+        "WHITECIRCLE_API_KEY); repeatable.",
+    )
+    parser.add_argument(
         "--trainer-arg",
         action="append",
         default=[],
@@ -103,6 +114,7 @@ def _job(
     group: str = "",
     alias: str = "",
     env: tuple[str, ...] = (),
+    secrets: tuple[str, ...] = (),
     flavor: str = "",
 ) -> list[str]:
     spec = [
@@ -123,6 +135,8 @@ def _job(
         spec += ["--network-alias", alias]
     for assignment in env:
         spec += ["-e", assignment]
+    for name in secrets:
+        spec += ["--secrets", name]
     spec += [
         "--secrets", "HF_TOKEN",
         "-e", "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True",
@@ -163,18 +177,32 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
             f"{_TO_WORKSPACE} && {BUILD_DATA} && python scripts/training/sft.py {SFT_RECIPE} "
             f"--model_name_or_path={model} --output_dir={out}/sft {TRAIN_ATTENTION}{overrides}"
         )
-        return [_job(args, f"mference-sft-{label}", TRAIN_IMAGE, _shell(script), stage, flavor=args.train_flavor)]
+        return [
+            _job(
+                args, f"mference-sft-{label}", TRAIN_IMAGE, _shell(script), stage,
+                secrets=tuple(args.secret), flavor=args.train_flavor,
+            )
+        ]  # fmt: skip
     group = f"mference-grpo-{label}"
     server = f"vllm serve {model} --port 8000 {TOOL_SERVING} {WEIGHT_SYNC_SERVING}"
     trainer = (
         f"{_TO_WORKSPACE} && {BUILD_DATA} && torchrun --nproc_per_node=1 "
-        f"scripts/environments/mference_assistant/train_assistant_grpo.py {GRPO_RECIPE} "
+        f"scripts/environments/mference_assistant/train_assistant_grpo.py {shlex.quote(args.recipe)} "
         f"--model_name_or_path={model} --rollout_server_url=http://${{HF_NETWORK_GROUP_PREFIX}}vllm:8000 "
         f"--output_dir={out}/grpo {TRAIN_ATTENTION}{overrides}"
     )
     return [
         _job(args, f"{group}-vllm", VLLM_IMAGE, _shell(server), stage, group=group, alias="vllm", env=SYNC_SERVER_ENV),
-        _job(args, f"{group}-trainer", TRAIN_IMAGE, _shell(trainer), stage, group=group, flavor=args.train_flavor),
+        _job(
+            args,
+            f"{group}-trainer",
+            TRAIN_IMAGE,
+            _shell(trainer),
+            stage,
+            group=group,
+            secrets=tuple(args.secret),
+            flavor=args.train_flavor,
+        ),  # fmt: skip
     ]
 
 
