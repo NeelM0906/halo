@@ -2,7 +2,7 @@
 """Hugging Face Jobs launches for mference_assistant: the eval of a model (vLLM and the evaluator in one job), the
 SFT cold start, Async GRPO (a vLLM job and a trainer job in one network group), and Inkling-2-Mini's offline GRPO:
 its eval, the sampling of its turn-level groups, and its training (``inkling-*``, as ``assistant_modal_app.py`` runs
-them on Modal; HF Jobs has no B200, so both run on an H200).
+them on Modal; HF Jobs has no B200, so Mini serves on an RTX PRO 6000 and trains on an H200).
 
 Every job runs this checkout's committed code, not the Halo the image bakes: ``git archive HEAD`` is staged into a
 directory that ``hf jobs run -v`` uploads, and each job copies it over ``/workspace`` (the vLLM job reads it from
@@ -61,6 +61,11 @@ INKLING_RECIPE_DATASET = "data/offline-grpo-inkling2-mini/rows.jsonl"
 INKLING_TRAIN_IMAGE = "public.ecr.aws/whitecircle/halo:hopper-1.3.0"
 LM_EVAL = "lm-eval[api,ifeval]==0.4.13"
 GENERAL_TASKS = "ifeval,gsm8k_cot_llama"
+# On the container's own disk: with it on the bucket mount, the evaluator never saw a server that died at startup
+# write it, and waited out its whole timeout.
+INKLING_EXIT_FILE = "/tmp/vllm.exit"
+# The vLLM image's Inkling kernels are built for Blackwell: on an H200 its conv_mix launch finds no kernel image.
+INKLING_SERVE_FLAVOR = "rtx-pro-6000"
 JOBS = ("eval", "sft", "grpo", "inkling-eval", "inkling-generate", "inkling-train")
 
 
@@ -196,8 +201,8 @@ def _inkling_server(args: argparse.Namespace, out: str) -> tuple[str, str]:
     if args.adapter:
         serve += f" --lora-modules {INKLING_ADAPTER}={shlex.quote(args.adapter)}"
     script = (
-        f"mkdir -p {out}; rm -f {out}/vllm.exit; "
-        f"({serve} > {out}/vllm.log 2>&1; echo $? > {out}/vllm.exit) & server=$!; "
+        f"mkdir -p {out}; rm -f {INKLING_EXIT_FILE}; "
+        f"({serve} > {out}/vllm.log 2>&1; echo $? > {INKLING_EXIT_FILE}) & server=$!; "
     )
     return script, INKLING_ADAPTER if args.adapter else INKLING_MODEL
 
@@ -205,7 +210,7 @@ def _inkling_server(args: argparse.Namespace, out: str) -> tuple[str, str]:
 def _inkling_jobs(args: argparse.Namespace, stage: str, out: str, label: str) -> list[list[str]]:
     """The one job of an ``inkling-*`` launch."""
     env = "PYTHONPATH=/overlay"
-    wait = f"--wait-for-server 3600 --server-exit-file {out}/vllm.exit"
+    wait = f"--wait-for-server 3600 --server-exit-file {INKLING_EXIT_FILE}"
     if args.job == "inkling-train":
         # The recipe reads its dataset at a checkout-relative path, which a CLI override cannot replace; a run that
         # finds a checkpoint resumes from it, and every checkpoint without an exported adapter gets one.
@@ -235,7 +240,10 @@ def _inkling_jobs(args: argparse.Namespace, stage: str, out: str, label: str) ->
             f"http://127.0.0.1:8000/v1 --model {model} --out {out}/data {sampling} --temperature 1.0 --top-p 1.0 "
             f"--tasks /tmp/assistant-data/train_mixed.jsonl {wait} {flags}; kill $server"
         )
-        return [_job(args, f"mference-inkling-gen-{label}", INKLING_VLLM_IMAGE, _shell(script), stage)]
+        return [
+            _job(args, f"mference-inkling-gen-{label}", INKLING_VLLM_IMAGE, _shell(script), stage,
+                 flavor=INKLING_SERVE_FLAVOR),
+        ]  # fmt: skip
     steps = []
     for suite in args.suites.split(","):
         if suite == "general":
@@ -258,8 +266,12 @@ def _inkling_jobs(args: argparse.Namespace, stage: str, out: str, label: str) ->
                 f"http://127.0.0.1:8000/v1 --model {model} --out {out}/{suite} --split {shlex.quote(suite)} "
                 f"--seeds {args.seeds} --workers 32 --save-episodes {sampling} {wait}"
             )
-    script = server + " && ".join(steps) + "; kill $server"
-    return [_job(args, f"mference-inkling-eval-{label}", INKLING_VLLM_IMAGE, _shell(script), stage)]
+    # Each suite runs unless scored; the first that fails ends the job rather than the next waiting on a dead server.
+    script = server + " && ".join(f"{{ {step}; }}" for step in steps) + "; kill $server"
+    return [
+        _job(args, f"mference-inkling-eval-{label}", INKLING_VLLM_IMAGE, _shell(script), stage,
+             flavor=INKLING_SERVE_FLAVOR),
+    ]  # fmt: skip
 
 
 def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:

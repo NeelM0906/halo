@@ -120,6 +120,7 @@ def test_inkling_eval_serves_the_adapter_and_skips_scored_suites():
     adapter = "/outputs/r1/adapter-300"
     (command,) = launch.build_jobs(_args("inkling-eval", run_name="r1-300", adapter=adapter), "/stage")
     assert command[command.index("--") - 1] == launch.INKLING_VLLM_IMAGE
+    assert command[command.index("--flavor") + 1] == launch.INKLING_SERVE_FLAVOR, "the image has no Hopper kernels"
     script = _script(command)
     assert f"vllm serve {launch.INKLING_MODEL} --port 8000 {shlex.join(launch.INKLING_SERVING)}" in script
     assert f"--lora-modules {launch.INKLING_ADAPTER}={adapter}" in script
@@ -127,6 +128,10 @@ def test_inkling_eval_serves_the_adapter_and_skips_scored_suites():
     for suite in ("eval", "eval-errands"):
         assert f"[ -e /outputs/r1-300/{suite}/report.json ] || " in script and f"--split {suite} " in script
     assert "ls /outputs/r1-300/general/*/results_*.json" in script and launch.INKLING_GENERAL_GEN_KWARGS in script
+    exit_file = launch.INKLING_EXIT_FILE
+    assert not exit_file.startswith("/outputs") and f"echo $? > {exit_file}" in script
+    assert script.count(f"--server-exit-file {exit_file}") == 2
+    assert script.count("{ [ -e ") == 2 and "; } && { " in script, "a failed suite ends the job"
     (base,) = launch.build_jobs(_args("inkling-eval", suites="eval"), "/stage")
     assert "--lora-modules" not in _script(base) and f"--model {launch.INKLING_MODEL} " in _script(base)
     assert "lm_eval" not in _script(base)
