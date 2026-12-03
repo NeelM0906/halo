@@ -1,7 +1,10 @@
 #!/usr/bin/env python
 """PEFT's ``lora.Linear`` on the fused kernel against PEFT's own forward at Inkling-2-Mini's attention widths, 8,192
-bf16 tokens, ranks 16 and 8 with fp32 adapters: outputs and the gradients of the input and both factors. Every call
-the kernel does not cover (dropout, adapters off, merged, two adapters, autocast, TF32) still runs PEFT's forward."""
+bf16 tokens, ranks 16 and 8 with fp32 adapters, in fp32 and under bf16 autocast as a bf16 trainer runs it: outputs
+and the gradients of the input and both factors. Every call the kernel does not cover (dropout, adapters off, merged,
+two adapters, autocast to another dtype, TF32) still runs PEFT's forward."""
+
+from contextlib import nullcontext
 
 import torch
 import torch.nn as nn
@@ -48,32 +51,35 @@ def _layers(model: nn.Module) -> list[Linear]:
     return [module for module in model.modules() if type(module) is Linear]
 
 
-def _scored(forward, layer: Linear, x: torch.Tensor, probe: torch.Tensor) -> list[torch.Tensor]:
+def _scored(forward, layer: Linear, x: torch.Tensor, probe: torch.Tensor, autocast: bool) -> list[torch.Tensor]:
     x.grad = None
     layer.zero_grad(set_to_none=True)
-    out = forward(layer, x)
+    with torch.autocast(DEV, dtype=torch.bfloat16) if autocast else nullcontext():
+        out = forward(layer, x)
     (out.float() * probe).sum().backward()
     factors = [layer.lora_A["default"].weight.grad, layer.lora_B["default"].weight.grad]
     return [out.float(), x.grad.float(), *factors]
 
 
-def _check_parity(rank: int) -> None:
+def _check_parity(rank: int, autocast: bool) -> None:
     model = _peft_model(rank)
     fused_lora.warm_fused_lora_kernels(model)
     generator = torch.Generator(device=DEV).manual_seed(rank)
     for layer in _layers(model):
-        assert fused_lora._fused_adapter(layer, torch.empty(1, device=DEV, dtype=torch.bfloat16)) == "default"
+        with torch.autocast(DEV, dtype=torch.bfloat16) if autocast else nullcontext():
+            assert fused_lora._fused_adapter(layer, torch.empty(1, device=DEV, dtype=torch.bfloat16)) == "default"
         x = torch.randn(1, TOKENS, layer.in_features, device=DEV, generator=generator).bfloat16().requires_grad_()
         probe = torch.randn(1, TOKENS, layer.out_features, device=DEV, generator=generator)
-        want = _scored(fused_lora._UPSTREAM_LORA_LINEAR_FORWARD, layer, x, probe)
-        got = _scored(fused_lora._fused_lora_linear_forward, layer, x, probe)
+        want = _scored(fused_lora._UPSTREAM_LORA_LINEAR_FORWARD, layer, x, probe, autocast)
+        got = _scored(fused_lora._fused_lora_linear_forward, layer, x, probe, autocast)
         for label, g, w in zip(("output", "input grad", "A grad", "B grad"), got, want, strict=True):
             scale = w.abs().max()
-            # bf16 output and input gradient: a one-ulp flip where the fp32 sums round apart; the factors sum every
-            # token in fp32 in another order.
-            tol = 1e-2 if label in ("output", "input grad") else 1e-4
-            torch.testing.assert_close(g / scale, w / scale, rtol=0, atol=tol, msg=f"rank {rank} {label}")
-    log(f"  rank {rank}: {len(_layers(model))} layers match PEFT's forward")
+            # bf16 output and input gradient: a one-ulp flip where the fp32 sums round apart. The factors sum every
+            # token in fp32 in another order; under autocast they also land in bf16.
+            tol = 1e-2 if autocast or label in ("output", "input grad") else 1e-4
+            msg = f"rank {rank}, autocast={autocast}: {label}"
+            torch.testing.assert_close(g / scale, w / scale, rtol=0, atol=tol, msg=msg)
+    log(f"  rank {rank}, autocast={autocast}: {len(_layers(model))} layers match PEFT's forward")
 
 
 def _check_fallbacks() -> None:
@@ -84,8 +90,8 @@ def _check_fallbacks() -> None:
     model = _peft_model(16)
     layer = _layers(model)[0]
     assert fused_lora._fused_adapter(layer, x.float()) is None, "fp32 input over a bf16 layer took the fused path"
-    with torch.autocast(DEV, dtype=torch.bfloat16):
-        assert fused_lora._fused_adapter(layer, x) is None, "autocast took the fused path"
+    with torch.autocast(DEV, dtype=torch.float16):
+        assert fused_lora._fused_adapter(layer, x) is None, "fp16 autocast over a bf16 layer took the fused path"
     torch.set_float32_matmul_precision("high")
     try:
         assert fused_lora._fused_adapter(layer, x) is None, "TF32 matmuls took the fused path"
@@ -116,8 +122,14 @@ def _check_patch() -> None:
 def run(ctx) -> dict:
     torch.set_float32_matmul_precision("highest")
     checks: dict[str, bool] = {}
-    record_check(checks, "rank_16_parity", lambda: _check_parity(16))
-    record_check(checks, "rank_8_parity", lambda: _check_parity(8))
+    for rank in (16, 8):
+        for autocast in (False, True):
+            mode = "autocast" if autocast else "fp32"
+            record_check(
+                checks,
+                f"rank_{rank}_{mode}_parity",
+                lambda rank=rank, autocast=autocast: _check_parity(rank, autocast),
+            )
     record_check(checks, "fallbacks", _check_fallbacks)
     record_check(checks, "patch", _check_patch)
     return {"checks": checks}

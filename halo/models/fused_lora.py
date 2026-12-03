@@ -31,7 +31,8 @@ def _plain_fp32_factor(module: nn.Module) -> bool:
 def _fused_adapter(layer: Linear, x: torch.Tensor) -> str | None:
     """The adapter the kernel computes for this call, or ``None`` where PEFT's forward must run: anything but one
     active plain adapter with fp32 factors, no dropout and rank at most :data:`MAX_FUSED_RANK` over an ``nn.Linear``
-    fed its own bf16, fp16 or fp32 dtype, outside autocast and at the ``highest`` fp32 matmul precision the kernel matches."""
+    fed its own bf16, fp16 or fp32 dtype; under autocast only to that dtype, outside it only at the ``highest`` fp32
+    matmul precision the kernel matches."""
     if type(layer) is not Linear or layer.disable_adapters or layer.merged or not x.is_cuda:
         return None
     adapters = layer.active_adapters
@@ -48,8 +49,11 @@ def _fused_adapter(layer: Linear, x: torch.Tensor) -> str | None:
         and type(base) is nn.Linear
         and x.dtype in ACTIVATION_DTYPES
         and base.weight.dtype == x.dtype
-        and not torch.is_autocast_enabled(x.device.type)
-        and torch.get_float32_matmul_precision() == "highest"
+        and (
+            torch.get_autocast_dtype(x.device.type) == x.dtype
+            if torch.is_autocast_enabled(x.device.type)
+            else torch.get_float32_matmul_precision() == "highest"
+        )
     ):
         return None
     return adapter
@@ -60,7 +64,12 @@ def _fused_lora_linear_forward(self: Linear, x: torch.Tensor, *args, **kwargs) -
     if adapter is None:
         return _UPSTREAM_LORA_LINEAR_FORWARD(self, x, *args, **kwargs)
     return lora_linear_add(
-        self.base_layer(x), x, self.lora_A[adapter].weight, self.lora_B[adapter].weight, self.scaling[adapter]
+        self.base_layer(x),
+        x,
+        self.lora_A[adapter].weight,
+        self.lora_B[adapter].weight,
+        self.scaling[adapter],
+        autocast=torch.is_autocast_enabled(x.device.type),
     )
 
 
