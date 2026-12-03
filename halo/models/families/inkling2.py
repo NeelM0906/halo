@@ -1,7 +1,7 @@
 """Inkling 2's patched forwards, on its classes and on Inkling-2-Mini's copies of them: the router and Mini's message
 gates at the run dtype, the compact relative logits ``inkling2_relative_flex`` reads, short convolutions whose taps
-stop at the start of each packed document, and the block and message attention residuals on a fused kernel, which the
-load warms."""
+stop at the start of each packed document, and the block and message attention residuals and message gates on fused
+kernels, which the load warms."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import transformers.models.inkling2.modeling_inkling2 as inkling2_modeling
 import transformers.models.inkling2_loop.modeling_inkling2_loop as inkling2_loop_modeling
 
 from halo.kernels.attention_residual import attention_residual, warm_attention_residual_kernels
+from halo.kernels.message_gate import message_gate_inputs, message_gate_mix, warm_message_gate_kernels
 from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.introspection.param_roles import FP32_INTERLAYER_RESIDUAL_ATTR
@@ -29,6 +30,7 @@ UPSTREAM_GET_RELATIVE_DISTANCE = inkling2_modeling.get_relative_distance
 UPSTREAM_BLOCK_ATTENTION_RESIDUAL_FORWARD = inkling2_modeling.Inkling2BlockAttentionResidual.forward
 UPSTREAM_LOOP_GET_RELATIVE_DISTANCE = inkling2_loop_modeling.get_relative_distance
 UPSTREAM_MESSAGE_ATTENTION_RESIDUAL_FORWARD = inkling2_loop_modeling.Inkling2LoopMessageAttentionResidual.forward
+UPSTREAM_MESSAGE_GATE_FORWARD = inkling2_loop_modeling.Inkling2LoopMessageGate.forward
 
 # Set on the forward's ``position_ids``: per kernel size, the convolution taps that cross a document start, and
 # whether a row restarts.
@@ -56,22 +58,16 @@ def _block_attention_residual_forward(self, block_states, partial_block_states):
     return attention_residual(block_states, partial_block_states, queries, self.norm.eps).unbind(-2)
 
 
-def _gate_projection(linear: nn.Module, inputs: torch.Tensor) -> torch.Tensor:
-    """``linear`` through its own call, which FSDP2's unshard hooks and a PEFT adapter wrap, on input at its weight's
-    dtype: fp32 where the run keeps the pin (fp32 masters), the run dtype where it casts it, which upstream's fp32
-    input would not meet."""
-    return linear(inputs.to(linear.weight.dtype)).float()
-
-
 def _message_gate_forward(self, hidden_states: torch.Tensor, message: torch.Tensor) -> torch.Tensor:
-    """Inkling-2-Mini's ``(1 - forget) * hidden + gain * message``. Upstream runs the two gate projections on fp32
-    inputs against the weights it pins to fp32, which the run dtype casts."""
-    hidden_states, message = hidden_states.float(), message.float()
-    gate_hidden_states = torch.cat([self.norm(hidden_states), self.norm(message)], dim=-1)
-    gate_hidden_states = self.down_proj(gate_hidden_states.to(self.down_proj.weight.dtype)).float()
-    forget_gate = torch.tanh(_gate_projection(self.forget_gate_proj, gate_hidden_states))
-    message_gate = torch.tanh(_gate_projection(self.message_gate_proj, gate_hidden_states))
-    return (1 - forget_gate) * hidden_states + message_gate * message
+    """Inkling-2-Mini's ``(1 - forget) * hidden + gain * message``, its norms and mix fused around the three
+    projections. Each projection runs through its own call, which FSDP2's unshard hooks and a PEFT adapter wrap, on
+    input at its weight's dtype: fp32 where the run keeps upstream's pin (fp32 masters), the run dtype where it casts
+    it, which upstream's fp32 input would not meet."""
+    gate_inputs = message_gate_inputs(hidden_states, message, self.norm.eps, self.down_proj.weight.dtype)
+    gate_hidden_states = self.down_proj(gate_inputs)
+    forget = self.forget_gate_proj(gate_hidden_states.to(self.forget_gate_proj.weight.dtype))
+    gain = self.message_gate_proj(gate_hidden_states.to(self.message_gate_proj.weight.dtype))
+    return message_gate_mix(hidden_states, message, forget, gain)
 
 
 def _message_attention_residual_forward(self, block_states, partial_block_states, loop_layer_idx):
@@ -325,8 +321,8 @@ _TEXT_MODELS = (inkling2_modeling.Inkling2TextModel, inkling2_loop_modeling.Inkl
 
 
 def warm_inkling2_kernels(model: nn.Module) -> None:
-    """Compile the attention-residual kernels each CUDA text model of ``model`` runs, at its dtypes: the finished
-    blocks at the embedding's dtype, the partial block at it or in fp32. Rank-local, no collective."""
+    """Compile the attention-residual and message-gate kernels each CUDA text model of ``model`` runs, at its dtypes: the
+    finished blocks at the embedding's dtype, the partial block at it or in fp32. Rank-local, no collective."""
     for text_model in model.modules():
         if not isinstance(text_model, _TEXT_MODELS) or not text_model.embed_tokens.weight.is_cuda:
             continue
@@ -343,6 +339,14 @@ def warm_inkling2_kernels(model: nn.Module) -> None:
             warm_attention_residual_kernels(
                 device, block_dtype, partial_dtypes, query_dtype, config.hidden_size, num_queries, max_blocks
             )
+        gates = {
+            (gate.down_proj.weight.device, gate.down_proj.weight.dtype, projection.weight.dtype, gate.norm.eps)
+            for gate in text_model.modules()
+            if isinstance(gate, inkling2_loop_modeling.Inkling2LoopMessageGate)
+            for projection in (gate.forget_gate_proj, gate.message_gate_proj)
+        }
+        for device, input_dtype, gate_dtype, eps in sorted(gates, key=str):
+            warm_message_gate_kernels(device, input_dtype, gate_dtype, config.hidden_size, eps)
 
 
 def apply_inkling2_patches() -> None:

@@ -1,13 +1,27 @@
-"""Checks of Inkling 2's fused kernels (``halo/kernels/attention_residual.py``) under ``TRITON_INTERPRET=1``: each kernel
-pair against its eager form, and every layout's launch against the binaries the warm-up compiles. Each returns its
-findings, empty when the check holds."""
+"""Checks of Inkling 2's fused kernels (``halo/kernels/attention_residual.py``, ``halo/kernels/message_gate.py``) under
+``TRITON_INTERPRET=1``: each kernel pair against its eager form, and every layout's launch against the binaries the
+warm-up compiles. Each returns its findings, empty when the check holds."""
 
 from __future__ import annotations
 
 import torch
+import triton
+import triton.language as tl
 
 from halo.kernels import attention_residual as residual_kernels
+from halo.kernels import message_gate as gate_kernels
 from tests.common.triton_launch_keys import moved_arguments, recorded_launch_keys
+
+
+@triton.jit
+def _interpreted_tanh(x):
+    """The interpreter has no libdevice ``tanh``; this one is exact to fp32 rounding away from zero."""
+    t = tl.exp(-2.0 * tl.abs(x))
+    return tl.where(x < 0, -1.0, 1.0) * (1.0 - t) / (1.0 + t)
+
+
+# The kernels read ``tanh`` from their module's globals when interpreted.
+gate_kernels.tanh = _interpreted_tanh
 
 # Off every column tile, so each pass masks a tail.
 _HIDDEN = 40
@@ -53,16 +67,43 @@ def attention_residual_mismatches() -> list[str]:
     return findings
 
 
+def _gate_inputs(*, tokens=(2, 3), hidden=_HIDDEN, generator=None):
+    """A full layer's residual read (one of three a position) and one of four messages, both strided views."""
+    hidden_states = torch.randn(*tokens, 3, hidden, generator=generator)[..., 0, :]
+    message = torch.randn(*tokens, 4, hidden, generator=generator)[..., 2, :]
+    return hidden_states.requires_grad_(), message.requires_grad_()
+
+
+def message_gate_mismatches() -> list[str]:
+    generator = torch.Generator().manual_seed(1)
+    hidden_states, message = _gate_inputs(generator=generator)
+    probe = torch.randn(2, 3, 2 * _HIDDEN, generator=generator)
+    inputs = (hidden_states, message)
+    want = _scored(lambda *x: gate_kernels.message_gate_inputs_eager(*x, _EPS, torch.float32), inputs, probe)
+    got = _scored(lambda *x: gate_kernels._GateInputs.apply(*x, _EPS, torch.float32), inputs, probe)
+    findings = _mismatches("gate inputs", got, want)
+    forget, gain = (torch.randn(2, 3, _HIDDEN, generator=generator).requires_grad_() for _ in range(2))
+    probe = torch.randn(2, 3, _HIDDEN, generator=generator)
+    inputs = (hidden_states, message, forget, gain)
+    want = _scored(gate_kernels.message_gate_mix_eager, inputs, probe)
+    got = _scored(gate_kernels._GateMix.apply, inputs, probe)
+    return findings + _mismatches("gate mix", got, want)
+
+
 def _kernels() -> list:
     return [
         residual_kernels._residual_fwd_kernel,
         residual_kernels._residual_bwd_kernel,
+        gate_kernels._inputs_fwd_kernel,
+        gate_kernels._inputs_bwd_kernel,
+        gate_kernels._mix_fwd_kernel,
+        gate_kernels._mix_bwd_kernel,
     ]
 
 
 def _run_layouts() -> None:
     """Every block count a 48-layer stack reaches, each query count, at several position counts, contiguous and read
-    in place."""
+    in place; the gate at the same positions."""
     for tokens in (1, 33):
         for blocks in range(_MAX_BLOCKS + 1):
             for num_queries in (1, 3, 4):
@@ -70,6 +111,12 @@ def _run_layouts() -> None:
                     inputs = _residual_inputs(blocks, num_queries, tokens=(tokens,), hidden=_KEY_HIDDEN, sliced=sliced)
                     out = residual_kernels._AttentionResidual.apply(*inputs, _EPS)
                     torch.autograd.grad(out.sum(), inputs)
+        hidden_states, message = _gate_inputs(tokens=(tokens,), hidden=_KEY_HIDDEN)
+        out = gate_kernels._GateInputs.apply(hidden_states, message, _EPS, torch.float32)
+        torch.autograd.grad(out.sum(), (hidden_states, message))
+        gates = [torch.randn(tokens, _KEY_HIDDEN).requires_grad_() for _ in range(2)]
+        out = gate_kernels._GateMix.apply(hidden_states, message, *gates)
+        torch.autograd.grad(out.sum(), (hidden_states, message, *gates))
 
 
 def launch_key_findings() -> list[str]:
@@ -86,6 +133,7 @@ def launch_key_findings() -> list[str]:
                 num_queries,
                 _MAX_BLOCKS,
             )
+        gate_kernels.warm_message_gate_kernels(torch.device("cpu"), torch.float32, torch.float32, _KEY_HIDDEN, _EPS)
     warmed: dict[str, list[tuple]] = {}
     for name, _names, key in warm_launches:
         warmed.setdefault(name, []).append(key)
