@@ -65,7 +65,11 @@ image = (
 # only for --stage compare (OPT_INKLING_COMPARE=1 in the environment of `modal run`).
 _bundle = Path(tempfile.gettempdir()) / "opt-inkling-head.bundle"
 WITH_BUNDLE = os.environ.get("OPT_INKLING_COMPARE") == "1"
+BUNDLE_COMMIT = ""
 if modal.is_local() and WITH_BUNDLE:
+    BUNDLE_COMMIT = subprocess.run(
+        ["git", "-C", str(CHECKOUT), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+    ).stdout.strip()
     subprocess.run(["git", "-C", str(CHECKOUT), "bundle", "create", "-q", str(_bundle), "HEAD"], check=True)
 git_image = image.add_local_file(_bundle, BUNDLE, copy=False) if WITH_BUNDLE or not modal.is_local() else image
 with image.imports():
@@ -299,6 +303,7 @@ def run_tests(commands: list[str], fingerprint: str) -> dict:
 def compare(commit: str, points: str, repeats: int, stamp: str) -> dict:
     """``compare.py run`` of the base commit against ``commit``, cloned from the bundle into /workspace; launches an
     earlier run of the same base, head and kit finished are read back from the Volume."""
+    os.chdir("/")  # the image's working directory is /workspace, removed next
     shutil.rmtree(WORKSPACE, ignore_errors=True)
     subprocess.run(["git", "clone", "-q", "--no-checkout", BUNDLE, str(WORKSPACE)], check=True)
     subprocess.run(["git", "-C", str(WORKSPACE), "checkout", "-q", "--detach", commit], check=True)
@@ -384,9 +389,8 @@ def main(
     if stage == "compare":
         if not WITH_BUNDLE:
             raise SystemExit("--stage compare ships HEAD as a git bundle: run it with OPT_INKLING_COMPARE=1")
-        if dirty:
-            raise SystemExit(f"compare measures HEAD; commit or stash first:\n{dirty}")
-        outcome = compare.remote(commit, points, repeats, stamp)
+        # The bundle holds the commit HEAD named when this module loaded; the working tree is never measured.
+        outcome = compare.remote(BUNDLE_COMMIT, points, repeats, stamp)
         (local / "compare.json").write_text(json.dumps(outcome, indent=1) + "\n")
         if outcome["result"] is not None:
             (local / "result.json").write_text(json.dumps(outcome["result"], indent=1) + "\n")
