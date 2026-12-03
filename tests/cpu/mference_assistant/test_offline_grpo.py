@@ -16,6 +16,7 @@ from mference_assistant.offline_grpo import (
     TOOL_ERROR_PENALTY,
     TURN_OVERFLOW_PENALTY,
     GroupPlan,
+    closing_reply,
     episode_reward,
     is_trainable_turn,
     sample_groups,
@@ -72,6 +73,38 @@ def test_every_row_is_a_prefix_and_single_turns_sampled_from_it():
             for call in completion[0]["tool_calls"] or []:
                 assert isinstance(json.loads(call["function"]["arguments"]), dict)
     assert len({json.dumps(row, sort_keys=True) for row in rows}) == len(rows)
+
+
+def test_a_final_reply_plan_spends_its_first_branch_on_a_closing_reply():
+    plan = GroupPlan(generations=4, branches=1, final_reply=True)
+    with MockServer("oracle") as mock:
+        rows, _ = sample_groups(LONG, _config(mock.url), plan, workers=4)
+    branched = [row for row in rows if row["turn"]]
+    assert len(branched) == len(LONG)
+    for row in branched:
+        task = next(task for task in LONG if task["id"] == row["task_id"])
+        # The oracle's tool turns, then its answer: the closing reply follows every tool turn.
+        assert row["turn"] == len(task["oracle"]["steps"])
+        assert all(not completion[0]["tool_calls"] for completion in row["completions"])
+    with MockServer("oracle") as mock:
+        rows, _ = sample_groups(LONG, _config(mock.url), GroupPlan(generations=4, branches=2, final_reply=True), 4)
+    assert len(rows) == len(LONG) * 3, "the closing reply takes one of the branches, not an extra one"
+
+
+def test_only_a_later_whole_answer_is_a_closing_reply():
+    call = {"role": "assistant", "content": "", "tool_calls": [{"id": "a"}]}
+    answer = {"role": "assistant", "content": "done"}
+    opening = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+    result = EpisodeResult("t", "f", "single", ["files"], 0, grade=Grade(1.0, True, 1, 1))
+    result.messages = [*opening, call, {"role": "tool", "content": "r"}, answer]
+    assert closing_reply(result) == 4
+    result.length_cuts = 1
+    assert closing_reply(result) is None, "a reply cut at the token cap never trains"
+    result.length_cuts = 0
+    result.messages = [*opening, answer]
+    assert closing_reply(result) is None, "the opening group already holds a first-turn answer"
+    result.messages = [*opening, call, {"role": "tool", "content": "r"}, call]
+    assert closing_reply(result) is None, "an episode out of turns ends on a call, not a reply"
 
 
 def test_rewards_differ_within_a_group_where_the_policy_did():

@@ -122,6 +122,11 @@ def parse_args() -> argparse.Namespace:
         help="inkling-eval / inkling-generate: an exported adapter directory under /outputs to serve as the policy.",
     )
     parser.add_argument(
+        "--init-checkpoint",
+        default="",
+        help="inkling-train: an earlier round's checkpoint-<step> under /outputs whose adapter this round starts from.",
+    )
+    parser.add_argument(
         "--suites",
         default="eval,eval-errands,general",
         help="inkling-eval: the held-out splits and 'general' (lm-eval) to score (default: %(default)s).",
@@ -214,14 +219,23 @@ def _inkling_jobs(args: argparse.Namespace, stage: str, out: str, label: str) ->
     if args.job == "inkling-train":
         # The recipe reads its dataset at a checkout-relative path, which a CLI override cannot replace; a run that
         # finds a checkpoint resumes from it, and every checkpoint without an exported adapter gets one.
+        # An --init-checkpoint round resumes from the step-0 checkpoint the warm start seeds, with its step count.
         export = "scripts/environments/mference_assistant/export_inkling_adapter.py"
         overrides = "".join(f" {shlex.quote('--' + assignment)}" for assignment in args.trainer_arg)
+        steps = "steps='' && "
+        if args.init_checkpoint:
+            steps = (
+                f"steps=--max_steps=$(python scripts/environments/mference_assistant/warm_start_inkling.py "
+                f"{shlex.quote(args.init_checkpoint)} {out}/grpo --rows {INKLING_RECIPE_DATASET} "
+                f"--recipe {INKLING_RECIPE}) && "
+            )
         script = (
             f"{_TO_WORKSPACE} && mkdir -p {pathlib.PurePosixPath(INKLING_RECIPE_DATASET).parent} && "
-            f"cp {out}/data/rows.jsonl {INKLING_RECIPE_DATASET} && resume='' && "
+            f"cp {out}/data/rows.jsonl {INKLING_RECIPE_DATASET} && {steps}resume='' && "
             f"if ls {out}/grpo/checkpoint-*/trainer_state.json >/dev/null 2>&1; then "
             f"resume=--resume_from_checkpoint=true; fi && "
-            f"python scripts/training/grpo/offline.py {INKLING_RECIPE} --output_dir={out}/grpo $resume{overrides} && "
+            f"python scripts/training/grpo/offline.py {INKLING_RECIPE} --output_dir={out}/grpo $resume $steps"
+            f"{overrides} && "
             f"for ckpt in {out}/grpo/checkpoint-*; do step=${{ckpt##*-}}; "
             f"[ -e {out}/adapter-$step ] || python {export} $ckpt {out}/adapter-$step; done"
         )

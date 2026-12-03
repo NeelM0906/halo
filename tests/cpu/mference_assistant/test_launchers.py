@@ -33,6 +33,7 @@ def _args(job: str, **overrides) -> argparse.Namespace:
         "secret": [],
         "trainer_arg": [],
         "adapter": "",
+        "init_checkpoint": "",
         "suites": "eval,eval-errands,general",
         "generate_arg": [],
     }
@@ -144,10 +145,25 @@ def test_inkling_training_resumes_and_exports_every_checkpoint():
     script = _script(command)
     assert f"cp /outputs/r1/data/rows.jsonl {launch.INKLING_RECIPE_DATASET}" in script
     assert "if ls /outputs/r1/grpo/checkpoint-*/trainer_state.json" in script
-    assert f"offline.py {launch.INKLING_RECIPE} --output_dir=/outputs/r1/grpo $resume --max_steps=3" in script
-    assert "export_inkling_adapter.py $ckpt /outputs/r1/adapter-$step" in script
+    assert f"offline.py {launch.INKLING_RECIPE} --output_dir=/outputs/r1/grpo $resume $steps --max_steps=3" in script
+    assert "export_inkling_adapter.py $ckpt /outputs/r1/adapter-$step" in script and "warm_start" not in script
     recipe = (REPO_ROOT / launch.INKLING_RECIPE).read_text()
     assert f"- {launch.INKLING_RECIPE_DATASET}" in recipe, "the job stages the rows where the recipe reads them"
+
+
+def test_an_inkling_round_starts_from_the_earlier_rounds_adapter():
+    init = "/outputs/r1/grpo/checkpoint-303"
+    (command,) = launch.build_jobs(_args("inkling-train", run_name="r2", init_checkpoint=init), "/stage")
+    script = _script(command)
+    seed = (
+        f"steps=--max_steps=$(python scripts/environments/mference_assistant/warm_start_inkling.py {init} "
+        f"/outputs/r2/grpo --rows {launch.INKLING_RECIPE_DATASET} --recipe {launch.INKLING_RECIPE})"
+    )
+    # Seeded after the rows are staged and before the resume check, which then finds checkpoint-0.
+    staged = script.index(f"cp /outputs/r2/data/rows.jsonl {launch.INKLING_RECIPE_DATASET}")
+    assert staged < script.index(seed) < script.index("if ls /outputs/r2/grpo/checkpoint-*/trainer_state.json")
+    assert "--output_dir=/outputs/r2/grpo $resume $steps &&" in script
+    assert shlex.split(script)
 
 
 def test_both_launchers_serve_inkling_alike():

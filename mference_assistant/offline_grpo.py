@@ -31,14 +31,17 @@ _TOOLSETS: dict[tuple[str, ...], Toolset] = {}
 @dataclass(frozen=True)
 class GroupPlan:
     """How many episodes each task gets: ``generations`` root episodes from the opening, and ``branches`` later turns
-    of them, each resampled ``generations - 1`` times beside the root's own turn. ``seed`` offsets every sampling seed,
-    so a second round of the same tasks draws fresh episodes. ``max_turns`` overrides every task's own budget."""
+    of them, each resampled ``generations - 1`` times beside the root's own turn. ``final_reply`` spends the first branch
+    on one root's closing reply, where the answer is written, rather than leaving it to the draw. ``seed`` offsets every
+    sampling seed, so a second round of the same tasks draws fresh episodes. ``max_turns`` overrides every task's own
+    budget."""
 
     generations: int = 4
     branches: int = 2
     max_turns: int | None = None
     partial_credit: bool = True
     seed: int = 0
+    final_reply: bool = False
 
 
 def resolve_episode_setup(task: dict, plan: GroupPlan) -> tuple[Toolset, int]:
@@ -110,9 +113,20 @@ def build_row(
     }
 
 
+def closing_reply(result: EpisodeResult) -> int | None:
+    """The message index of ``result``'s closing reply, its last assistant turn when that calls no tool, was sampled
+    whole and is not its first (the opening group already holds a first turn). ``None`` otherwise."""
+    indices = assistant_indices(result.messages)
+    last = indices[-1] if indices else None
+    if last is None or last == indices[0] or result.messages[last].get("tool_calls"):
+        return None
+    return last if is_trainable_turn(result, last) else None
+
+
 def _branch_points(task_index: int, roots: list[EpisodeResult], plan: GroupPlan) -> list[tuple[int, int]]:
     """Up to ``plan.branches`` ``(root, message index)`` pairs: later assistant turns of the roots that trained
-    whole, spread over the roots, no two cut at the same transcript."""
+    whole, spread over the roots, no two cut at the same transcript; under ``plan.final_reply`` the first is a closing
+    reply when any root has one."""
     candidates = [
         (number, index)
         for number, root in enumerate(roots)
@@ -128,6 +142,13 @@ def _branch_points(task_index: int, roots: list[EpisodeResult], plan: GroupPlan)
     for number, index in candidates:
         order.append((rank[number], number, index))
         rank[number] += 1
+    if plan.final_reply:
+        closings = [(number, closing_reply(root)) for number, root in enumerate(roots) if root.error is None]
+        closings = [(number, index) for number, index in closings if index is not None]
+        if closings:
+            # Its own draw, so the other branches fall as they would without it.
+            number, index = random.Random(f"closing:{plan.seed}:{task_index}").choice(closings)
+            order.insert(0, (-1, number, index))
     picked, prefixes = [], set()
     for _, number, index in sorted(order, key=lambda item: item[0]):
         if len(picked) == plan.branches:
