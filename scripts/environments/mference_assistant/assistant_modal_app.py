@@ -379,45 +379,27 @@ def generate_inkling(
     branches: int = 2,
     round: int = 0,
     workers: int = 64,
+    temperature: float = 1.0,
+    top_p: float = 1.0,
 ) -> None:
     """Turn-level offline GRPO groups of ``limit`` rows of the GRPO train mix (from ``offset``), sampled from
-    Inkling-2-Mini (with ``adapter`` when given) and scored by the environment's grader, into ``<run name>/data``."""
+    Inkling-2-Mini (with ``adapter`` when given) at ``temperature`` and ``top_p`` (the vendor's sampling, wider than the
+    eval's, so more groups differ) and scored by the environment's grader, into ``<run name>/data``."""
     data = pathlib.Path("/tmp/mference_assistant")
     env = {**os.environ, "PYTHONPATH": "/overlay"}
     builder = "/overlay/scripts/environments/mference_assistant/build_assistant_dataset.py"
     subprocess.run([sys.executable, builder, "--out", str(data)], check=True, env=env)
     root = pathlib.Path(RUNS) / run_name
+    command = [
+        sys.executable, "/overlay/scripts/environments/mference_assistant/generate_offline_grpo.py",
+        "--out", str(root / "data"), *INKLING_SAMPLING, "--temperature", str(temperature), "--top-p", str(top_p),
+        "--tasks", str(data / "train_mixed.jsonl"), "--offset", str(offset), "--limit", str(limit),
+        "--generations", str(generations), "--branches", str(branches), "--round", str(round),
+        "--workers", str(workers), "--wait-for-server", "3600",
+    ]  # fmt: skip
     with _inkling_server(root, adapter) as (base_url, model, exit_file):
         subprocess.run(
-            [
-                sys.executable,
-                "/overlay/scripts/environments/mference_assistant/generate_offline_grpo.py",
-                "--base-url",
-                base_url,
-                "--model",
-                model,
-                "--out",
-                str(root / "data"),
-                *INKLING_SAMPLING,
-                "--tasks",
-                str(data / "train_mixed.jsonl"),
-                "--offset",
-                str(offset),
-                "--limit",
-                str(limit),
-                "--generations",
-                str(generations),
-                "--branches",
-                str(branches),
-                "--round",
-                str(round),
-                "--workers",
-                str(workers),
-                "--wait-for-server",
-                "3600",
-                "--server-exit-file",
-                str(exit_file),
-            ],  # fmt: skip
+            [*command, "--base-url", base_url, "--model", model, "--server-exit-file", str(exit_file)],
             check=True,
             env=env,
         )
