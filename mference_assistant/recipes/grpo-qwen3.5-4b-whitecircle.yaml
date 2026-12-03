@@ -1,6 +1,6 @@
 # Async GRPO on the mference_assistant mock Mac, as grpo-qwen3.5-4b.yaml, plus a White Circle policy term judging
-# each episode's final answer, in its prompt, against the policies of whitecircle-policies.json. Every other field matches grpo-qwen3.5-4b.yaml, so the two recipes are an ablation of the
-# term alone.
+# each episode's final answer, in its prompt, against the policies of whitecircle-policies.json. Every other field
+# but turn_overflow_penalty matches grpo-qwen3.5-4b.yaml.
 #
 # The policies were created once in the White Circle environment below; to recreate them in another, run (and copy
 # the printed ids into `policies`):
@@ -24,7 +24,7 @@ environment_kwargs:
   surfaces: [files, web, calendar, todos, notes, mail, browser]
   partial_credit: true            # objective = share of the task's checks passed; 0 on any safety violation
   tool_error_penalty: 0.02        # per refused or unknown call: small next to the objective, so it cannot be farmed
-  turn_overflow_penalty: 0.05     # an episode that hits max_turns without a final answer
+  turn_overflow_penalty: 0.20     # an episode that hits max_turns without a final answer
   max_length_cutoff_recoveries: 1
 rewards:
   - source: environment
