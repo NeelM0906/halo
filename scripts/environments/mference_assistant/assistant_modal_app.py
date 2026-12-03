@@ -411,8 +411,8 @@ def generate_inkling(
 )  # fmt: skip
 def train_inkling(run_name: str = "inkling2-mini-offline-r0", rows: str = "", overrides: str = "") -> None:
     """Offline GRPO of Inkling-2-Mini on ``rows`` (default: ``<run name>/data/rows.jsonl``) with the recipe, plus
-    space-separated ``--key=value`` ``overrides``; checkpoints land under ``<run name>/grpo``. Raises if training
-    fails."""
+    space-separated ``--key=value`` ``overrides``; checkpoints land under ``<run name>/grpo``, and a run that finds one
+    there resumes from it, so a preempted run picks up where it stopped. Raises if training fails."""
     os.chdir("/workspace")
     root = pathlib.Path(RUNS) / run_name
     # The recipe reads its dataset at a checkout-relative path, which a CLI override cannot replace.
@@ -423,6 +423,8 @@ def train_inkling(run_name: str = "inkling2-mini-offline-r0", rows: str = "", ov
         "python", "scripts/training/grpo/offline.py", INKLING_RECIPE, f"--output_dir={root / 'grpo'}",
         *overrides.split(),
     ]  # fmt: skip
+    if any((root / "grpo").glob("checkpoint-*/trainer_state.json")):
+        command.append("--resume_from_checkpoint=true")
     code = subprocess.run(command).returncode
     volume.commit()
     if code:
