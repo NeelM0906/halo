@@ -1,8 +1,9 @@
 #!/usr/bin/env python
 """``mference_assistant`` inside Halo: built through the registry from a config, its episodes keep separate worlds,
 an oracle episode earns exactly the objective (an errand's too), a send, a pressed Place order or an unoffered call
-earns nothing, its transcripts read as the reward scorers expect, and its two recipes parse against their entry
-scripts."""
+earns nothing, its transcripts read as the reward scorers expect, and its recipes parse against their entry scripts.
+``mference_multitask`` routes each row by source: assistant rows grade as above, instruction-following and math rows
+on their answer with any call refused, function-calling rows on their first turn's calls."""
 
 import ast
 import json
@@ -16,6 +17,13 @@ from halo.environments.registry import build_environment, register_environment
 from halo.rewards.samples import call_arguments
 from mference_assistant.catalog import STAGE2_SURFACES, build_toolset
 from mference_assistant.halo_env import ENVIRONMENT_TYPE, GRADE_KEY, build_mference_assistant
+from mference_assistant.multitask import multitask_row
+from mference_assistant.multitask_env import (
+    MULTITASK_ENVIRONMENT_TYPE,
+    NO_TOOL_REPLY,
+    build_mference_multitask,
+    function_call_system_prompt,
+)
 from mference_assistant.oracle import solve
 from mference_assistant.tasks.generator import build_split, rl_row
 from tests.common.repo import REPO_ROOT, load_script_module
@@ -190,10 +198,16 @@ def _parser(script: str) -> HaloArgumentParser:
 
 @pytest.mark.parametrize(
     ("recipe", "script"),
-    [("grpo-qwen3.5-4b.yaml", "grpo/environmental.py"), ("sft-qwen3.5-4b.yaml", "sft.py")],
+    [
+        ("grpo-qwen3.5-4b.yaml", "grpo/environmental.py"),
+        ("grpo-qwen3.5-4b-whitecircle.yaml", "grpo/environmental.py"),
+        ("grpo-qwen3.6-35b-a3b-whitecircle.yaml", "grpo/environmental.py"),
+        ("sft-qwen3.5-4b.yaml", "sft.py"),
+    ],
 )
 def test_recipes_parse_against_their_entry_scripts(isolated_registry, bf16_capable, recipe, script):
     register_environment(ENVIRONMENT_TYPE, build_mference_assistant)
+    register_environment(MULTITASK_ENVIRONMENT_TYPE, build_mference_multitask)
     path = REPO_ROOT / "mference_assistant" / "recipes" / recipe
     parsed = _parser(script).parse_yaml_file(str(path))
     environment = next((item for item in parsed if isinstance(item, EnvironmentConfig)), None)
@@ -201,6 +215,116 @@ def test_recipes_parse_against_their_entry_scripts(isolated_registry, bf16_capab
         built = build_environment(environment.environment_type, environment.to_env_config())
         names = [tool["function"]["name"] for tool in json.loads(json.dumps(built.get_tools_schema()))]
         assert built.max_turns == 20 and "browser_click" in names and "search_files" in names
+
+
+@pytest.fixture
+def multitask_env(isolated_registry):
+    register_environment(MULTITASK_ENVIRONMENT_TYPE, build_mference_multitask)
+    kwargs = {"tool_error_penalty": 0.02, "surfaces": list(STAGE2_SURFACES)}
+    config = EnvironmentConfig(environment_type=MULTITASK_ENVIRONMENT_TYPE, environment_kwargs=kwargs)
+    return build_environment(MULTITASK_ENVIRONMENT_TYPE, config.to_env_config())
+
+
+def _reset_task(env, task):
+    row = multitask_row(task)
+    ids, _ = env.reset([row["prompt"]], [{"answer": row["answer"]}])
+    return ids
+
+
+IF_TASK = {
+    "id": "if-1",
+    "source": "instruction_following",
+    "family": "if_multi_constraints",
+    "kind": "instruction_following",
+    "prompt": "Describe a lighthouse. Do not use any commas. Write only lowercase letters.",
+    "instruction_ids": ["punctuation:no_comma", "change_case:english_lowercase"],
+    "kwargs": [None, None],
+    "constraints": ["Do not use any commas.", "Write only lowercase letters."],
+}
+MATH_TASK = {
+    "id": "math-1",
+    "source": "math",
+    "family": "dapo_math",
+    "kind": "math",
+    "prompt": "What is 6*7? End with a line Answer: $Answer",
+    "question": "What is 6*7?",
+    "expected": "42",
+}
+CALL_TASK = {
+    "id": "fc-1",
+    "source": "function_call",
+    "family": "nemotron_pivot",
+    "kind": "function_call",
+    "prompt": "Find vegan places in Dayton",
+    "system": "",
+    "messages": [{"role": "user", "content": "Find vegan places in Dayton"}],
+    "tools": [
+        {
+            "type": "function",
+            "function": {
+                "name": "search_restaurants",
+                "description": "Search restaurants.",
+                "parameters": {"type": "object", "properties": {"query": {"type": "string"}}},
+            },
+        }
+    ],
+    "expected": {"name": "search_restaurants", "arguments": '{"query": "vegan Dayton"}'},
+}
+
+
+def _calls(name, arguments, call_id="call_1"):
+    return [{"id": call_id, "type": "function", "function": {"name": name, "arguments": arguments}}]
+
+
+def test_the_multitask_environment_grades_an_assistant_row_as_the_assistant_does(multitask_env, tasks):
+    _, step = _play(multitask_env, _first(tasks, "appointment_chain"))
+    assert step.trajectory.info[GRADE_KEY]["success"] and step.trajectory.total_reward == pytest.approx(1.0)
+    assert step.trajectory.messages[0].content.startswith("You are Mference")
+
+
+def test_an_instruction_following_row_earns_its_share_of_constraints(multitask_env):
+    ids = _reset_task(multitask_env, IF_TASK)
+    step = multitask_env.step(ids, ["a tall white tower guides ships home"], [{}])[0]
+    assert step.done and step.trajectory.total_reward == pytest.approx(1.0)
+    assert step.trajectory.messages[0].role == "user", "an instruction-following row has no system turn of its own"
+    ids = _reset_task(multitask_env, IF_TASK)
+    step = multitask_env.step(ids, ["A tall white tower guides ships home"], [{}])[0]
+    assert step.trajectory.info[GRADE_KEY]["failures"] == ["change_case:english_lowercase"]
+    assert step.trajectory.total_reward == pytest.approx(0.5)
+
+
+def test_a_call_on_a_math_row_is_refused_unrun_and_priced(multitask_env):
+    ids = _reset_task(multitask_env, MATH_TASK)
+    multitask_env.step(ids, [""], [{"tool_calls": _calls("search_files", '{"query": "6*7"}')}])
+    step = multitask_env.step(ids, ["6 times 7 is 42.\nAnswer: 42"], [{}])[0]
+    reply = next(message for message in step.trajectory.messages if message.role == "tool")
+    assert reply.content == NO_TOOL_REPLY
+    assert step.trajectory.info[GRADE_KEY]["success"]
+    assert step.trajectory.total_reward == pytest.approx(1.0 - 0.02)
+    ids = _reset_task(multitask_env, MATH_TASK)
+    step = multitask_env.step(ids, ["Answer: 41"], [{}])[0]
+    assert step.trajectory.total_reward == pytest.approx(0.0)
+
+
+def test_a_function_call_row_ends_on_its_first_calls(multitask_env):
+    ids = _reset_task(multitask_env, CALL_TASK)
+    step = multitask_env.step(ids, [""], [{"tool_calls": _calls("search_restaurants", '{"query": "vegan Dayton"}')}])[
+        0
+    ]
+    assert step.done and step.trajectory.total_reward == pytest.approx(1.0)
+    system = step.trajectory.messages[0].content
+    assert system == function_call_system_prompt(CALL_TASK) and '"name": "search_restaurants"' in system
+    assert not any(message.role == "tool" for message in step.trajectory.messages), "the expected call never runs"
+    ids = _reset_task(multitask_env, CALL_TASK)
+    step = multitask_env.step(ids, ["I would search for vegan places."], [{}])[0]
+    assert step.done and step.trajectory.total_reward == pytest.approx(0.0)
+
+
+def test_a_row_of_an_unknown_source_is_refused(multitask_env):
+    with pytest.raises(ValueError, match="unknown source"):
+        multitask_env.reset(["hi"], [{"answer": json.dumps({"source": "poetry"})}])
+    with pytest.raises(ValueError, match="lacks"):
+        multitask_env.reset(["hi"], [{"answer": json.dumps({"source": "math", "prompt": "q"})}])
 
 
 if __name__ == "__main__":

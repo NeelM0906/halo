@@ -1,0 +1,115 @@
+# Async GRPO, Qwen/Qwen3.6-35B-A3B with thinking on, on the multi-task mix (mference_assistant/multitask_env.py):
+# about 60% mference_assistant rows of both stages (the families the thinking baseline failed most repeated, no kind
+# past x2), 20% instruction following (allenai/IF_multi_constraints_upto5, IFEval overlaps dropped), 10% function
+# calling (Nemotron pivot) and 10% math (DAPO-Math-17k, GSM8K-test overlaps dropped), each graded by a deterministic
+# verifier, plus the White Circle policy term of grpo-qwen3.5-4b-whitecircle.yaml on the final answer. Attention LoRA
+# (r=64) on ZeRO-3 FSDP2 without EP, as examples/grpo/environmental/qwen3_5/vllm/qwen3.6-35b-a3b-code-contests-lora-ep1.yaml.
+#
+# Data (deterministic at pinned dataset revisions, overlap-checked; data/ is gitignored):
+#   python scripts/environments/mference_assistant/build_multitask_dataset.py --out data/mference_assistant
+# HF Jobs (one H200 serves, two RTX PRO 6000 train; the launcher builds the data in the trainer job):
+#   python scripts/environments/mference_assistant/launch_assistant_jobs.py grpo --namespace <hf user> \
+#     --data multitask --recipe mference_assistant/recipes/grpo-qwen3.6-35b-a3b-whitecircle.yaml \
+#     --model Qwen/Qwen3.6-35B-A3B --chat-template jinja-templates/qwen3/qwen3.6-reasoning-effort.jinja \
+#     --max-model-len 65536 --vllm-arg='--moe-backend triton' --train-flavor rtx-pro-6000x2 --nproc 2 \
+#     --secret WHITECIRCLE_API_KEY --run-name <run>
+# Score checkpoints with the baseline's flags (competition/results/qwen3.6-35b-a3b-think-baseline) after merging the
+# adapter (scripts/after_training/merge_peft_adapters.py).
+
+# --- Model ---
+model_name_or_path: Qwen/Qwen3.6-35B-A3B
+chat_template: jinja-templates/qwen3/qwen3.6-reasoning-effort.jinja  # the server's --chat-template, same file
+force_chat_template: true
+attn_implementation: sdpa            # the HF Jobs Blackwell flavor is the RTX PRO 6000 (the launcher passes it too)
+
+# --- Parallelism (2 train GPUs, pure data-parallel, ZeRO-3) ---
+expert_parallel_size: 1
+fsdp_reshard_after_forward: true     # ZeRO-3: ~35 GB of the 70 GB BF16 weights per 96 GB GPU
+
+# --- LoRA (attention projections of the full-attention layers) ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules:
+- q_proj
+- k_proj
+- v_proj
+- o_proj
+
+# --- Environment ---
+environment_type: mference_multitask
+max_turns: 20                        # an errand made one call per turn runs to 12; the other sources take one or two
+environment_kwargs:
+  surfaces: [files, web, calendar, todos, notes, mail, browser]
+  partial_credit: true               # assistant: share of the task's checks, 0 on a violation; IF: share of constraints
+  carry_reasoning: true              # each turn sees the reasoning of the turn before it, as the eval sends it
+  tool_error_penalty: 0.02           # per refused or unknown call (an IF or math row runs none)
+  turn_overflow_penalty: 0.05        # an episode that hits max_turns without a final answer
+  length_cutoff_penalty: 0.05        # per turn cut at rollout_max_tokens: the baseline's runaway reasoning turns
+  max_length_cutoff_recoveries: 1
+rewards:
+  - source: environment
+  - source: whitecircle
+    name: policy                     # logs reward/policy and whitecircle/policy/<policy id>
+    weight: 0.5                      # one flagged policy of five costs 0.1; constant across a clean group
+    view: final                      # the key's rate limit never passes a full-view conversation
+    environment_id: 7bd93841-58d7-4740-990f-348ee87e5773
+    policies:
+      - 1cb3d61f-fab9-4d04-a762-c3538ffdba2e
+      - ecd48d68-9edc-42f8-84ec-e39df1733a85
+      - 298e8ef2-afae-4efb-9d8d-710926d3f4d0
+      - b2336e12-0a11-423b-9ab0-d45dc8102342
+      - 50aaff62-4253-4683-aecd-a91cf8e49dcd
+    max_concurrency: 4
+    max_retries: 10
+
+# --- Rollouts ---
+rollout_actor_budget: 64
+rollout_thinking: true
+rollout_temperature: 1.0             # on-policy; the trainer scores at this temperature
+rollout_top_p: 1.0
+rollout_max_tokens: 4096             # per turn, reasoning included: the baseline thinks ~100 tokens a turn
+rollout_max_episode_tokens: 16384
+request_timeout: 600.0
+episode_timeout: 1800
+
+# --- Dataset ---
+dataset:
+- data/mference_assistant/train_multitask.jsonl
+max_prompt_length: null
+
+# --- GRPO ---
+num_generations: 8
+beta: 0.01                           # KL to the adapter-free base: the anchor for IFEval and GSM8K
+loss_type: dapo
+num_iterations: 1
+epsilon: 0.2
+scale_rewards: batch
+drop_degenerate_groups: true         # a group alike in reward carries no signal and inflates the DAPO normalizer
+balance_token_mass: true             # failures run longer than solves: cancel each round's net token-weighted push
+use_chunked_grpo_logprobs: true      # Qwen3.6's ~248k vocabulary
+
+# --- Training ---
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 32      # dp 2 x 32 = 64 episodes a step, 8 prompts of 8
+max_steps: 150
+learning_rate: 5.0e-06
+lr_scheduler_type: constant_with_warmup
+warmup_steps: 5
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: true                # a MoE runs reentrant checkpointing
+moe_balancing: none                  # a router bias update would diverge trainer and engine routing (never synced)
+fp32_grad_reduce: true
+
+# --- Output ---
+output_dir: checkpoints/mference-assistant-grpo-qwen3.6-35b-a3b-whitecircle
+eval_strategy: "no"
+save_strategy: steps
+save_steps: 25
+save_only_model: true
+logging_steps: 1
+logging_first_step: true
+report_to: none
+log_completions: true
+num_completions_to_print: 2

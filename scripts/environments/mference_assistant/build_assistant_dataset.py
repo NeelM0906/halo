@@ -107,7 +107,7 @@ def write_rows(path: pathlib.Path, rows: list[dict]) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def _refuse_leaks(name: str, leakage: dict) -> None:
+def refuse_leaks(name: str, leakage: dict) -> None:
     if not is_clean(leakage):
         print(json.dumps(leakage, indent=2), file=sys.stderr)
         raise SystemExit(f"{name}: train and eval leak into each other; nothing was written")
@@ -119,10 +119,10 @@ def main() -> None:
     errands = build_split("train-errands", args.train_errands_size)
     errands_eval = build_split("eval-errands", args.eval_errands_size)
     leakage = report(train, evaluation)
-    _refuse_leaks("Stage 1", leakage)
+    refuse_leaks("Stage 1", leakage)
     # The GRPO run trains on both stages, so each eval is checked against all of its train rows.
     leakage_all = report(train + errands, evaluation + errands_eval)
-    _refuse_leaks("Stages 1 and 2", leakage_all)
+    refuse_leaks("Stages 1 and 2", leakage_all)
     repeats = resolve_repeats(args.repeat)
     mixed = [task for task in train + errands for _ in range(repeats.get(task["kind"], 1))]
     hinted = build_untick_copies(errands, args.untick_hints)

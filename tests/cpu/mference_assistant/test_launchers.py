@@ -39,6 +39,7 @@ def _args(job: str, **overrides) -> argparse.Namespace:
         "gen_kwargs": "",
         "split": "eval",
         "recipe": launch.GRPO_RECIPE,
+        "data": "assistant",
         "secret": [],
         "trainer_arg": [],
     }
@@ -220,6 +221,15 @@ def test_staging_copies_the_committed_tree(tmp_path):
     assert (staged / "mference_assistant" / "halo_env.py").is_file()
     assert (staged / launch.GRPO_RECIPE).is_file() and (staged / "AGENTS.md").exists()
     assert not (staged / ".git").exists() and len(head) > 100
+
+
+def test_grpo_trainer_builds_the_dataset_its_data_option_names():
+    _, trainer = launch.build_jobs(_args("grpo"), "/stage")
+    assert launch.BUILD_DATA in _script(trainer) and launch.BUILD_MULTITASK_DATA not in _script(trainer)
+    _, trainer = launch.build_jobs(_args("grpo", data="multitask"), "/stage")
+    script = _script(trainer)
+    assert launch.BUILD_MULTITASK_DATA in script and launch.BUILD_DATA not in script
+    assert script.index(launch.BUILD_MULTITASK_DATA) < script.index("torchrun")
 
 
 if __name__ == "__main__":

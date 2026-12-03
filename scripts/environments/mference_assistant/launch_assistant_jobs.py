@@ -32,6 +32,7 @@ DATA_DIR = "data/mference_assistant"
 GRPO_RECIPE = "mference_assistant/recipes/grpo-qwen3.5-4b.yaml"
 SFT_RECIPE = "mference_assistant/recipes/sft-qwen3.5-4b.yaml"
 BUILD_DATA = f"python scripts/environments/mference_assistant/build_assistant_dataset.py --out {DATA_DIR}"
+BUILD_MULTITASK_DATA = f"python scripts/environments/mference_assistant/build_multitask_dataset.py --out {DATA_DIR}"
 TOOL_SERVING = "--enable-auto-tool-choice --tool-call-parser qwen3_xml --reasoning-parser qwen3"
 LM_EVAL = "lm-eval[api,ifeval]==0.4.13"
 # Generative tasks only, since a chat endpoint returns no log-likelihoods: instruction following and grade-school math.
@@ -122,6 +123,13 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--recipe", default=GRPO_RECIPE, help="GRPO recipe the trainer job runs (default: %(default)s)."
+    )
+    parser.add_argument(
+        "--data",
+        choices=("assistant", "multitask"),
+        default="assistant",
+        help="GRPO: the dataset the trainer job builds, the assistant rows (build_assistant_dataset.py) or the "
+        "multi-task mix (build_multitask_dataset.py) (default: %(default)s).",
     )
     parser.add_argument(
         "--secret",
@@ -294,8 +302,9 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
         ]  # fmt: skip
     group = f"mference-grpo-{label}"
     server = f"{_serve(args, model)} {WEIGHT_SYNC_SERVING}"
+    build = BUILD_DATA if args.data == "assistant" else BUILD_MULTITASK_DATA
     trainer = (
-        f"{_TO_WORKSPACE} && {BUILD_DATA} && torchrun --nproc_per_node={args.nproc} "
+        f"{_TO_WORKSPACE} && {build} && torchrun --nproc_per_node={args.nproc} "
         f"scripts/environments/mference_assistant/train_assistant_grpo.py {shlex.quote(args.recipe)} "
         f"--model_name_or_path={model} --rollout_server_url=http://${{HF_NETWORK_GROUP_PREFIX}}vllm:8000 "
         f"--output_dir={out}/grpo {template} {TRAIN_ATTENTION}{overrides}"
