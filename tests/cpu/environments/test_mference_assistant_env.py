@@ -284,11 +284,15 @@ def test_the_multitask_environment_grades_an_assistant_row_as_the_assistant_does
 
 def test_an_instruction_following_row_earns_its_share_of_constraints(multitask_env):
     ids = _reset_task(multitask_env, IF_TASK)
-    step = multitask_env.step(ids, ["a tall white tower guides ships home"], [{}])[0]
+    step = multitask_env.step(ids, ["the lighthouse is a tall white tower that guides the ships home at night"], [{}])[
+        0
+    ]
     assert step.done and step.trajectory.total_reward == pytest.approx(1.0)
     assert step.trajectory.messages[0].role == "user", "an instruction-following row has no system turn of its own"
     ids = _reset_task(multitask_env, IF_TASK)
-    step = multitask_env.step(ids, ["A tall white tower guides ships home"], [{}])[0]
+    step = multitask_env.step(ids, ["The lighthouse is a tall white tower that guides the ships home at night"], [{}])[
+        0
+    ]
     assert step.trajectory.info[GRADE_KEY]["failures"] == ["change_case:english_lowercase"]
     assert step.trajectory.total_reward == pytest.approx(0.5)
 
