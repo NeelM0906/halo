@@ -8,8 +8,12 @@ import torch
 import triton
 import triton.language as tl
 
-# One program's hidden columns per pass.
+# One program's hidden columns per pass, and its warps. One warp keeps every reduction over a position's columns
+# inside the warp and fits a program per position resident at once: 4 to 15 times faster than four warps at
+# Inkling-2-Mini's shapes on one B200.
 _BLOCK_H = 256
+_FWD_WARPS = 1
+_BWD_WARPS = 1
 # The fewest block rows a program's tile holds; more round up to a power of two.
 _MIN_ROW_TILE = 8
 
@@ -220,6 +224,7 @@ class _AttentionResidual(torch.autograd.Function):
                 ROW_TILE=row_tile,
                 Q_TILE=query_tile,
                 BLOCK_H=_BLOCK_H,
+                num_warps=_FWD_WARPS,
             )
         ctx.save_for_backward(block_rows, partial_rows, queries, rstd, weights, scores)
         ctx.layout = (block_states.shape, block_states.dtype, block_stride, partial.shape, partial_stride)
@@ -256,6 +261,7 @@ class _AttentionResidual(torch.autograd.Function):
                 ROW_TILE=rstd.shape[1],
                 Q_TILE=weights.shape[2],
                 BLOCK_H=_BLOCK_H,
+                num_warps=_BWD_WARPS,
             )
         dqueries = None
         if ctx.needs_input_grad[2]:
