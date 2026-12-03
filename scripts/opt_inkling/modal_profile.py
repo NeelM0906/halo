@@ -1,12 +1,17 @@
-"""Phase 1 of the opt-inkling work on Modal: build inkling2-mini-sft-lora-1gpu's canonical data, time the row on one
-B200 with ``compare.py measure`` and profile a short run of it with TorchProfilerCallback. Every function runs this
-checkout, copied over the image's /workspace (the image's own Halo 1.3.0 is removed first).
+"""The opt-inkling work on Modal: build inkling2-mini-sft-lora-1gpu's canonical data, time the row on one B200 with
+``compare.py measure``, profile a short run of it with TorchProfilerCallback, run tests in the image, and compare the
+base commit with this checkout's HEAD with ``compare.py run``. Every function runs this checkout, copied over the
+image's /workspace (the image's own Halo 1.3.0 is removed first); ``compare`` clones HEAD from a git bundle instead,
+since the kit exports the base tree with git.
 
     modal run --detach scripts/opt_inkling/modal_profile.py --results <local dir>
     modal run --detach scripts/opt_inkling/modal_profile.py --stage measure --points 1024x1,4096x1
+    modal run scripts/opt_inkling/modal_profile.py --stage tests --tests "pytest -m cpu tests/cpu/kernels;python x.py"
+    modal run --detach scripts/opt_inkling/modal_profile.py --stage compare --points 4096x1,8192x1
 
 Downloads, canonical data and every launch's files stay on the Modal Volume ``opt-inkling-runs``; the local
-entrypoint writes the measurements and the profile summaries (never the traces) under ``--results``."""
+entrypoint writes the measurements, the profile summaries (never the traces), test logs and compare results under
+``--results``."""
 
 from __future__ import annotations
 
@@ -16,6 +21,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -32,6 +38,8 @@ REF_ROOT = VOLUME_PATH / "reference"
 RESULTS = VOLUME_PATH / "results"
 # The file whose hash shows the container runs this checkout and not the image's copy.
 FINGERPRINT_FILE = "scripts/benchmarks/reference/compare.py"
+BASE_COMMIT_FILE = "competition/submission.yaml"
+BUNDLE = "/src/halo.bundle"
 
 app = modal.App("opt-inkling-phase1")
 volume = modal.Volume.from_name("opt-inkling-runs", create_if_missing=True, version=2)
@@ -53,18 +61,25 @@ image = (
     )
     .add_local_dir(CHECKOUT, SOURCE, copy=False, ignore=["**/.git", "**/__pycache__", "**/*.pyc", "**/.DS_Store"])
 )
+# HEAD's history, which holds the base commit: compare.py exports the base tree with git archive. Built and uploaded
+# only for --stage compare (OPT_INKLING_COMPARE=1 in the environment of `modal run`).
+_bundle = Path(tempfile.gettempdir()) / "opt-inkling-head.bundle"
+WITH_BUNDLE = os.environ.get("OPT_INKLING_COMPARE") == "1"
+if modal.is_local() and WITH_BUNDLE:
+    subprocess.run(["git", "-C", str(CHECKOUT), "bundle", "create", "-q", str(_bundle), "HEAD"], check=True)
+git_image = image.add_local_file(_bundle, BUNDLE, copy=False) if WITH_BUNDLE or not modal.is_local() else image
 with image.imports():
     import yaml
 
-GPU_FUNCTION = dict(
-    image=image,
-    gpu="B200",
-    cpu=16,
-    memory=200 * 1024,
-    volumes={str(VOLUME_PATH): volume},
-    secrets=[hf_secret],
-    timeout=4 * 3600,
-)
+GPU_FUNCTION = {
+    "image": image,
+    "gpu": "B200",
+    "cpu": 16,
+    "memory": 200 * 1024,
+    "volumes": {str(VOLUME_PATH): volume},
+    "secrets": [hf_secret],
+    "timeout": 4 * 3600,
+}
 
 
 def _sha256(path: Path) -> str:
@@ -157,7 +172,11 @@ def measure(points: list[str], warm_up: str, stamp: str, fingerprint: str) -> di
             text=True,
         )
         result_file = out / "measure.json"
-        entry = {"returncode": process.returncode, "stdout_tail": process.stdout[-3000:], "stderr_tail": process.stderr[-3000:]}
+        entry = {
+            "returncode": process.returncode,
+            "stdout_tail": process.stdout[-3000:],
+            "stderr_tail": process.stderr[-3000:],
+        }
         if result_file.exists():
             entry["measure"] = json.loads(result_file.read_text())
         recordings = sorted(out.rglob("*.json"))
@@ -220,7 +239,11 @@ def profile(points: list[str], steps: int, stamp: str, fingerprint: str) -> dict
         started = time.monotonic()
         with log.open("w") as handle:
             returncode = subprocess.run(command, env=env, stdout=handle, stderr=subprocess.STDOUT).returncode
-        entry = {"returncode": returncode, "seconds": round(time.monotonic() - started, 1), "log_tail": _tail(log, 120)}
+        entry = {
+            "returncode": returncode,
+            "seconds": round(time.monotonic() - started, 1),
+            "log_tail": _tail(log, 120),
+        }
         traces = sorted(trace_dir.glob("*.trace.json.gz"))
         snapshots = sorted(trace_dir.glob("mem-*.pickle"))
         entry["artifacts"] = {p.name: p.stat().st_size for p in sorted(trace_dir.glob("*")) if p.is_file()}
@@ -252,6 +275,74 @@ def profile(points: list[str], steps: int, stamp: str, fingerprint: str) -> dict
     return results
 
 
+@app.function(**GPU_FUNCTION)
+def run_tests(commands: list[str], fingerprint: str) -> dict:
+    """Each shell command in /workspace, in order, with its exit code and output; a failure does not stop the rest."""
+    workspace = _prepare_workspace(fingerprint)
+    host = _host_state()
+    results = {"workspace": workspace, "host": host, "commands": []}
+    for command in commands:
+        started = time.monotonic()
+        done = subprocess.run(["bash", "-lc", command], capture_output=True, text=True)
+        entry = {
+            "command": command,
+            "returncode": done.returncode,
+            "seconds": round(time.monotonic() - started, 1),
+            "output": (done.stdout + done.stderr)[-20000:],
+        }
+        results["commands"].append(entry)
+        print(f"[tests] rc {done.returncode} in {entry['seconds']} s: {command}", flush=True)
+    return results
+
+
+@app.function(**{**GPU_FUNCTION, "image": git_image, "timeout": 12 * 3600})
+def compare(commit: str, points: str, repeats: int, stamp: str) -> dict:
+    """``compare.py run`` of the base commit against ``commit``, cloned from the bundle into /workspace; launches an
+    earlier run of the same base, head and kit finished are read back from the Volume."""
+    shutil.rmtree(WORKSPACE, ignore_errors=True)
+    subprocess.run(["git", "clone", "-q", "--no-checkout", BUNDLE, str(WORKSPACE)], check=True)
+    subprocess.run(["git", "-C", str(WORKSPACE), "checkout", "-q", "--detach", commit], check=True)
+    os.chdir(WORKSPACE)
+    for directory in (REF_ROOT, RESULTS, VOLUME_PATH / "hf"):
+        directory.mkdir(parents=True, exist_ok=True)
+    base = yaml.safe_load((WORKSPACE / BASE_COMMIT_FILE).read_text())["base_commit"]
+    host = _host_state()
+    print(host)
+    out = RESULTS / "compare" / f"{commit[:12]}-{points.replace(',', '_')}-r{repeats}"
+    command = [
+        "python",
+        "scripts/benchmarks/reference/compare.py",
+        "run",
+        ROW,
+        "--base",
+        base,
+        "--root",
+        str(REF_ROOT),
+    ]
+    command += ["--repeats", str(repeats), "--out", str(out)]
+    if points != "all":
+        command += ["--points", points]
+    log = RESULTS / "compare" / f"{stamp}.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("w") as handle:
+        returncode = subprocess.run(command, stdout=handle, stderr=subprocess.STDOUT).returncode
+    volume.commit()
+    report = subprocess.run(
+        ["python", "scripts/benchmarks/reference/compare.py", "report", str(out)], capture_output=True, text=True
+    )
+    result_file = out / "result.json"
+    return {
+        "commit": commit,
+        "base": base,
+        "host": host,
+        "returncode": returncode,
+        "out": str(out),
+        "log_tail": _tail(log, 200),
+        "report": report.stdout + report.stderr,
+        "result": json.loads(result_file.read_text()) if result_file.exists() else None,
+    }
+
+
 @app.local_entrypoint()
 def main(
     stage: str = "all",
@@ -261,11 +352,17 @@ def main(
     warm_up: str = "1024x1",
     steps: int = 6,
     results: str = "",
+    tests: str = "",
+    repeats: int = 3,
 ) -> None:
     stamp = time.strftime("%Y%m%d-%H%M%S")
     fingerprint = _sha256(CHECKOUT / FINGERPRINT_FILE)
-    commit = subprocess.run(["git", "-C", str(CHECKOUT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    dirty = subprocess.run(["git", "-C", str(CHECKOUT), "status", "--porcelain"], capture_output=True, text=True).stdout
+    commit = subprocess.run(
+        ["git", "-C", str(CHECKOUT), "rev-parse", "HEAD"], capture_output=True, text=True
+    ).stdout.strip()
+    dirty = subprocess.run(
+        ["git", "-C", str(CHECKOUT), "status", "--porcelain"], capture_output=True, text=True
+    ).stdout
     local = Path(results or CHECKOUT.parent / "opt-inkling-results") / stamp
     local.mkdir(parents=True, exist_ok=True)
     meta = {"stamp": stamp, "row": ROW, "image": IMAGE, "commit": commit, "uncommitted": dirty.splitlines()}
@@ -276,6 +373,26 @@ def main(
         built = build_data.remote([int(s) for s in seqs.split(",")], fingerprint)
         (local / "data.json").write_text(json.dumps(built, indent=1) + "\n")
         print(built["data"])
+    if stage == "tests":
+        outcome = run_tests.remote([c.strip() for c in tests.split(";") if c.strip()], fingerprint)
+        (local / "test-results.json").write_text(json.dumps(outcome, indent=1) + "\n")
+        for entry in outcome["commands"]:
+            print(
+                f"===== rc {entry['returncode']} ({entry['seconds']} s): {entry['command']}\n{entry['output'][-6000:]}"
+            )
+        return
+    if stage == "compare":
+        if not WITH_BUNDLE:
+            raise SystemExit("--stage compare ships HEAD as a git bundle: run it with OPT_INKLING_COMPARE=1")
+        if dirty:
+            raise SystemExit(f"compare measures HEAD; commit or stash first:\n{dirty}")
+        outcome = compare.remote(commit, points, repeats, stamp)
+        (local / "compare.json").write_text(json.dumps(outcome, indent=1) + "\n")
+        if outcome["result"] is not None:
+            (local / "result.json").write_text(json.dumps(outcome["result"], indent=1) + "\n")
+        print(outcome["log_tail"][-8000:])
+        print(outcome["report"])
+        return
     calls = {}
     if stage in ("all", "measure"):
         calls["measure"] = measure.spawn(points.split(","), warm_up, stamp, fingerprint)

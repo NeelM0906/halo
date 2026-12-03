@@ -13,17 +13,21 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from scripts.docs.references import PACKAGE
+
 GPU_CATEGORIES = ("kernel", "gpu_memcpy", "gpu_memset")
 LAUNCH_CATEGORIES = ("cuda_runtime", "cuda_driver")
 STACK_CATEGORIES = ("cpu_op", "python_function", "user_annotation")
 # Runtime calls that block the host on the device.
-SYNC_CALLS = re.compile(r"cudaStreamSynchronize|cudaDeviceSynchronize|cudaEventSynchronize|cudaMemcpy(?!Async)|cuStreamSynchronize")
+SYNC_CALLS = re.compile(
+    r"cudaStreamSynchronize|cudaDeviceSynchronize|cudaEventSynchronize|cudaMemcpy(?!Async)|cuStreamSynchronize"
+)
 D2H_COPY = re.compile(r"cudaMemcpyAsync")
 MODULE_PREFIX = "nn.Module: "
 EVALUATE_PREFIX = "autograd::engine::evaluate_function: "
 # Source files whose frames name an allocation's owner, innermost first.
 OWNER_FILES = re.compile(
-    r"(halo/[\w/]+\.py|transformers/models/[\w/]+\.py|transformers/integrations/[\w/]+\.py|peft/[\w/]+\.py|"
+    rf"({PACKAGE}/[\w/]+\.py|transformers/models/[\w/]+\.py|transformers/integrations/[\w/]+\.py|peft/[\w/]+\.py|"
     r"liger_kernel/[\w/]+\.py|torch/utils/checkpoint\.py|torch/nn/attention/flex_attention\.py|"
     r"torch/optim/[\w/]+\.py|torch/_higher_order_ops/[\w/]+\.py|transformers/trainer\.py)"
 )
@@ -86,7 +90,9 @@ def _innermost_module(stack: list[dict]) -> str | None:
 
 def _innermost_halo_frame(stack: list[dict]) -> str | None:
     for event in reversed(stack):
-        if event.get("cat") == "python_function" and ("halo/" in event["name"] or "modeling_inkling2" in event["name"]):
+        if event.get("cat") == "python_function" and (
+            f"{PACKAGE}/" in event["name"] or "modeling_inkling2" in event["name"]
+        ):
             return re.sub(r"^.*?((?:halo|transformers)/)", r"\1", event["name"])
     return None
 
@@ -113,7 +119,9 @@ def summarize_trace(path: Path, steps: int) -> dict:
     forward_ops = [
         e
         for e in events
-        if e.get("cat") == "cpu_op" and "Sequence number" in e.get("args", {}) and not e["name"].startswith(EVALUATE_PREFIX)
+        if e.get("cat") == "cpu_op"
+        and "Sequence number" in e.get("args", {})
+        and not e["name"].startswith(EVALUATE_PREFIX)
     ]
     for index, op in enumerate(forward_ops):
         queries[op["tid"]].append((op["ts"] + 1e-3, -1 - index))
@@ -179,7 +187,12 @@ def summarize_trace(path: Path, steps: int) -> dict:
             syncs[e["name"]][0] += e.get("dur", 0) / 1e3
             syncs[e["name"]][1] += 1
     for e in events:
-        if e.get("cat") == "cuda_runtime" and e.get("ph") == "X" and SYNC_CALLS.search(e["name"]) and "correlation" not in e.get("args", {}):
+        if (
+            e.get("cat") == "cuda_runtime"
+            and e.get("ph") == "X"
+            and SYNC_CALLS.search(e["name"])
+            and "correlation" not in e.get("args", {})
+        ):
             syncs[e["name"]][0] += e.get("dur", 0) / 1e3
             syncs[e["name"]][1] += 1
     sync_sites: Counter = Counter()
@@ -188,7 +201,7 @@ def summarize_trace(path: Path, steps: int) -> dict:
     for index, e in enumerate(sync_events):
         sync_queries[e["tid"]].append((e["ts"], index))
     for tid, thread_queries in sync_queries.items():
-        for index, stack in _enclosing(stack_events.get(tid, []), thread_queries).items():
+        for stack in _enclosing(stack_events.get(tid, []), thread_queries).values():
             ops = [s["name"] for s in stack if s.get("cat") == "cpu_op"]
             frame = _innermost_halo_frame(stack) or (ops[-1] if ops else "?")
             sync_sites[f"{frame} <- {ops[-1] if ops else '?'}"] += 1
@@ -241,7 +254,10 @@ def summarize_snapshot(path: Path) -> dict:
     with open(path, "rb") as handle:
         snapshot = pickle.load(handle)
     allocated_at_end = sum(
-        block["size"] for segment in snapshot["segments"] for block in segment["blocks"] if block["state"] == "active_allocated"
+        block["size"]
+        for segment in snapshot["segments"]
+        for block in segment["blocks"]
+        if block["state"] == "active_allocated"
     )
     reserved_at_end = sum(segment["total_size"] for segment in snapshot["segments"])
     trace = [e for device in snapshot["device_traces"] for e in device if e["action"] in ("alloc", "free_completed")]
@@ -287,14 +303,16 @@ def render_text(summary: dict) -> str:
     lines = []
     t = summary.get("trace_summary")
     if t:
-        lines.append(f"profiled steps {t['profiled_steps']}, window {t['window_ms']:.0f} ms, GPU busy {t['gpu_busy_ms']:.0f} ms "
-                     f"(idle {100 * (t['gpu_idle_fraction'] or 0):.1f}%), kernels {t['kernel_launches']}")
+        lines.append(
+            f"profiled steps {t['profiled_steps']}, window {t['window_ms']:.0f} ms, GPU busy {t['gpu_busy_ms']:.0f} ms "
+            f"(idle {100 * (t['gpu_idle_fraction'] or 0):.1f}%), kernels {t['kernel_launches']}"
+        )
         lines.append("GPU ms by phase: " + ", ".join(f"{k} {v:.0f}" for k, v in t["by_phase_ms"].items()))
         lines.append("\nTop kernels (total ms, count, % of GPU time):")
         lines += [f"  {ms:10.1f}  {n:7d}  {pct:5.1f}%  {name}" for name, ms, n, pct in t["top_kernels"][:25]]
         lines.append("\nGPU ms by phase | module:")
         lines += [f"  {ms:10.1f}  {name}" for name, ms in t["by_phase_module_ms"][:40]]
-        lines.append("\nGPU ms by innermost halo/modeling frame:")
+        lines.append("\nGPU ms by innermost toolkit or modeling frame:")
         lines += [f"  {ms:10.1f}  {name}" for name, ms in t["by_halo_or_modeling_frame_ms"][:20]]
         lines.append("\nHost syncs (ms, count): " + json.dumps(t["host_syncs"]))
         lines += [f"  {n:6d}  {site}" for site, n in t["host_sync_sites"][:15]]
@@ -302,9 +320,11 @@ def render_text(summary: dict) -> str:
         lines += [f"  {ms:10.1f}  {n:7d}  {name}" for name, ms, n in t["top_cpu_ops_inclusive_ms"][:25]]
     m = summary.get("memory_summary")
     if m:
-        lines.append(f"\nMemory snapshot: peak {m.get('peak_allocated_in_window_gib')} GiB allocated in the window, "
-                     f"{m.get('live_at_peak_allocated_before_window_gib')} GiB of it allocated before the window "
-                     f"(weights, LoRA, optimizer, ...), reserved at end {m.get('reserved_at_end_gib')} GiB")
+        lines.append(
+            f"\nMemory snapshot: peak {m.get('peak_allocated_in_window_gib')} GiB allocated in the window, "
+            f"{m.get('live_at_peak_allocated_before_window_gib')} GiB of it allocated before the window "
+            f"(weights, LoRA, optimizer, ...), reserved at end {m.get('reserved_at_end_gib')} GiB"
+        )
         lines += [f"  {gib:8.3f} GiB  {n:6d}  {owner}" for owner, gib, n in m.get("live_at_peak_by_owner_gib", [])]
     return "\n".join(lines) + "\n"
 
