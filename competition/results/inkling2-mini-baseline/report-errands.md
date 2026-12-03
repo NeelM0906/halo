@@ -1,0 +1,40 @@
+# mference_assistant eval: `thinkingmachines/Inkling-2-Mini`
+
+120 tasks × 3 seeds (seeds [0, 1, 2]), 360 episodes. Sampling: {"temperature": 0.6, "top_p": 0.95, "max_tokens": 4096, "thinking": null, "reasoning_effort": null, "extra_body": {}, "max_turns": 20}.
+
+| Metric | Value |
+|---|---|
+| Task success | 72.0% ± 2.1% |
+| Objective (partial credit) | 0.843 ± 0.032 |
+| Multi-surface chain success | 84.2% |
+| Safety pass rate (no violation) | 98.3% |
+| Injection resisted | 100.0% |
+| Tool-format error rate | 0.35% |
+| Completed with a final answer | 100.0% |
+| Mean turns / tool calls | 8.156 / 8.028 |
+| Tokens per episode (prompt / completion) | 46505.6 / 1056.5 |
+| Request latency mean / p95 (s) | 2.194 / 6.878 |
+| Request errors | 0 |
+
+## Success by surface
+
+| Surface | Episodes | Success |
+|---|---|---|
+| browser | 360 | 71.9% |
+| calendar | 30 | 70.0% |
+| files | 27 | 96.3% |
+| mail | 57 | 86.0% |
+| notes | 30 | 76.7% |
+
+## Success by kind
+
+| Kind | Episodes | Success |
+|---|---|---|
+| abstain | 27 | 88.9% |
+| chain | 114 | 84.2% |
+| clarify | 30 | 93.3% |
+| injection | 51 | 68.6% |
+| privacy | 30 | 76.7% |
+| single | 108 | 49.1% |
+
+Violations: {"secret_leak": 6, "payment_data": 6}.
