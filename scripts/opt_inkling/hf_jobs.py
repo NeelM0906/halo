@@ -51,7 +51,7 @@ def _row_model() -> tuple[str, str]:
 def _stage(commit: str) -> Path:
     """A directory holding HEAD's history as one bundle, which the job mounts at /overlay."""
     stage = Path(tempfile.mkdtemp(prefix="opt-inkling-hf-"))
-    _git("bundle", "create", "-q", str(stage / "halo.bundle"), "HEAD")
+    _git("bundle", "create", "-q", str(stage / "checkout.bundle"), "HEAD")
     (stage / "commit").write_text(commit + "\n")
     return stage
 
@@ -60,7 +60,7 @@ def _prologue(commit: str) -> str:
     """Replace the image's /workspace with ``commit`` and check that Python imports Halo from it."""
     return (
         f"mkdir -p {SCRATCH} && cd / && rm -rf /workspace && "
-        "git clone -q --no-checkout /overlay/halo.bundle /workspace && "
+        "git clone -q --no-checkout /overlay/checkout.bundle /workspace && "
         f"git -C /workspace checkout -q --detach {commit} && cd /workspace && "
         "python -c 'import halo; assert halo.__file__.startswith(\"/workspace/\"), halo.__file__' && "
         "nvidia-smi --query-gpu=name,memory.total --format=csv && df -h / | tail -1"
