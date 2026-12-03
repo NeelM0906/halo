@@ -1,12 +1,13 @@
 #!/usr/bin/env python
 """The Hugging Face Jobs launches: each job runs the staged checkout over the image's code, every repository path a
-command names exists, the GRPO pair shares one network group with the trainer pointed at the vLLM alias, and the
-staged tree is the committed one."""
+command names exists, the GRPO pair shares one network group with the trainer pointed at the vLLM alias, server and
+trainer render one chat template, and the staged tree is the committed one."""
 
 import argparse
 import re
 import shlex
 import subprocess
+import sys
 
 import pytest
 
@@ -24,8 +25,18 @@ def _args(job: str, **overrides) -> argparse.Namespace:
         "flavor": "h200",
         "train_flavor": "rtx-pro-6000",
         "timeout": "4h",
+        "nproc": 1,
+        "chat_template": launch.TEMPLATE,
+        "max_model_len": 32768,
+        "vllm_arg": [],
         "seeds": 3,
         "thinking": "off",
+        "carry_reasoning": False,
+        "reasoning_effort": None,
+        "max_tokens": None,
+        "workers": None,
+        "request_timeout": None,
+        "gen_kwargs": "",
         "split": "eval",
         "recipe": launch.GRPO_RECIPE,
         "secret": [],
@@ -38,7 +49,10 @@ def _script(command: list[str]) -> str:
     return command[command.index("--") + 3]
 
 
-@pytest.mark.parametrize("job", ["eval", "sft", "grpo"])
+QWEN36_TEMPLATE = "jinja-templates/qwen3/qwen3.6-reasoning-effort.jinja"
+
+
+@pytest.mark.parametrize("job", ["eval", "general", "sft", "grpo"])
 def test_every_job_runs_the_staged_checkout_and_names_real_paths(job):
     for command in launch.build_jobs(_args(job), "/stage"):
         assert command[:3] == ["hf", "jobs", "run"] and "/stage:/overlay:ro" in command
@@ -66,7 +80,7 @@ def test_grpo_pairs_the_trainer_with_the_vllm_alias():
     assert {"VLLM_SERVER_DEV_MODE=1", "VLLM_ENFORCE_STRICT_TOOL_CALLING=0"} <= environment
 
 
-@pytest.mark.parametrize("job", ["eval", "sft", "grpo"])
+@pytest.mark.parametrize("job", ["eval", "general", "sft", "grpo"])
 def test_job_names_and_groups_take_the_characters_hf_jobs_accepts(job):
     for command in launch.build_jobs(_args(job, run_name="Qwen3.5-4B_grpo.smoke"), "/stage"):
         for flag in ("--name", "--network-group"):
@@ -109,6 +123,94 @@ def test_eval_serves_and_scores_in_one_job():
         "PYTHONPATH=/overlay python3 /overlay/scripts/environments/mference_assistant/evaluate_assistant.py" in script
     )
     assert shlex.split(script)  # one well-formed shell string
+    for flag in ("--carry-reasoning", "--reasoning-effort", "--max-tokens", "--workers", "--timeout"):
+        assert flag not in script, f"{flag} is sent only when set, so the evaluator's own default holds"
+
+
+def test_defaults_serve_the_qwen35_template_at_32k():
+    for job in ("eval", "grpo"):
+        serve = _script(launch.build_jobs(_args(job), "/stage")[0])
+        assert f"--max-model-len 32768 --chat-template /overlay/{launch.TEMPLATE}" in serve
+        assert launch.TEMPLATE.endswith("qwen3.5-reasoning-effort.jinja")
+
+
+def test_server_and_trainer_render_one_chat_template():
+    server, trainer = launch.build_jobs(_args("grpo", chat_template=QWEN36_TEMPLATE), "/stage")
+    assert f"--chat-template /overlay/{QWEN36_TEMPLATE}" in _script(server)
+    assert f"--chat_template={QWEN36_TEMPLATE} " in _script(trainer)
+    assert "qwen3.5-reasoning-effort" not in _script(server) + _script(trainer)
+    (sft,) = launch.build_jobs(_args("sft", chat_template=QWEN36_TEMPLATE), "/stage")
+    assert f"--chat_template={QWEN36_TEMPLATE} " in _script(sft)
+
+
+def test_vllm_args_reach_every_server_and_no_trainer():
+    extra = ["--moe-backend triton", "--max-num-seqs 64"]
+    server, trainer = launch.build_jobs(_args("grpo", vllm_arg=extra), "/stage")
+    assert _script(server).count("--moe-backend triton --max-num-seqs 64") == 1
+    assert "--moe-backend" not in _script(trainer)
+    for job in ("eval", "general"):
+        (command,) = launch.build_jobs(_args(job, vllm_arg=extra), "/stage")
+        serve = _script(command).split(" > ")[0]
+        assert "vllm serve" in serve and serve.count("--moe-backend triton --max-num-seqs 64") == 1
+
+
+def test_eval_passes_the_thinking_settings_through():
+    (command,) = launch.build_jobs(
+        _args(
+            "eval", model="Qwen/Qwen3.6-35B-A3B", thinking="on", carry_reasoning=True, reasoning_effort="high",
+            max_tokens=16384, workers=24, request_timeout=900.0, max_model_len=131072,
+        ),
+        "/stage",
+    )  # fmt: skip
+    evaluate = shlex.split(_script(command).split("server=$!; ")[1].split("; kill")[0])
+    for flag, value in (
+        ("--thinking", "on"), ("--reasoning-effort", "high"), ("--max-tokens", "16384"), ("--workers", "24"),
+        ("--timeout", "900.0"), ("--model", "Qwen/Qwen3.6-35B-A3B"),
+    ):  # fmt: skip
+        assert evaluate[evaluate.index(flag) + 1] == value
+    assert "--carry-reasoning" in evaluate
+    assert "--max-model-len 131072" in _script(command)
+
+
+def test_general_installs_lm_eval_before_serving_and_sets_the_thinking_default():
+    (command,) = launch.build_jobs(_args("general", thinking="on", gen_kwargs="max_gen_toks=30000"), "/stage")
+    script = _script(command)
+    assert command[command.index("--") - 1] == launch.VLLM_IMAGE
+    assert script.index(launch.LM_EVAL) < script.index("vllm serve"), "a failed install must not hold a GPU"
+    serve = shlex.split(script.split(" > ")[0].split("(", 1)[1])
+    defaults = serve[serve.index("--default-chat-template-kwargs") + 1]
+    assert defaults == '{"enable_thinking": true, "preserve_thinking": false}'
+    lm_eval = shlex.split(script.split("server=$!; ")[1].split("; kill")[0])
+    tail = lm_eval[lm_eval.index("/tmp/lm-eval/bin/lm_eval") :]
+    assert tail[tail.index("--tasks") + 1] == launch.GENERAL_TASKS
+    assert tail[tail.index("--gen_kwargs") + 1] == "max_gen_toks=30000"
+    assert tail[tail.index("--output_path") + 1] == "/outputs/baseline/general"
+    assert "--server-exit-file" not in script and "/outputs/baseline/general/vllm.exit" in script
+    (off,) = launch.build_jobs(_args("general"), "/stage")
+    assert '"enable_thinking": false' in _script(off) and "--gen_kwargs" not in _script(off)
+
+
+def test_nproc_sets_the_trainer_process_count():
+    _, trainer = launch.build_jobs(_args("grpo", nproc=4, train_flavor="rtx-pro-6000x4"), "/stage")
+    assert "torchrun --nproc_per_node=4 scripts/environments/mference_assistant/train_assistant_grpo.py" in _script(
+        trainer
+    )
+    assert trainer[trainer.index("--flavor") + 1] == "rtx-pro-6000x4"
+    (sft,) = launch.build_jobs(_args("sft", nproc=2, train_flavor="rtx-pro-6000x2"), "/stage")
+    assert "torchrun --nproc_per_node=2 scripts/training/sft.py" in _script(sft)
+    (single,) = launch.build_jobs(_args("sft"), "/stage")
+    assert "&& python scripts/training/sft.py" in _script(single)
+
+
+@pytest.mark.parametrize(("nproc", "flavor"), [(2, "rtx-pro-6000"), (4, "rtx-pro-6000x2"), (0, "rtx-pro-6000x2")])
+def test_nproc_past_the_flavor_gpus_is_refused(monkeypatch, nproc, flavor):
+    argv = ["launch", "grpo", "--namespace", "someone", "--nproc", str(nproc), "--train-flavor", flavor]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit):
+        launch.parse_args()
+    monkeypatch.setattr(sys, "argv", ["launch", "grpo", "--namespace", "someone", "--nproc", "2",
+                                      "--train-flavor", "rtx-pro-6000x2"])  # fmt: skip
+    assert launch.parse_args().nproc == 2
 
 
 @pytest.mark.skipif(not (REPO_ROOT / ".git").exists(), reason="staging archives a git checkout; this tree has no .git")

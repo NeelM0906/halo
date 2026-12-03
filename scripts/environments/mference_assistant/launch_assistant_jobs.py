@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 """Hugging Face Jobs launches for mference_assistant: the eval of a model (vLLM and the evaluator in one job), the
-SFT cold start, and Async GRPO (a vLLM job and a trainer job in one network group).
+general lm-eval check (vLLM and lm-eval in one job), the SFT cold start, and Async GRPO (a vLLM job and a trainer job
+in one network group).
 
 Every job runs this checkout's committed code, not the Halo the image bakes: ``git archive HEAD`` is staged into a
 directory that ``hf jobs run -v`` uploads, and each job copies it over ``/workspace`` (the vLLM job reads it from
@@ -12,6 +13,7 @@ code and asks ``hf jobs run --dry-run`` to validate each job spec without starti
 """
 
 import argparse
+import json
 import pathlib
 import re
 import shlex
@@ -30,10 +32,10 @@ DATA_DIR = "data/mference_assistant"
 GRPO_RECIPE = "mference_assistant/recipes/grpo-qwen3.5-4b.yaml"
 SFT_RECIPE = "mference_assistant/recipes/sft-qwen3.5-4b.yaml"
 BUILD_DATA = f"python scripts/environments/mference_assistant/build_assistant_dataset.py --out {DATA_DIR}"
-TOOL_SERVING = (
-    "--enable-auto-tool-choice --tool-call-parser qwen3_xml --reasoning-parser qwen3 --max-model-len 32768 "
-    "--chat-template /overlay/" + TEMPLATE
-)
+TOOL_SERVING = "--enable-auto-tool-choice --tool-call-parser qwen3_xml --reasoning-parser qwen3"
+LM_EVAL = "lm-eval[api,ifeval]==0.4.13"
+# Generative tasks only, since a chat endpoint returns no log-likelihoods: instruction following and grade-school math.
+GENERAL_TASKS = "ifeval,gsm8k_cot_llama"
 # The vLLM image bakes both in; stated anyway, as Halo's own HF Jobs recipe does, so the weight-sync routes and the
 # grammar-free sampling the trainer's preflight requires never depend on the platform keeping image env.
 SYNC_SERVER_ENV = ("VLLM_SERVER_DEV_MODE=1", "VLLM_ENFORCE_STRICT_TOOL_CALLING=0")
@@ -44,8 +46,10 @@ WEIGHT_SYNC_SERVING = (
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Launch mference_assistant eval, SFT or GRPO on Hugging Face Jobs.")
-    parser.add_argument("job", choices=("eval", "sft", "grpo"), help="Which launch to build.")
+    parser = argparse.ArgumentParser(
+        description="Launch mference_assistant eval, general check, SFT or GRPO on Hugging Face Jobs."
+    )
+    parser.add_argument("job", choices=("eval", "general", "sft", "grpo"), help="Which launch to build.")
     parser.add_argument("--namespace", required=True, help="Your Hugging Face user or organization.")
     parser.add_argument(
         "--bucket", default="halo-runs", help="Storage bucket mounted at /outputs (default: %(default)s)."
@@ -65,8 +69,52 @@ def parse_args() -> argparse.Namespace:
         help="Blackwell GPU flavor of the training jobs (default: %(default)s).",
     )
     parser.add_argument("--timeout", default="4h", help="Job timeout, as hf jobs reads it (default: %(default)s).")
+    parser.add_argument(
+        "--nproc",
+        type=int,
+        default=1,
+        help="Training processes, one per GPU of --train-flavor (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--chat-template",
+        default=TEMPLATE,
+        help="Chat template the server and the trainer both render (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--max-model-len", type=int, default=32768, help="The server's context length (default: %(default)s)."
+    )
+    parser.add_argument(
+        "--vllm-arg",
+        action="append",
+        default=[],
+        metavar="ARGS",
+        help="Extra vllm serve arguments, split as a shell would (e.g. '--moe-backend triton'); repeatable.",
+    )
     parser.add_argument("--seeds", type=int, default=3, help="Eval seeds (default: %(default)s).")
-    parser.add_argument("--thinking", choices=("on", "off"), default="off", help="Eval thinking mode (default: off).")
+    parser.add_argument(
+        "--thinking",
+        choices=("on", "off"),
+        default="off",
+        help="Thinking mode of the eval and general jobs (default: off).",
+    )
+    parser.add_argument(
+        "--carry-reasoning", action="store_true", help="Eval: send each turn's reasoning back in the history."
+    )
+    parser.add_argument("--reasoning-effort", default=None, help="Eval: send reasoning_effort (e.g. low) when set.")
+    parser.add_argument(
+        "--max-tokens", type=int, default=None, help="Eval: completion cap per turn (default: the evaluator's)."
+    )
+    parser.add_argument(
+        "--workers", type=int, default=None, help="Eval: episodes in flight (default: the evaluator's)."
+    )
+    parser.add_argument(
+        "--request-timeout", type=float, default=None, help="Eval: seconds per request (default: the evaluator's)."
+    )
+    parser.add_argument(
+        "--gen-kwargs",
+        default="",
+        help="General: lm-eval --gen_kwargs, e.g. max_gen_toks=30000 for a thinking model (default: the tasks' own).",
+    )
     parser.add_argument(
         "--split",
         default="eval",
@@ -97,7 +145,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--hf-dry-run", action="store_true", help="Stage the code and validate the specs with --dry-run."
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    gpus = re.search(r"x(\d+)$", args.train_flavor)
+    if not 1 <= args.nproc <= (int(gpus.group(1)) if gpus else 1):
+        parser.error(f"--nproc {args.nproc} does not fit --train-flavor {args.train_flavor}: one process per GPU")
+    return args
 
 
 def _shell(script: str) -> list[str]:
@@ -149,6 +201,28 @@ def _job(
 
 
 _TO_WORKSPACE = "cp -a /overlay/. /workspace/ && cd /workspace"
+_WAIT_FOR_SERVER = (
+    "import pathlib; from mference_assistant.evaluation import wait_for_endpoint; "
+    "wait_for_endpoint('http://127.0.0.1:8000/v1', 1800, 'local', pathlib.Path('{exit_file}'))"
+)
+
+
+def _serve(args: argparse.Namespace, model: str) -> str:
+    extra = "".join(f" {shlex.join(shlex.split(chunk))}" for chunk in args.vllm_arg)
+    return (
+        f"vllm serve {model} --port 8000 {TOOL_SERVING} --max-model-len {args.max_model_len} "
+        f"--chat-template /overlay/{shlex.quote(args.chat_template)}{extra}"
+    )
+
+
+def _with_server(args: argparse.Namespace, model: str, out: str, client: str, serve_flags: str = "") -> str:
+    """Serves ``model`` in the background while ``client`` runs; the subshell records the server's exit code, so a
+    client that waits on ``{out}/vllm.exit`` stops the moment vLLM dies."""
+    return (
+        f"mkdir -p {out}; rm -f {out}/vllm.exit; "
+        f"({_serve(args, model)}{serve_flags} > {out}/vllm.log 2>&1; echo $? > {out}/vllm.exit) & "
+        f"server=$!; {client}; kill $server"
+    )
 
 
 def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
@@ -156,6 +230,7 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     out = f"/outputs/{args.run_name}"
     model = shlex.quote(args.model)
     overrides = "".join(f" {shlex.quote('--' + assignment)}" for assignment in args.trainer_arg)
+    template = f"--chat_template={shlex.quote(args.chat_template)}"
     # Job names and network groups take only lowercase letters, digits and dashes; run names hold dots (qwen3.5).
     label = re.sub(r"[^a-z0-9]+", "-", args.run_name.lower()).strip("-")
     if args.job == "eval":
@@ -165,17 +240,51 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
             f"--seeds {args.seeds} --thinking {args.thinking} --wait-for-server 1800 "
             f"--server-exit-file {out}/vllm.exit --save-episodes"
         )
-        # The subshell records the server's exit code, so the evaluator stops waiting the moment vLLM dies.
-        script = (
-            f"mkdir -p {out}; rm -f {out}/vllm.exit; "
-            f"(vllm serve {model} --port 8000 {TOOL_SERVING} > {out}/vllm.log 2>&1; echo $? > {out}/vllm.exit) & "
-            f"server=$!; {evaluate}; kill $server"
-        )
+        if args.carry_reasoning:
+            evaluate += " --carry-reasoning"
+        for flag, value in (
+            ("--reasoning-effort", args.reasoning_effort),
+            ("--max-tokens", args.max_tokens),
+            ("--workers", args.workers),
+            ("--timeout", args.request_timeout),
+        ):
+            if value is not None:
+                evaluate += f" {flag} {shlex.quote(str(value))}"
+        script = _with_server(args, model, out, evaluate)
         return [_job(args, f"mference-eval-{label}", VLLM_IMAGE, _shell(script), stage)]
+    if args.job == "general":
+        general = f"{out}/general"
+        # lm-eval sends no chat_template_kwargs, so the server's defaults set the thinking mode; its few-shot turns
+        # carry no reasoning, which the effort templates render as no block only under preserve_thinking: false.
+        defaults = json.dumps({"enable_thinking": args.thinking == "on", "preserve_thinking": False})
+        model_args = (
+            f"model={args.model},base_url=http://127.0.0.1:8000/v1/chat/completions,num_concurrent=32,"
+            "max_retries=5,tokenized_requests=False,timeout=3600"
+        )
+        wait = _WAIT_FOR_SERVER.format(exit_file=f"{general}/vllm.exit")
+        lm_eval = (
+            f"PYTHONPATH=/overlay python3 -c {shlex.quote(wait)}; "
+            f"/tmp/lm-eval/bin/lm_eval --model local-chat-completions --model_args {shlex.quote(model_args)} "
+            f"--tasks {GENERAL_TASKS} --apply_chat_template --fewshot_as_multiturn --output_path {general} "
+            "--log_samples"
+        )
+        if args.gen_kwargs:
+            lm_eval += f" --gen_kwargs {shlex.quote(args.gen_kwargs)}"
+        # lm-eval goes into its own environment over the image's, installed before the GPU serves: a failed install
+        # stops the job at once, and the server's packages stay as the image built them.
+        install = (
+            "uv venv -q --system-site-packages /tmp/lm-eval && "
+            f"uv pip install -q --python /tmp/lm-eval/bin/python {shlex.quote(LM_EVAL)}"
+        )
+        script = f"{install} && " + _with_server(
+            args, model, general, lm_eval, f" --default-chat-template-kwargs {shlex.quote(defaults)}"
+        )
+        return [_job(args, f"mference-general-{label}", VLLM_IMAGE, _shell(script), stage)]
     if args.job == "sft":
+        launcher = "python" if args.nproc == 1 else f"torchrun --nproc_per_node={args.nproc}"
         script = (
-            f"{_TO_WORKSPACE} && {BUILD_DATA} && python scripts/training/sft.py {SFT_RECIPE} "
-            f"--model_name_or_path={model} --output_dir={out}/sft {TRAIN_ATTENTION}{overrides}"
+            f"{_TO_WORKSPACE} && {BUILD_DATA} && {launcher} scripts/training/sft.py {SFT_RECIPE} "
+            f"--model_name_or_path={model} --output_dir={out}/sft {template} {TRAIN_ATTENTION}{overrides}"
         )
         return [
             _job(
@@ -184,12 +293,12 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
             )
         ]  # fmt: skip
     group = f"mference-grpo-{label}"
-    server = f"vllm serve {model} --port 8000 {TOOL_SERVING} {WEIGHT_SYNC_SERVING}"
+    server = f"{_serve(args, model)} {WEIGHT_SYNC_SERVING}"
     trainer = (
-        f"{_TO_WORKSPACE} && {BUILD_DATA} && torchrun --nproc_per_node=1 "
+        f"{_TO_WORKSPACE} && {BUILD_DATA} && torchrun --nproc_per_node={args.nproc} "
         f"scripts/environments/mference_assistant/train_assistant_grpo.py {shlex.quote(args.recipe)} "
         f"--model_name_or_path={model} --rollout_server_url=http://${{HF_NETWORK_GROUP_PREFIX}}vllm:8000 "
-        f"--output_dir={out}/grpo {TRAIN_ATTENTION}{overrides}"
+        f"--output_dir={out}/grpo {template} {TRAIN_ATTENTION}{overrides}"
     )
     return [
         _job(args, f"{group}-vllm", VLLM_IMAGE, _shell(server), stage, group=group, alias="vllm", env=SYNC_SERVER_ENV),
