@@ -43,6 +43,9 @@ def _args(job: str, **overrides) -> argparse.Namespace:
         "data": "assistant",
         "secret": [],
         "trainer_arg": [],
+        "export_flavor": "cpu-upgrade",
+        "quant": "Q4_K_M",
+        "tokenizer_from": "Qwen/Qwen3.5-4B",
     }
     return argparse.Namespace(**(values | overrides))
 
@@ -54,7 +57,7 @@ def _script(command: list[str]) -> str:
 QWEN36_TEMPLATE = "jinja-templates/qwen3/qwen3.6-reasoning-effort.jinja"
 
 
-@pytest.mark.parametrize("job", ["eval", "general", "sft", "grpo"])
+@pytest.mark.parametrize("job", ["eval", "general", "sft", "grpo", "gguf"])
 def test_every_job_runs_the_staged_checkout_and_names_real_paths(job):
     for command in launch.build_jobs(_args(job), "/stage"):
         assert command[:3] == ["hf", "jobs", "run"] and "/stage:/overlay:ro" in command
@@ -82,7 +85,7 @@ def test_grpo_pairs_the_trainer_with_the_vllm_alias():
     assert {"VLLM_SERVER_DEV_MODE=1", "VLLM_ENFORCE_STRICT_TOOL_CALLING=0"} <= environment
 
 
-@pytest.mark.parametrize("job", ["eval", "general", "sft", "grpo"])
+@pytest.mark.parametrize("job", ["eval", "general", "sft", "grpo", "gguf"])
 def test_job_names_and_groups_take_the_characters_hf_jobs_accepts(job):
     for command in launch.build_jobs(_args(job, run_name="Qwen3.5-4B_grpo.smoke"), "/stage"):
         for flag in ("--name", "--network-group"):
@@ -253,10 +256,22 @@ def test_grpo_trainer_builds_the_dataset_its_data_option_names():
     assert script.index(launch.BUILD_MULTITASK_DATA) < script.index("torchrun")
 
 
-@pytest.mark.parametrize("job", ["eval", "general", "sft", "grpo"])
+@pytest.mark.parametrize("job", ["eval", "general", "sft", "grpo", "gguf"])
 def test_hf_home_reaches_every_job(job):
     for command in launch.build_jobs(_args(job, hf_home="/tmp/hf"), "/stage"):
         assert "HF_HOME=/tmp/hf" in command and "HF_HOME=/outputs/hf" not in command
+
+
+def test_gguf_exports_on_a_cpu_flavor_with_llama_cpp_at_the_modal_pin():
+    (command,) = launch.build_jobs(_args("gguf", model="/outputs/run/grpo/checkpoint-75", run_name="run"), "/stage")
+    assert command[command.index("--flavor") + 1] == "cpu-upgrade"
+    assert command[command.index("--") - 1] == launch.GGUF_IMAGE
+    script = _script(command)
+    assert f"--branch {launch.LLAMA_CPP_TAG} https://github.com/ggml-org/llama.cpp /llama.cpp" in script
+    assert script.index("llama-quantize") < script.index("export_gguf.py"), "llama.cpp is built before the export"
+    assert "--model /outputs/run/grpo/checkpoint-75 --out /outputs/run/gguf/run-Q4_K_M.gguf --quant Q4_K_M" in script
+    modal_app = (REPO_ROOT / "scripts/environments/mference_assistant/assistant_modal_app.py").read_text()
+    assert f'LLAMA_CPP_TAG = "{launch.LLAMA_CPP_TAG}"' in modal_app, "HF Jobs and Modal export with one llama.cpp"
 
 
 if __name__ == "__main__":

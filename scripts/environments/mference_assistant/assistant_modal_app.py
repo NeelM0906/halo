@@ -21,11 +21,9 @@ read ``HF_TOKEN`` from the Modal secret Halo's Modal guide names, ``huggingface-
 use a secret of another name (``modal secret create huggingface-secret HF_TOKEN=hf_...`` makes one).
 """
 
-import hashlib
 import json
 import os
 import pathlib
-import shutil
 import subprocess
 import sys
 import threading
@@ -54,10 +52,7 @@ GENERAL_TASKS = "ifeval,gsm8k_cot_llama"
 # llama.cpp release whose converter knows Qwen3.5 (Qwen3_5ForConditionalGeneration) and whose quantizer the export runs.
 LLAMA_CPP_TAG = "b12485"
 LLAMA_CPP = "/llama.cpp"
-# The converter's tokenizer files. Its pinned transformers 4.x cannot read the transformers-5 tokenizer config a training
-# checkpoint carries, so the export takes them from the base model, after checking that the vocabularies agree.
-TOKENIZER_FILES = ("tokenizer.json", "tokenizer_config.json", "vocab.json", "merges.txt", "chat_template.jinja")
-WEIGHT_FILES = ("*.safetensors", "model.safetensors.index.json", "config.json", "generation_config.json")
+EXPORT_GGUF = "scripts/environments/mference_assistant/export_gguf.py"
 CPU_TESTS = [
     "tests/cpu/conventions",
     "tests/cpu/config/test_script_help.py",
@@ -101,9 +96,8 @@ gguf_image = (
         f"pip install -r {LLAMA_CPP}/requirements/requirements-convert_hf_to_gguf.txt",
     )
     .env({"HF_HOME": f"{RUNS}/hf"})
+    .add_local_file(REPO / EXPORT_GGUF, f"/{EXPORT_GGUF}")
 )
-with gguf_image.imports():
-    from huggingface_hub import snapshot_download
 general_image = (
     modal.Image.debian_slim(python_version="3.12")
     .pip_install(f"lm-eval[api,ifeval]=={LM_EVAL_VERSION}")
@@ -270,24 +264,6 @@ def sft(model: str = "Qwen/Qwen3.5-4B", run_name: str = "qwen3.5-4b-sft") -> int
     return code
 
 
-def _merge_pairs(tokenizer: dict) -> list[tuple[str, ...]]:
-    return [tuple(merge.split(" ", 1)) if isinstance(merge, str) else tuple(merge) for merge in tokenizer["merges"]]
-
-
-def _require_same_vocabulary(checkpoint: pathlib.Path, base: pathlib.Path) -> None:
-    """Raises unless the two ``tokenizer.json`` files hold the same vocabulary and merges, and every added token of
-    ``base`` sits at the same id in ``checkpoint`` (transformers 5 appends unused audio tokens past them)."""
-    trained, reference = json.loads(checkpoint.read_text()), json.loads(base.read_text())
-    added = {token["id"]: token["content"] for token in trained["added_tokens"]}
-    missing = [token for token in reference["added_tokens"] if added.get(token["id"]) != token["content"]]
-    if trained["model"]["vocab"] != reference["model"]["vocab"] or _merge_pairs(trained["model"]) != _merge_pairs(
-        reference["model"]
-    ):
-        raise ValueError(f"{checkpoint} has another vocabulary than {base}: pass the tokenizer it was trained with")
-    if missing:
-        raise ValueError(f"{checkpoint} lacks {len(missing)} added tokens of {base}, first {missing[0]['content']!r}")
-
-
 @app.function(image=gguf_image, volumes={RUNS: volume}, secrets=[HF_SECRET], cpu=16.0, memory=65536, timeout=2 * 3600)
 def export_gguf(
     model: str = "Qwen/Qwen3.5-4B",
@@ -295,39 +271,14 @@ def export_gguf(
     quant: str = "Q4_K_M",
     tokenizer_from: str = "Qwen/Qwen3.5-4B",
 ) -> str:
-    """Converts ``model`` (a Hub id, or a checkpoint directory on the volume) to GGUF with llama.cpp's converter and
-    quantizer at ``LLAMA_CPP_TAG``, the tokenizer files taken from ``tokenizer_from``; writes
-    ``<run name>/gguf/<run name>-<quant>.gguf`` beside its ``.sha256`` and returns the GGUF's path. The MTP head is left
-    out (``--no-mtp``), as training neither loads nor updates it. Raises if the vocabularies differ."""
-    source = (
-        pathlib.Path(model)
-        if model.startswith("/")
-        else pathlib.Path(snapshot_download(model, allow_patterns=list(WEIGHT_FILES + TOKENIZER_FILES)))
-    )
-    base = pathlib.Path(snapshot_download(tokenizer_from, allow_patterns=list(TOKENIZER_FILES)))
-    _require_same_vocabulary(source / "tokenizer.json", base / "tokenizer.json")
-    staged = pathlib.Path("/tmp/model")
-    staged.mkdir()
-    for path in source.iterdir():
-        if any(path.match(pattern) for pattern in WEIGHT_FILES):
-            (staged / path.name).symlink_to(path)
-    for name in TOKENIZER_FILES:
-        if (base / name).exists():
-            shutil.copy(base / name, staged / name)
-    full = pathlib.Path("/tmp") / f"{run_name}-BF16.gguf"
+    """Converts ``model`` (a Hub id, or a checkpoint directory on the volume) to GGUF with export_gguf.py at
+    ``LLAMA_CPP_TAG``, the tokenizer files taken from ``tokenizer_from``; writes ``<run name>/gguf/<run name>-<quant>.gguf``
+    beside its ``.sha256`` and returns the GGUF's path."""
+    target = pathlib.Path(RUNS) / run_name / "gguf" / f"{run_name}-{quant}.gguf"
     subprocess.run(
-        [sys.executable, f"{LLAMA_CPP}/convert_hf_to_gguf.py", str(staged), "--outtype", "bf16", "--no-mtp",
-         "--outfile", str(full)],
+        [sys.executable, f"/{EXPORT_GGUF}", "--model", model, "--out", str(target), "--quant", quant,
+         "--tokenizer-from", tokenizer_from, "--llama-cpp", LLAMA_CPP],
         check=True,
     )  # fmt: skip
-    out = pathlib.Path(RUNS) / run_name / "gguf"
-    out.mkdir(parents=True, exist_ok=True)
-    target = out / f"{run_name}-{quant}.gguf"
-    subprocess.run([f"{LLAMA_CPP}/build/bin/llama-quantize", str(full), str(target), quant], check=True)
-    digest = hashlib.sha256()
-    with target.open("rb") as handle:
-        while chunk := handle.read(1 << 24):
-            digest.update(chunk)
-    target.with_name(target.name + ".sha256").write_text(f"{digest.hexdigest()}  {target.name}\n")
     volume.commit()
     return str(target)

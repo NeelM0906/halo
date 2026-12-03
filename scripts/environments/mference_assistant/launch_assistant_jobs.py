@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Hugging Face Jobs launches for mference_assistant: the eval of a model (vLLM and the evaluator in one job), the
-general lm-eval check (vLLM and lm-eval in one job), the SFT cold start, and Async GRPO (a vLLM job and a trainer job
-in one network group).
+general lm-eval check (vLLM and lm-eval in one job), the SFT cold start, Async GRPO (a vLLM job and a trainer job
+in one network group), and the GGUF export of a checkpoint for llama.cpp runtimes (a CPU job).
 
 Every job runs this checkout's committed code, not the Halo the image bakes: ``git archive HEAD`` is staged into a
 directory that ``hf jobs run -v`` uploads, and each job copies it over ``/workspace`` (the vLLM job reads it from
@@ -47,6 +47,16 @@ BUILD_DATA = f"python scripts/environments/mference_assistant/build_assistant_da
 BUILD_MULTITASK_DATA = f"python scripts/environments/mference_assistant/build_multitask_dataset.py --out {DATA_DIR}"
 TOOL_SERVING = "--enable-auto-tool-choice --tool-call-parser qwen3_xml --reasoning-parser qwen3"
 LM_EVAL = "lm-eval[api,ifeval]==0.4.13"
+# llama.cpp release whose converter knows Qwen3.5 (Qwen3_5ForConditionalGeneration); assistant_modal_app.py pins the same.
+LLAMA_CPP_TAG = "b12485"
+GGUF_IMAGE = "python:3.12-slim-bookworm"
+LLAMA_CPP_BUILD = (
+    "apt-get update -qq && apt-get install -y -qq git cmake build-essential > /dev/null && "
+    f"git clone -q --depth 1 --branch {LLAMA_CPP_TAG} https://github.com/ggml-org/llama.cpp /llama.cpp && "
+    "cmake -S /llama.cpp -B /llama.cpp/build -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF > /dev/null && "
+    "cmake --build /llama.cpp/build --target llama-quantize -j $(nproc) > /dev/null && "
+    "pip install -q -r /llama.cpp/requirements/requirements-convert_hf_to_gguf.txt"
+)
 # Generative tasks only, since a chat endpoint returns no log-likelihoods: instruction following and grade-school math.
 GENERAL_TASKS = "ifeval,gsm8k_cot_llama"
 # The vLLM image bakes both in; stated anyway, as Halo's own HF Jobs recipe does, so the weight-sync routes and the
@@ -71,7 +81,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Launch mference_assistant eval, general check, SFT or GRPO on Hugging Face Jobs."
     )
-    parser.add_argument("job", choices=("eval", "general", "sft", "grpo"), help="Which launch to build.")
+    parser.add_argument("job", choices=("eval", "general", "sft", "grpo", "gguf"), help="Which launch to build.")
     parser.add_argument("--namespace", required=True, help="Your Hugging Face user or organization.")
     parser.add_argument(
         "--bucket", default="halo-runs", help="Storage bucket mounted at /outputs (default: %(default)s)."
@@ -90,6 +100,15 @@ def parse_args() -> argparse.Namespace:
         default="rtx-pro-6000",
         help="GPU flavor of the training jobs: an h100 or h200 flavor trains on the Hopper image with "
         "FlashAttention-2, any other on the Blackwell image with SDPA (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--export-flavor", default="cpu-upgrade", help="CPU flavor of the GGUF export job (default: %(default)s)."
+    )
+    parser.add_argument("--quant", default="Q4_K_M", help="GGUF: llama-quantize type (default: %(default)s).")
+    parser.add_argument(
+        "--tokenizer-from",
+        default="Qwen/Qwen3.5-4B",
+        help="GGUF: Hub id whose tokenizer files the converter reads (default: %(default)s).",
     )
     parser.add_argument("--timeout", default="4h", help="Job timeout, as hf jobs reads it (default: %(default)s).")
     parser.add_argument(
@@ -288,6 +307,14 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
                 evaluate += f" {flag} {shlex.quote(str(value))}"
         script = _with_server(args, model, out, evaluate)
         return [_job(args, f"mference-eval-{label}", VLLM_IMAGE, _shell(script), stage)]
+    if args.job == "gguf":
+        export = (
+            "python /overlay/scripts/environments/mference_assistant/export_gguf.py "
+            f"--model {model} --out {out}/gguf/{shlex.quote(f'{args.run_name}-{args.quant}.gguf')} "
+            f"--quant {shlex.quote(args.quant)} --tokenizer-from {shlex.quote(args.tokenizer_from)} --llama-cpp /llama.cpp"
+        )
+        script = f"{LLAMA_CPP_BUILD} && {export}"
+        return [_job(args, f"mference-gguf-{label}", GGUF_IMAGE, _shell(script), stage, flavor=args.export_flavor)]
     if args.job == "general":
         general = f"{out}/general"
         # lm-eval sends no chat_template_kwargs, so the server's defaults set the thinking mode; its few-shot turns
