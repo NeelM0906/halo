@@ -1,0 +1,9 @@
+inkling2-mini-sft-lora-1gpu: base db5cca3f2f52, head a4a89f87b36e
+point                    base tokens/s/GPU   head tokens/s/GPU  speedup  base GiB  head GiB  checks
+seq 1k, batch 1                    1,152.8             1,315.4    1.141      53.6      52.7  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 4k, batch 1                    2,678.8             4,287.4    1.600      66.7      63.1  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 8k, batch 1                    2,736.4             4,358.7    1.593      84.2      76.9  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+gain (geometric mean over 3 of 3 points): 1.428 (+42.8%, 3 points outside noise)
+
+No result block:
+- --points left out 1024xmax, 2048x1, 2048xmax, 4096xmax, 8192xmax, 16384x1, 16384xmax, 32768x1, 32768xmax; the result block reports every point of the row
