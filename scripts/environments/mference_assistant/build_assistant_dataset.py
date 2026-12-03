@@ -21,7 +21,7 @@ from mference_assistant.tasks.leakage import is_clean, report
 
 # How many times each kind's train rows appear in the GRPO mix. Restraint (asking, abstaining, ignoring page text) is
 # rare next to tasks that reward acting, and a GRPO run on the plain mix unlearned it.
-MIXED_REPEATS = {"clarify": 3, "abstain": 2, "injection": 2}
+MIXED_REPEATS = {"clarify": 2, "abstain": 2, "injection": 2}
 # Endings for the GRPO mix's extra copies of the errands whose page pre-ticks an extra: the base model never unticks
 # one unprompted, so no rollout group on those errands scores the untick until a request names it.
 UNTICK_HINTS = (
