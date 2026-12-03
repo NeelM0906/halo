@@ -7,11 +7,13 @@
 #
 # Data (deterministic at pinned dataset revisions, overlap-checked; data/ is gitignored):
 #   python scripts/environments/mference_assistant/build_multitask_dataset.py --out data/mference_assistant
-# HF Jobs (one H200 serves, two RTX PRO 6000 train; the launcher builds the data in the trainer job):
+# HF Jobs (two RTX PRO 6000 serve at TP=2, two train: HF Jobs places no H200 beside an rtx-pro-6000x2, and the
+# PCIe pair needs vLLM's custom all-reduce off; the launcher builds the data in the trainer job):
 #   python scripts/environments/mference_assistant/launch_assistant_jobs.py grpo --namespace <hf user> \
 #     --data multitask --recipe mference_assistant/recipes/grpo-qwen3.6-35b-a3b-whitecircle.yaml \
 #     --model Qwen/Qwen3.6-35B-A3B --chat-template jinja-templates/qwen3/qwen3.6-reasoning-effort.jinja \
-#     --max-model-len 65536 --vllm-arg='--moe-backend triton' --train-flavor rtx-pro-6000x2 --nproc 2 \
+#     --max-model-len 65536 --vllm-arg='--moe-backend triton --tensor-parallel-size 2 --disable-custom-all-reduce' \
+#     --flavor rtx-pro-6000x2 --train-flavor rtx-pro-6000x2 --nproc 2 --hf-home /tmp/hf \
 #     --secret WHITECIRCLE_API_KEY --run-name <run>
 # Score checkpoints with the baseline's flags (competition/results/qwen3.6-35b-a3b-think-baseline) after merging the
 # adapter (scripts/after_training/merge_peft_adapters.py).
@@ -70,8 +72,9 @@ rollout_temperature: 1.0             # on-policy; the trainer scores at this tem
 rollout_top_p: 1.0
 rollout_max_tokens: 4096             # per turn, reasoning included: the baseline thinks ~100 tokens a turn
 rollout_max_episode_tokens: 16384
-request_timeout: 600.0
-episode_timeout: 1800
+request_timeout: 300.0               # 4 tries + backoff stay under the 1800s NCCL watchdog
+rollout_connection_timeout: 3600.0   # the server loads 70 GB of weights before its first /health answer
+episode_timeout: 1200                # below 80% of the watchdog: a straggler fails its row, not the step
 
 # --- Dataset ---
 dataset:

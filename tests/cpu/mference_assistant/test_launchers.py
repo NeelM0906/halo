@@ -25,6 +25,7 @@ def _args(job: str, **overrides) -> argparse.Namespace:
         "flavor": "h200",
         "train_flavor": "rtx-pro-6000",
         "timeout": "4h",
+        "hf_home": "/outputs/hf",
         "nproc": 1,
         "chat_template": launch.TEMPLATE,
         "max_model_len": 32768,
@@ -191,6 +192,15 @@ def test_general_installs_lm_eval_before_serving_and_sets_the_thinking_default()
     assert '"enable_thinking": false' in _script(off) and "--gen_kwargs" not in _script(off)
 
 
+def test_ranks_of_one_trainer_share_one_ray_head():
+    _, single = launch.build_jobs(_args("grpo"), "/stage")
+    assert "ray start" not in _script(single) and "--ray_address" not in _script(single)
+    _, trainer = launch.build_jobs(_args("grpo", nproc=2, train_flavor="rtx-pro-6000x2"), "/stage")
+    script = _script(trainer)
+    assert script.index(launch.RAY_HEAD) < script.index("torchrun --nproc_per_node=2")
+    assert launch.RAY_ADDRESS in script.split("train_assistant_grpo.py", 1)[1]
+
+
 def test_nproc_sets_the_trainer_process_count():
     _, trainer = launch.build_jobs(_args("grpo", nproc=4, train_flavor="rtx-pro-6000x4"), "/stage")
     assert "torchrun --nproc_per_node=4 scripts/environments/mference_assistant/train_assistant_grpo.py" in _script(
@@ -230,6 +240,12 @@ def test_grpo_trainer_builds_the_dataset_its_data_option_names():
     script = _script(trainer)
     assert launch.BUILD_MULTITASK_DATA in script and launch.BUILD_DATA not in script
     assert script.index(launch.BUILD_MULTITASK_DATA) < script.index("torchrun")
+
+
+@pytest.mark.parametrize("job", ["eval", "general", "sft", "grpo"])
+def test_hf_home_reaches_every_job(job):
+    for command in launch.build_jobs(_args(job, hf_home="/tmp/hf"), "/stage"):
+        assert "HF_HOME=/tmp/hf" in command and "HF_HOME=/outputs/hf" not in command
 
 
 if __name__ == "__main__":

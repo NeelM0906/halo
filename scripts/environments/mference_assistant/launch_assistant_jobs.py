@@ -40,6 +40,10 @@ GENERAL_TASKS = "ifeval,gsm8k_cot_llama"
 # The vLLM image bakes both in; stated anyway, as Halo's own HF Jobs recipe does, so the weight-sync routes and the
 # grammar-free sampling the trainer's preflight requires never depend on the platform keeping image env.
 SYNC_SERVER_ENV = ("VLLM_SERVER_DEV_MODE=1", "VLLM_ENFORCE_STRICT_TOOL_CALLING=0")
+# Ranks of one trainer join one Ray head: two ranks each starting a local instance at once wedged one rank's
+# ray.init on HF Jobs. Actors wait on HTTP, so the logical CPU count oversubscribes the cores to place the pool.
+RAY_HEAD = "ray start --head --port=6379 --num-cpus=$((4 * $(nproc))) --include-dashboard=false --disable-usage-stats"
+RAY_ADDRESS = "--ray_address=127.0.0.1:6379"
 WEIGHT_SYNC_SERVING = (
     '--weight-transfer-config \'{"backend": "nccl"}\' --return-tokens-as-token-ids '
     "--logprobs-mode processed_logprobs --enable-prefix-caching"
@@ -70,6 +74,12 @@ def parse_args() -> argparse.Namespace:
         help="Blackwell GPU flavor of the training jobs (default: %(default)s).",
     )
     parser.add_argument("--timeout", default="4h", help="Job timeout, as hf jobs reads it (default: %(default)s).")
+    parser.add_argument(
+        "--hf-home",
+        default="/outputs/hf",
+        help="HF_HOME of every job: the bucket's shared cache, or a local path such as /tmp/hf, where a large model "
+        "downloads from the Hub faster than the bucket mount reads it (default: %(default)s).",
+    )
     parser.add_argument(
         "--nproc",
         type=int,
@@ -200,7 +210,7 @@ def _job(
     spec += [
         "--secrets", "HF_TOKEN",
         "-e", "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True",
-        "-e", "HF_HOME=/outputs/hf",
+        "-e", f"HF_HOME={args.hf_home}",
         "-v", f"{stage}:/overlay:ro",
         "-v", f"hf://buckets/{args.namespace}/{args.bucket}:/outputs",
         image, "--", *command,
@@ -303,11 +313,12 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     group = f"mference-grpo-{label}"
     server = f"{_serve(args, model)} {WEIGHT_SYNC_SERVING}"
     build = BUILD_DATA if args.data == "assistant" else BUILD_MULTITASK_DATA
+    ray = (f"{RAY_HEAD} && ", f" {RAY_ADDRESS}") if args.nproc > 1 else ("", "")
     trainer = (
-        f"{_TO_WORKSPACE} && {build} && torchrun --nproc_per_node={args.nproc} "
+        f"{_TO_WORKSPACE} && {build} && {ray[0]}torchrun --nproc_per_node={args.nproc} "
         f"scripts/environments/mference_assistant/train_assistant_grpo.py {shlex.quote(args.recipe)} "
         f"--model_name_or_path={model} --rollout_server_url=http://${{HF_NETWORK_GROUP_PREFIX}}vllm:8000 "
-        f"--output_dir={out}/grpo {template} {TRAIN_ATTENTION}{overrides}"
+        f"--output_dir={out}/grpo {template} {TRAIN_ATTENTION}{ray[1]}{overrides}"
     )
     return [
         _job(args, f"{group}-vllm", VLLM_IMAGE, _shell(server), stage, group=group, alias="vllm", env=SYNC_SERVER_ENV),
