@@ -1,0 +1,68 @@
+# Offline GRPO: thinkingmachines/Inkling-2-Mini on mference_assistant turn-level groups, LoRA r16 on the text
+# attention, one B200 at EP1. Halo refuses online and environmental GRPO on Mini (no engine Halo pins serves its
+# adapters), so the policy samples on upstream vLLM's Inkling 2 build and trains here.
+#
+# Data: every row is a conversation prefix and 4 single assistant turns sampled from it, each scored by playing the
+# episode to its end (mference_assistant/offline_grpo.py). A completion is never a tool reply, so no token the policy
+# did not sample trains:
+#   python scripts/environments/mference_assistant/generate_offline_grpo.py --base-url <vLLM>/v1 \
+#     --model thinkingmachines/Inkling-2-Mini --thinking default --carry-reasoning \
+#     --tasks data/mference_assistant/train_mixed.jsonl --out data/offline-grpo-inkling2-mini
+# Train (on Modal: assistant_modal_app.py::train_inkling):
+#   PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/grpo/offline.py \
+#     mference_assistant/recipes/offline-grpo-inkling2-mini.yaml
+# Serve the result: scripts/environments/mference_assistant/export_inkling_adapter.py <checkpoint> <adapter dir>.
+# The model, LoRA targets, pad token and checkpointing follow examples/sft/inkling2/inkling2-mini-1gpu-lora.yaml.
+
+# --- Model ---
+model_name_or_path: thinkingmachines/Inkling-2-Mini
+pad_token: "<|endoftext|>"  # the release's tokenizer names no pad token, and offline GRPO pads its prompts
+moe_balancing: none         # the experts are frozen
+
+# --- LoRA (r16 on the text tower's attention; the vision tower's also names q/k/v_proj) ---
+use_peft: true
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|relative_position_bias|o_proj)\.linear'
+
+# --- Dataset ---
+dataset:
+- data/offline-grpo-inkling2-mini/rows.jsonl
+tools_field: tools                # each row's tool schemas, as the sampling server was sent them
+
+# --- Offline GRPO ---
+advantage_method: quantile_norm
+loss_type: dapo
+drop_degenerate_groups: true      # a group whose turns all scored alike carries no advantage
+kl_beta: 0.05                     # k3 KL to the adapter-free base, which anchors general ability
+initial_min_log_prob: -0.5        # schedules to min_log_prob (-3.0)
+max_prompt_length: null           # a cut prompt would lose its system turn; rows are sized at sampling
+max_completion_length: 4096       # the sampling cap per turn
+use_chunked_grpo_logprobs: true   # 201k-entry vocabulary
+
+# --- Training ---
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 16   # four groups of four turns per optimizer step
+num_train_epochs: 1.0
+learning_rate: 2.0e-05
+lr_scheduler_type: cosine
+warmup_steps: 5
+max_grad_norm: 1.0
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+seed: 42
+
+# --- Output ---
+output_dir: checkpoints/offline-grpo-inkling2-mini
+save_strategy: steps
+save_steps: 25
+save_total_limit: 4
+save_only_model: true
+eval_strategy: "no"
+logging_steps: 1
+logging_first_step: true
+report_to: none
+remove_unused_columns: false
+dataloader_drop_last: true

@@ -48,7 +48,8 @@ class _LocalServer(ThreadingHTTPServer):
 
 class MockServer:
     """Plays a policy over Chat Completions. ``oracle`` replays each task's oracle plan; ``send`` calls send_mail on
-    a made-up draft and then answers; ``markup`` writes its call into the text; ``busy`` answers 503 once first."""
+    a made-up draft and then answers; ``markup`` writes its call into the text; ``mixed`` plays ``markup`` on the
+    first turn of a request with an odd seed and ``oracle`` otherwise; ``busy`` answers 503 once first."""
 
     def __init__(self, policy: str):
         self.policy = policy
@@ -75,7 +76,7 @@ class MockServer:
         made = sum(1 for message in messages if message["role"] == "assistant")
         if self.policy == "send" and made == 0:
             return {"content": "", "tool_calls": [_wire("send_mail", {"draft_id": "draft-1"})]}
-        if self.policy == "markup":
+        if self.policy == "markup" or (self.policy == "mixed" and made == 0 and body["seed"] % 2):
             return {"content": "<tool_call>\n<function=list_events>\n</function>\n</tool_call>"}
         oracle, _ = solve(task, build_toolset(STAGES[task["split"]].surfaces))
         turns = [message for message in oracle[2:] if message["role"] == "assistant"]

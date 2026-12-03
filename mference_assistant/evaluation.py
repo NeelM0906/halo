@@ -4,9 +4,11 @@ Standard library only, so it runs on a Mac against a local server as well as bes
 
 from __future__ import annotations
 
+import argparse
 import http.client
 import json
 import logging
+import os
 import pathlib
 import statistics
 import time
@@ -47,6 +49,66 @@ class EndpointConfig:
     timeout: float = 300.0
     max_retries: int = 3
     extra_body: dict = field(default_factory=dict)
+
+
+def add_endpoint_arguments(parser: argparse.ArgumentParser) -> None:
+    """The flags that say where a policy is served and how to sample it, read back by :func:`build_endpoint_config`;
+    ``--max-turns`` defaults to ``None``, the split's own budget."""
+    parser.add_argument("--base-url", required=True, help="OpenAI-compatible base URL, e.g. http://localhost:8000/v1.")
+    parser.add_argument("--model", required=True, help="Model name the endpoint serves.")
+    parser.add_argument(
+        "--api-key",
+        default=os.environ.get("OPENAI_API_KEY", "local"),
+        help="Bearer token for the endpoint (default: $OPENAI_API_KEY, else 'local').",
+    )
+    parser.add_argument("--temperature", type=float, default=0.6, help="Sampling temperature (default: %(default)s).")
+    parser.add_argument("--top-p", type=float, default=0.95, help="Nucleus sampling cut (default: %(default)s).")
+    parser.add_argument("--max-tokens", type=int, default=4096, help="Completion cap per turn (default: %(default)s).")
+    parser.add_argument(
+        "--max-turns", type=int, default=None, help="Model turns per episode (default: the split's budget, 12 or 20)."
+    )
+    parser.add_argument(
+        "--thinking",
+        choices=("on", "off", "default"),
+        default="off",
+        help="chat_template_kwargs.enable_thinking: on, off, or leave the server default (default: %(default)s).",
+    )
+    parser.add_argument("--reasoning-effort", default=None, help="Send reasoning_effort (e.g. low) when set.")
+    parser.add_argument(
+        "--carry-reasoning", action="store_true", help="Send each turn's reasoning_content back in the history."
+    )
+    parser.add_argument(
+        "--extra-body", default="{}", help='JSON merged into every request, e.g. \'{"top_k": 20, "min_p": 0}\'.'
+    )
+    parser.add_argument("--timeout", type=float, default=300.0, help="Seconds per request (default: %(default)s).")
+    parser.add_argument(
+        "--wait-for-server",
+        type=float,
+        default=0.0,
+        help="Seconds to wait for the endpoint's /models to answer before starting; 0 = do not wait.",
+    )
+    parser.add_argument(
+        "--server-exit-file",
+        type=pathlib.Path,
+        default=None,
+        help="While waiting, stop at once if this file appears (the launcher writes the server's exit code to it).",
+    )
+
+
+def build_endpoint_config(args: argparse.Namespace) -> EndpointConfig:
+    return EndpointConfig(
+        base_url=args.base_url,
+        model=args.model,
+        api_key=args.api_key,
+        temperature=args.temperature,
+        top_p=args.top_p,
+        max_tokens=args.max_tokens,
+        thinking={"on": True, "off": False, "default": None}[args.thinking],
+        reasoning_effort=args.reasoning_effort,
+        carry_reasoning=args.carry_reasoning,
+        timeout=args.timeout,
+        extra_body=json.loads(args.extra_body),
+    )
 
 
 class EndpointError(RuntimeError):
@@ -144,6 +206,7 @@ class EpisodeResult:
     format_errors: int = 0
     markup_turns: int = 0
     length_cuts: int = 0
+    tool_errors: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
     request_seconds: list[float] = field(default_factory=list)
@@ -163,6 +226,7 @@ class EpisodeResult:
             "format_errors": self.format_errors,
             "markup_turns": self.markup_turns,
             "length_cuts": self.length_cuts,
+            "tool_errors": self.tool_errors,
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
             "request_seconds": [round(value, 3) for value in self.request_seconds],
@@ -199,18 +263,47 @@ def _assistant_turn(message: dict, carry_reasoning: bool) -> tuple[dict, list[di
     return turn, calls
 
 
+def replay_calls(task: dict, toolset: Toolset, messages: list[dict]) -> dict:
+    """The world after the tool calls of ``messages`` replay on a fresh one. Raises when a replayed call answers
+    differently from the transcript, since the task's world is then not the one sampled."""
+    world = build_episode_world(task["world"])
+    replies = iter([message["content"] for message in messages if message["role"] == "tool"])
+    for message in messages:
+        for call in message.get("tool_calls") or []:
+            text = toolset.execute(world, call["function"]["name"], call["function"]["arguments"])
+            if text != next(replies, None):
+                raise ValueError(
+                    f"{task['id']}: replaying {call['function']['name']} gave a different reply than the transcript; "
+                    "rescore against the task rows the episodes were sampled on"
+                )
+    return world
+
+
 def run_episode(
-    task: dict, task_index: int, seed: int, toolset: Toolset, client: ChatClient, max_turns: int, partial_credit: bool
+    task: dict,
+    task_index: int,
+    seed: int,
+    toolset: Toolset,
+    client: ChatClient,
+    max_turns: int,
+    partial_credit: bool,
+    prefix: list[dict] | None = None,
 ) -> EpisodeResult:
     """One episode, ended by a reply without tool calls or by ``max_turns``. A cut or failed request ends it
-    without a final answer, which grades 0."""
-    world = build_episode_world(task["world"])
-    messages = opening_messages(task, world, toolset)
+    without a final answer, which grades 0. ``prefix``, a transcript of the task cut before one of its assistant turns,
+    resumes the episode there: its calls replay on a fresh world and its assistant turns count toward ``max_turns``."""
+    if prefix is None:
+        world = build_episode_world(task["world"])
+        messages = opening_messages(task, world, toolset)
+    else:
+        world = replay_calls(task, toolset, prefix)
+        messages = list(prefix)
     result = EpisodeResult(task["id"], task["family"], task["kind"], list(task["surfaces"]), seed)
     tools = toolset.openai_tools()
     completed = False
+    first_turn = sum(message["role"] == "assistant" for message in messages)
     try:
-        for turn in range(max_turns):
+        for turn in range(first_turn, max_turns):
             response, seconds = client.complete(messages, tools, request_seed(seed, task_index, turn))
             result.request_seconds.append(seconds)
             usage = response.get("usage") or {}
@@ -240,6 +333,7 @@ def run_episode(
         result.error = str(error)
     trace = world["session"]["trace"]
     result.tool_calls = len(trace)
+    result.tool_errors = sum(not record["ok"] for record in trace)
     result.format_errors += sum(record["error"] in FORMAT_ERRORS for record in trace)
     result.grade = grade(task, world, messages, toolset.names, partial_credit=partial_credit, completed=completed)
     result.messages = messages
@@ -248,18 +342,8 @@ def run_episode(
 
 def regrade(result: EpisodeResult, task: dict, toolset: Toolset, partial_credit: bool = True) -> Grade:
     """Grades a stored episode again under ``task``'s current checks: replays its tool calls on a fresh world and
-    grades what they left, so a corrected check rescores old transcripts without sampling them again. Raises when a
-    replayed call answers differently from the transcript, since the task's world is then not the one sampled."""
-    world = build_episode_world(task["world"])
-    replies = iter([message["content"] for message in result.messages if message["role"] == "tool"])
-    for message in result.messages:
-        for call in message.get("tool_calls") or []:
-            text = toolset.execute(world, call["function"]["name"], call["function"]["arguments"])
-            if text != next(replies, None):
-                raise ValueError(
-                    f"{result.task_id} seed {result.seed}: replaying {call['function']['name']} gave a different reply "
-                    "than the transcript; rescore against the task rows the episodes were sampled on"
-                )
+    grades what they left, so a corrected check rescores old transcripts without sampling them again."""
+    world = replay_calls(task, toolset, result.messages)
     return grade(task, world, result.messages, toolset.names, partial_credit, result.grade.completed)
 
 

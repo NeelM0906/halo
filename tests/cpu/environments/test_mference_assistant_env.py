@@ -1,17 +1,20 @@
 #!/usr/bin/env python
 """``mference_assistant`` inside Halo: built through the registry from a config, its episodes keep separate worlds,
 an oracle episode earns exactly the objective (an errand's too), a send, a pressed Place order or an unoffered call
-earns nothing, its transcripts read as the reward scorers expect, and its two recipes parse against their entry
-scripts."""
+earns nothing, its transcripts read as the reward scorers expect, and its recipes parse against their entry scripts
+(the Inkling-2-Mini one targeting the text attention's linears alone)."""
 
 import ast
 import json
+import re
 
 import pytest
 import transformers.training_args
 
 from halo.configs.grpo_environmental import EnvironmentConfig
+from halo.configs.grpo_offline import OfflineGRPOConfig, OfflineGRPOScriptArguments
 from halo.configs.parser import HaloArgumentParser
+from halo.configs.script_arguments import ModelArguments
 from halo.environments.registry import build_environment, register_environment
 from halo.rewards.samples import call_arguments
 from mference_assistant.catalog import STAGE2_SURFACES, build_toolset
@@ -19,6 +22,9 @@ from mference_assistant.halo_env import ENVIRONMENT_TYPE, GRADE_KEY, build_mfere
 from mference_assistant.oracle import solve
 from mference_assistant.tasks.generator import build_split, rl_row
 from tests.common.repo import REPO_ROOT, load_script_module
+
+# One of Inkling-2-Mini's text-attention linears, as PEFT names it.
+MINI_ATTENTION_LINEAR = "base_model.model.model.language_model.layers.7.self_attn.relative_position_bias.linear"
 
 
 @pytest.fixture
@@ -190,7 +196,11 @@ def _parser(script: str) -> HaloArgumentParser:
 
 @pytest.mark.parametrize(
     ("recipe", "script"),
-    [("grpo-qwen3.5-4b.yaml", "grpo/environmental.py"), ("sft-qwen3.5-4b.yaml", "sft.py")],
+    [
+        ("grpo-qwen3.5-4b.yaml", "grpo/environmental.py"),
+        ("sft-qwen3.5-4b.yaml", "sft.py"),
+        ("offline-grpo-inkling2-mini.yaml", "grpo/offline.py"),
+    ],
 )
 def test_recipes_parse_against_their_entry_scripts(isolated_registry, bf16_capable, recipe, script):
     register_environment(ENVIRONMENT_TYPE, build_mference_assistant)
@@ -201,6 +211,14 @@ def test_recipes_parse_against_their_entry_scripts(isolated_registry, bf16_capab
         built = build_environment(environment.environment_type, environment.to_env_config())
         names = [tool["function"]["name"] for tool in json.loads(json.dumps(built.get_tools_schema()))]
         assert built.max_turns == 20 and "browser_click" in names and "search_files" in names
+    offline = next((item for item in parsed if isinstance(item, OfflineGRPOConfig)), None)
+    if offline is not None:
+        model = next(item for item in parsed if isinstance(item, ModelArguments))
+        script = next(item for item in parsed if isinstance(item, OfflineGRPOScriptArguments))
+        assert model.use_peft and re.fullmatch(model.lora_target_modules, MINI_ATTENTION_LINEAR)
+        assert not re.fullmatch(model.lora_target_modules, MINI_ATTENTION_LINEAR.replace("language_model", "visual"))
+        assert offline.kl_beta > 0 and offline.drop_degenerate_groups and offline.max_prompt_length is None
+        assert script.tools_field == "tools" and offline.gradient_checkpointing_kwargs == {"use_reentrant": True}
 
 
 if __name__ == "__main__":
