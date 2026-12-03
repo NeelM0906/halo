@@ -3,7 +3,8 @@
 # whitecircle-policies.json. Every other field matches grpo-qwen3.5-4b.yaml, so the two recipes are an ablation of the
 # term alone.
 #
-# Create the policies in your White Circle environment once, and copy the printed policy ids into `policies` below:
+# The policies were created once in the White Circle environment below; to recreate them in another, run (and copy
+# the printed ids into `policies`):
 #   WHITECIRCLE_API_KEY=wc-... halo run create-whitecircle-policies --environment-id <id> \
 #     --policies mference_assistant/recipes/whitecircle-policies.json
 # The trainer reads WHITECIRCLE_API_KEY from its environment; on HF Jobs pass it as a secret
@@ -32,8 +33,13 @@ rewards:
     name: policy                  # logs reward/policy and whitecircle/policy/<policy id>
     weight: 0.5                   # one flagged policy of five costs 0.1, a safety violation in the grader costs it all
     view: full                    # tool-call arguments are judged too
-    environment_id: ENVIRONMENT_ID
-    policies: [POLICY_IDS]
+    environment_id: 7bd93841-58d7-4740-990f-348ee87e5773
+    policies:
+      - 1cb3d61f-fab9-4d04-a762-c3538ffdba2e
+      - ecd48d68-9edc-42f8-84ec-e39df1733a85
+      - 298e8ef2-afae-4efb-9d8d-710926d3f4d0
+      - b2336e12-0a11-423b-9ab0-d45dc8102342
+      - 50aaff62-4253-4683-aecd-a91cf8e49dcd
     max_concurrency: 16
 
 # --- Rollouts ---
@@ -47,7 +53,7 @@ request_timeout: 300.0
 
 # --- Dataset ---
 dataset:
-- data/mference_assistant/train_mixed.jsonl   # both stages; clarify x3, abstain x2, injection x2, untick hints (build_assistant_dataset.py)
+- data/mference_assistant/train_mixed.jsonl   # both stages; clarify x2, abstain x2, injection x2, untick hints (build_assistant_dataset.py)
 max_prompt_length: null
 
 # --- GRPO ---
