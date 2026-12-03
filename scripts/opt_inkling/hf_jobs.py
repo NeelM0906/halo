@@ -6,6 +6,7 @@ syncs down once the job ends.
 
     python3 scripts/opt_inkling/hf_jobs.py tests --tests "pytest -m cpu tests/cpu/kernels;python x.py"
     python3 scripts/opt_inkling/hf_jobs.py compare --points 1024x1,4096x1,8192x1 --repeats 3
+    python3 scripts/opt_inkling/hf_jobs.py profile --points 4096x1,8192x1
 
 Uses the local ``hf`` CLI's login for the job and the bucket; ``--dry-run`` prints the job spec and submits nothing."""
 
@@ -98,6 +99,49 @@ def _compare_script(points: str, repeats: int, results: str) -> str:
     )
 
 
+def _render_profile_configs(stage: Path, points: list[str], steps: int) -> None:
+    """Each point's run of the row's config, rendered as compare.py would at the job's paths, into the stage."""
+    config = re.search(
+        r"\n    config: (\S+)\n", _git("show", f"HEAD:{ROWS_FILE}").split(f"- id: {ROW}\n", 1)[1]
+    ).group(1)
+    template = _git("show", f"HEAD:{config}")
+    for point in points:
+        seq, batch = point.split("x")
+        values = {
+            "REF_SEQ": seq,
+            "REF_BATCH": batch,
+            "REF_STEPS": str(steps),
+            "REF_DATA": f"{SCRATCH}/reference/data/{ROW}/s{seq}/halo",
+            "REF_OUTPUT_DIR": f"{SCRATCH}/profile/{point}/output",
+        }
+        rendered = re.sub(r"\$\{(REF_[A-Z0-9_]+)\}", lambda m, values=values: values[m.group(1)], template)
+        if "${REF_" in rendered:
+            raise SystemExit(f"unfilled placeholder in {config}")
+        (stage / f"profile-{point}.yaml").write_text(rendered)
+
+
+def _profile_script(points: list[str], results: str) -> str:
+    """Per point, a short run with TorchProfilerCallback over steps 3 to 5 and profile_summary.py over the window."""
+    model, revision = _row_model()
+    seqs = " ".join(f"--seq {point.split('x')[0]}" for point in points)
+    steps = [
+        f"mkdir -p {results}",
+        "python -c 'import sys; from huggingface_hub import snapshot_download; "
+        "print(snapshot_download(sys.argv[1], revision=sys.argv[2]))' " + shlex.join([model, revision]),
+        f"python scripts/benchmarks/reference/compare.py data {ROW} --root {SCRATCH}/reference {seqs}",
+    ]
+    for point in points:
+        trace = f"{SCRATCH}/profile/{point}/trace"
+        steps += [
+            f"( PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/sft.py "
+            f"/overlay/profile-{point}.yaml --enable_torch_profiler=true --profiler_wait=1 --profiler_warmup=1 "
+            f"--profiler_active=3 --profiler_output_dir={trace} > {results}/train-{point}.log 2>&1 )",
+            f"python scripts/opt_inkling/profile_summary.py --trace $(ls {trace}/*.trace.json.gz | tail -1) "
+            f"--steps 3 --out {results}/summary-{point}",
+        ]
+    return " && ".join(steps)
+
+
 def _job_spec(name: str, stage: Path, script: str, timeout: str, bucket: str, dry_run: bool) -> list[str]:
     return [
         "hf", "jobs", "run", "--dry-run" if dry_run else "--detach",
@@ -120,7 +164,7 @@ def _job_id(output: str) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("stage", choices=("tests", "compare"))
+    parser.add_argument("stage", choices=("tests", "compare", "profile"))
     parser.add_argument("--tests", default="", help="shell commands separated by ';'")
     parser.add_argument("--points", default="4096x1,8192x1")
     parser.add_argument("--repeats", type=int, default=3)
@@ -136,12 +180,15 @@ def main() -> None:
     stamp = time.strftime("%Y%m%d-%H%M%S")
     remote = f"opt-inkling/{args.stage}/{stamp}-{commit[:12]}"
     results = f"/outputs/{remote}"
+    stage = _stage(commit)
     if args.stage == "tests":
         script = _tests_script([c.strip() for c in args.tests.split(";") if c.strip()], results)
+    elif args.stage == "profile":
+        _render_profile_configs(stage, args.points.split(","), steps=6)
+        script = _profile_script(args.points.split(","), results)
     else:
         script = _compare_script(args.points, args.repeats, results)
     timeout = args.timeout or ("1h" if args.stage == "tests" else "8h")
-    stage = _stage(commit)
     name = f"opt-inkling-{args.stage}-{commit[:8]}"
     spec = _job_spec(name, stage, f"{_prologue(commit)} && {script}", timeout, args.bucket, args.dry_run)
     print(shlex.join(spec))
