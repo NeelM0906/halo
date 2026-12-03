@@ -28,39 +28,41 @@ def _eager_autocast(base_out, x, lora_a, lora_b, scaling):
     return base_out + (xa @ lora_b.to(x.dtype).T) * scaling
 
 
-# (activation dtype, autocast, reference, tolerance relative to the largest entry): fp32 agrees to fp32 rounding, fp16
-# to an ulp flip where two fp32 sums round apart.
+# (activation dtype, factor dtype, lowp, reference, tolerance relative to the largest entry): fp32 agrees to fp32
+# rounding, fp16 to an ulp flip where two fp32 sums round apart. fp16 factors over fp16 activations run the autocast
+# chain with every cast a no-op.
 _MODES = (
-    (torch.float32, False, _eager, 1e-5),
-    (torch.float16, True, _eager_autocast, 4e-3),
+    (torch.float32, torch.float32, False, _eager, 1e-5),
+    (torch.float16, torch.float32, True, _eager_autocast, 4e-3),
+    (torch.float16, torch.float16, True, _eager_autocast, 4e-3),
 )
 
 
-def _inputs(rows: int, rank: int, generator, *, dtype=torch.float32, sliced: bool = False):
+def _inputs(rows: int, rank: int, generator, *, dtype=torch.float32, factor_dtype=torch.float32, sliced: bool = False):
     """``sliced`` reads ``x`` one element past an allocation's start, off the 16-byte alignment Triton specializes on."""
     flat = torch.randn(rows * _IN + 1, generator=generator).to(dtype)
     x = (flat[1:] if sliced else flat[:-1]).view(rows, _IN)
     base_out = torch.randn(rows, _OUT, generator=generator).to(dtype)
-    lora_a = torch.randn(rank, _IN, generator=generator) / _IN**0.5
-    lora_b = torch.randn(_OUT, rank, generator=generator)
+    lora_a = (torch.randn(rank, _IN, generator=generator) / _IN**0.5).to(factor_dtype)
+    lora_b = torch.randn(_OUT, rank, generator=generator).to(factor_dtype)
     return tuple(t.requires_grad_() for t in (base_out, x, lora_a, lora_b))
 
 
 def lora_linear_mismatches() -> list[str]:
-    """In fp32, and in fp16 under autocast, each against the eager chain it replaces. Two backward programs at most, so
+    """In each mode against the eager chain it replaces. Two backward programs at most, so
     each sums several row tiles into its partial factor gradients."""
     generator = torch.Generator().manual_seed(0)
     findings = []
     programs = lora_linear._MAX_BWD_PROGRAMS
     lora_linear._MAX_BWD_PROGRAMS = 2
     try:
-        for dtype, autocast, eager, tol in _MODES:
+        for dtype, factor_dtype, lowp, eager, tol in _MODES:
             for rank in _RANKS:
                 for rows, sliced in ((1, False), (70, False), (130, True)):
-                    inputs = _inputs(rows, rank, generator, dtype=dtype, sliced=sliced)
+                    inputs = _inputs(rows, rank, generator, dtype=dtype, factor_dtype=factor_dtype, sliced=sliced)
                     probe = torch.randn(rows, _OUT, generator=generator).to(dtype)
                     scored = []
-                    for forward in (lambda *a: lora_linear.lora_linear_add(*a, autocast), eager):
+                    for forward in (lambda *a: lora_linear.lora_linear_add(*a, lowp), eager):
                         out = forward(*inputs, _SCALING)
                         grads = torch.autograd.grad((out * probe).sum(), inputs)
                         scored.append([t.float() for t in (out.detach(), *grads)])
@@ -72,7 +74,7 @@ def lora_linear_mismatches() -> list[str]:
                         diff = ((got - want).abs().max() / want.abs().max()).item()
                         if diff > tol:
                             findings.append(
-                                f"{dtype}, autocast={autocast}, rank {rank}, {rows} rows: {name} max |diff| / "
+                                f"{dtype} over {factor_dtype} factors, lowp={lowp}, rank {rank}, {rows} rows: {name} max |diff| / "
                                 f"max |want| {diff:.3g}"
                             )
     finally:
@@ -101,10 +103,13 @@ def launch_key_findings() -> list[str]:
                 inputs = _inputs(rows, rank, generator, sliced=sliced)
                 out = lora_linear.lora_linear_add(*inputs, _SCALING)
                 torch.autograd.grad(out.sum(), inputs)
-            for rows, sliced in ((1, True), (33, True), (64, False)):
-                inputs = _inputs(rows, rank, generator, dtype=torch.float16, sliced=sliced)
-                out = lora_linear.lora_linear_add(*inputs, _SCALING, autocast=True)
-                torch.autograd.grad(out.sum(), inputs)
+            for factor_dtype in (torch.float32, torch.float16):
+                for rows, sliced in ((1, True), (33, True), (64, False)):
+                    inputs = _inputs(
+                        rows, rank, generator, dtype=torch.float16, factor_dtype=factor_dtype, sliced=sliced
+                    )
+                    out = lora_linear.lora_linear_add(*inputs, _SCALING, lowp=True)
+                    torch.autograd.grad(out.sum(), inputs)
     findings = set()
     for name, names, key in launches:
         if key not in warmed.get(name, []):

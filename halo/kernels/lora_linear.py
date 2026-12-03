@@ -1,8 +1,8 @@
-"""A LoRA adapter's contribution to a linear layer, ``base_out + (x @ A^T @ B^T) * scaling`` with ``A`` and ``B`` held
-in fp32, as PEFT's ``lora.Linear`` computes it: in fp32 outside autocast, or under autocast in the activation dtype
-with each matmul's output rounded to it. On CUDA one Triton kernel adds the adapter to the base layer's output and one
-computes the input's and both factors' gradients, where PEFT's eager chain launches seven kernels a forward and about
-nine a backward. Each rounds where the eager chain rounds."""
+"""A LoRA adapter's contribution to a linear layer, ``base_out + (x @ A^T @ B^T) * scaling``, as PEFT's ``lora.Linear``
+computes it: in fp32 over fp32 factors, or in the activation dtype with each matmul's output rounded to it, over
+factors held in that dtype or over fp32 factors under autocast. On CUDA one Triton kernel adds the adapter to the base
+layer's output and one computes the input's and both factors' gradients, where PEFT's eager chain launches a kernel
+per matmul, cast and elementwise step. Each rounds where the eager chain rounds."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from halo.env import env_flag
 # ``HALO_FUSED_LORA=0`` runs PEFT's own forward on CUDA too, for a GPU where a LoRA kernel fails to build.
 _FUSED_LORA_ENABLED = env_flag("HALO_FUSED_LORA", True)
 ACTIVATION_DTYPES = (torch.bfloat16, torch.float16, torch.float32)
-AUTOCAST_DTYPES = (torch.bfloat16, torch.float16)
+LOWP_DTYPES = (torch.bfloat16, torch.float16)
 # Rows a program holds, and the input and output columns one pass reads.
 _BLOCK_M = 32
 _BLOCK_K = 128
@@ -34,7 +34,7 @@ def fused_lora_enabled() -> bool:
 
 @triton.jit
 def _matmul(a, b, LOWP: tl.constexpr, dtype: tl.constexpr):
-    """``a @ b`` in fp32: under autocast both operands rounded to ``dtype`` first, as autocast's matmul reads them."""
+    """``a @ b`` in fp32: in low precision both operands rounded to ``dtype`` first, as a matmul in it reads them."""
     if LOWP:
         return tl.dot(a.to(dtype), b.to(dtype))
     return tl.dot(a.to(tl.float32), b.to(tl.float32), input_precision="ieee")
@@ -42,7 +42,7 @@ def _matmul(a, b, LOWP: tl.constexpr, dtype: tl.constexpr):
 
 @triton.jit
 def _rounded(x, LOWP: tl.constexpr, dtype: tl.constexpr):
-    """``x`` through ``dtype`` under autocast, where the eager op's output lands in it; unchanged otherwise."""
+    """``x`` through ``dtype`` in low precision, where the eager op's output lands in it; unchanged otherwise."""
     if LOWP:
         return x.to(dtype).to(tl.float32)
     return x
@@ -159,7 +159,7 @@ def _lora_bwd_kernel(
             row = m0 + tl.arange(0, BLOCK_M)
             in_row = row < last
             dxa = tl.load(dxa_ptr + row[:, None] * rank + r[None, :], mask=in_row[:, None] & in_r[None, :], other=0.0)
-            # Summed over every output column, then rounded once, as autocast's matmul rounds its output.
+            # Summed over every output column, then rounded once, as the eager matmul rounds its output.
             dxa = _rounded(dxa, LOWP, dtype)
             mask = in_row[:, None] & in_k[None, :]
             offsets = row[:, None] * in_features + k[None, :]
@@ -189,10 +189,11 @@ def _rows_per_program(rows: int) -> int:
     return triton.cdiv(tiles, min(tiles, _MAX_BWD_PROGRAMS)) * _BLOCK_M
 
 
-def _factor_grad(parts: torch.Tensor, lowp: torch.dtype | None) -> torch.Tensor:
-    """The partials' sum, under autocast through ``lowp`` as the eager weight gradient lands in it before its cast."""
+def _factor_grad(parts: torch.Tensor, lowp: torch.dtype | None, dtype: torch.dtype) -> torch.Tensor:
+    """The partials' sum in the factor's ``dtype``, through ``lowp`` first where the eager weight gradient lands in
+    it: a matmul in that dtype leaves it there, and under autocast it is then cast back to fp32."""
     total = parts.sum(0)
-    return total if lowp is None else total.to(lowp).float()
+    return total.to(dtype) if lowp is None else total.to(lowp).to(dtype)
 
 
 class _LoraDelta(torch.autograd.Function):
@@ -269,7 +270,7 @@ class _LoraDelta(torch.autograd.Function):
             BLOCK_R=_block_r(rank),
             num_warps=_WARPS,
         )
-        da, db = _factor_grad(da_part, ctx.lowp), _factor_grad(db_part, ctx.lowp)
+        da, db = _factor_grad(da_part, ctx.lowp, lora_a.dtype), _factor_grad(db_part, ctx.lowp, lora_b.dtype)
         return grad_out, dx.view(ctx.x_shape), da, db, None, None
 
 
@@ -279,43 +280,56 @@ def lora_linear_add(
     lora_a: torch.Tensor,
     lora_b: torch.Tensor,
     scaling: float,
-    autocast: bool = False,
+    lowp: bool = False,
 ) -> torch.Tensor:
     """CUDA only. ``base_out + (x @ lora_a.T @ lora_b.T) * scaling`` rounded to ``base_out``'s dtype: ``x`` ``[..., in]``
     and ``base_out`` ``[..., out]`` in one bf16, fp16 or fp32 dtype, ``lora_a`` ``[rank, in]`` and ``lora_b``
-    ``[out, rank]`` in fp32, rank at most :data:`MAX_FUSED_RANK`. In fp32, or with ``autocast`` as PEFT's chain runs
-    under autocast to ``x``'s bf16 or fp16 dtype. Raises on any other layout."""
+    ``[out, rank]`` both in fp32 or both in ``x``'s dtype, rank at most :data:`MAX_FUSED_RANK`. With ``lowp`` each
+    matmul reads and lands in ``x``'s bf16 or fp16 dtype, as PEFT's chain runs over factors in that dtype or under
+    autocast to it; without it everything runs in fp32 over fp32 factors. Raises on any other layout."""
     rank, in_features = lora_a.shape
+    factor_dtypes = (torch.float32, x.dtype) if lowp else (torch.float32,)
     if (
-        lora_a.dtype != torch.float32
-        or lora_b.dtype != torch.float32
+        lora_a.dtype not in factor_dtypes
+        or lora_b.dtype != lora_a.dtype
         or lora_b.shape[1] != rank
         or not 0 < rank <= MAX_FUSED_RANK
         or x.shape[-1] != in_features
         or base_out.shape[:-1] != x.shape[:-1]
         or base_out.shape[-1] != lora_b.shape[0]
-        or x.dtype not in (AUTOCAST_DTYPES if autocast else ACTIVATION_DTYPES)
+        or x.dtype not in (LOWP_DTYPES if lowp else ACTIVATION_DTYPES)
         or base_out.dtype != x.dtype
     ):
         raise ValueError(
             f"lora_linear_add takes x [..., in] and base_out [..., out] in one bf16, fp16 or fp32 dtype (bf16 or fp16 "
-            f"under autocast) and fp32 factors A [rank, in] and B [out, rank] with 0 < rank <= {MAX_FUSED_RANK}; got "
-            f"x {tuple(x.shape)} {x.dtype}, base_out {tuple(base_out.shape)} {base_out.dtype}, "
-            f"A {tuple(lora_a.shape)} {lora_a.dtype}, B {tuple(lora_b.shape)} {lora_b.dtype}, autocast={autocast}."
+            f"with lowp) and factors A [rank, in] and B [out, rank] in fp32 (or in x's dtype with lowp) with "
+            f"0 < rank <= {MAX_FUSED_RANK}; got x {tuple(x.shape)} {x.dtype}, base_out {tuple(base_out.shape)} "
+            f"{base_out.dtype}, A {tuple(lora_a.shape)} {lora_a.dtype}, B {tuple(lora_b.shape)} {lora_b.dtype}, "
+            f"lowp={lowp}."
         )
-    lowp = x.dtype if autocast else None
-    return _LoraDelta.apply(base_out, x, lora_a.contiguous(), lora_b.contiguous(), float(scaling), lowp)
+    lowp_dtype = x.dtype if lowp else None
+    return _LoraDelta.apply(base_out, x, lora_a.contiguous(), lora_b.contiguous(), float(scaling), lowp_dtype)
+
+
+def lora_modes(dtype: torch.dtype, factor_dtype: torch.dtype) -> tuple[bool, ...]:
+    """The ``lowp`` values a call over ``dtype`` activations and ``factor_dtype`` factors can take: fp32 factors run in
+    fp32 or, under autocast, low precision; factors in a bf16 or fp16 activation's own dtype run in low precision."""
+    if factor_dtype == torch.float32:
+        return (False, True) if dtype in LOWP_DTYPES else (False,)
+    return (True,) if factor_dtype == dtype and dtype in LOWP_DTYPES else ()
 
 
 def warm_lora_linear_kernels(
     device: torch.device, dtype: torch.dtype, in_features: int, out_features: int, rank: int
 ) -> None:
-    """Compile one adapter geometry's forward and backward for one token, in fp32 and, for a bf16 or fp16 ``dtype``,
-    under autocast. Rank-local."""
-    for autocast in (False, True) if dtype in AUTOCAST_DTYPES else (False,):
-        x = torch.zeros(1, in_features, device=device, dtype=dtype, requires_grad=True)
-        base_out = torch.zeros(1, out_features, device=device, dtype=dtype, requires_grad=True)
-        lora_a = torch.zeros(rank, in_features, device=device, requires_grad=True)
-        lora_b = torch.zeros(out_features, rank, device=device, requires_grad=True)
-        out = lora_linear_add(base_out, x, lora_a, lora_b, 1.0, autocast)
-        torch.autograd.grad(out, [base_out, x, lora_a, lora_b], torch.ones_like(out))
+    """Compile one adapter geometry's forward and backward for one token over ``dtype`` activations, in every mode
+    :func:`lora_modes` admits for fp32 factors and for factors in ``dtype``: a trainer may cast its adapters after its
+    setup. Rank-local."""
+    for factor_dtype in dict.fromkeys((torch.float32, dtype)):
+        for lowp in lora_modes(dtype, factor_dtype):
+            x = torch.zeros(1, in_features, device=device, dtype=dtype, requires_grad=True)
+            base_out = torch.zeros(1, out_features, device=device, dtype=dtype, requires_grad=True)
+            lora_a = torch.zeros(rank, in_features, device=device, dtype=factor_dtype, requires_grad=True)
+            lora_b = torch.zeros(out_features, rank, device=device, dtype=factor_dtype, requires_grad=True)
+            out = lora_linear_add(base_out, x, lora_a, lora_b, 1.0, lowp)
+            torch.autograd.grad(out, [base_out, x, lora_a, lora_b], torch.ones_like(out))
