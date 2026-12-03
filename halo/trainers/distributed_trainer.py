@@ -38,7 +38,6 @@ from halo.model_loading.parallel.peft_setup import (
 )
 from halo.models.attention.sdpa_flex_sliding import reject_full_determinism_after_warmup
 from halo.models.families.qwen4_exp.forwards import verify_qwen4_exp_patched
-from halo.models.fused_lora import patch_peft_lora_linear_forward, warm_fused_lora_kernels
 from halo.models.introspection.config_access import (
     ROUTER_AUX_FIELDS,
     SPECIAL_TOKEN_ID_FIELDS,
@@ -394,9 +393,6 @@ class DistributedTrainerMixin(
             if self._find_cp_wrapper() is not None:
                 apply_cp_adapter_trainability(peft_model)
             verify_adapters_trainable(peft_model)
-            # PEFT wraps after the load's kernel warm-up, so the adapter geometries compile here, before step 1.
-            patch_peft_lora_linear_forward()
-            warm_fused_lora_kernels(peft_model)
         self._disable_inert_router_logits()
         reject_unreachable_mtp_term(
             self._top_level_model(),
