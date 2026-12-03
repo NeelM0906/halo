@@ -69,11 +69,25 @@ def assistant_indices(messages: list[dict]) -> list[int]:
     return [index for index, message in enumerate(messages) if message["role"] == "assistant"]
 
 
+def has_object_arguments(message: dict) -> bool:
+    """Whether every tool call of ``message`` carries arguments that parse to a JSON object, the only form a chat
+    template that takes mappings can render; the environment refuses any other call and the episode plays on."""
+    for call in message.get("tool_calls") or ():
+        try:
+            arguments = json.loads(call["function"]["arguments"])
+        except (TypeError, ValueError):
+            return False
+        if not isinstance(arguments, dict):
+            return False
+    return True
+
+
 def is_trainable_turn(result: EpisodeResult, index: int) -> bool:
-    """Whether the assistant turn at ``index`` of ``result`` can train: it was sampled whole. A failed request leaves
-    no turn, and a reply cut at the token cap would be closed with a stop token it never sampled."""
+    """Whether the assistant turn at ``index`` of ``result`` can train: it was sampled whole and renders. A failed
+    request leaves no turn, and a reply cut at the token cap would be closed with a stop token it never sampled."""
     cut = result.length_cuts and index == assistant_indices(result.messages)[-1]
-    return not cut and result.messages[index]["role"] == "assistant"
+    message = result.messages[index]
+    return not cut and message["role"] == "assistant" and has_object_arguments(message)
 
 
 def _offline_message(message: dict) -> dict:
@@ -123,16 +137,20 @@ def closing_reply(result: EpisodeResult) -> int | None:
     return last if is_trainable_turn(result, last) else None
 
 
+def _prefix_renders(result: EpisodeResult, index: int) -> bool:
+    return all(has_object_arguments(message) for message in result.messages[:index])
+
+
 def _branch_points(task_index: int, roots: list[EpisodeResult], plan: GroupPlan) -> list[tuple[int, int]]:
     """Up to ``plan.branches`` ``(root, message index)`` pairs: later assistant turns of the roots that trained
-    whole, spread over the roots, no two cut at the same transcript; under ``plan.final_reply`` the first is a closing
-    reply when any root has one."""
+    whole behind a prefix that renders, spread over the roots, no two cut at the same transcript; under
+    ``plan.final_reply`` the first is a closing reply when any root has one."""
     candidates = [
         (number, index)
         for number, root in enumerate(roots)
         if root.error is None
         for index in assistant_indices(root.messages)[1:]
-        if is_trainable_turn(root, index)
+        if is_trainable_turn(root, index) and _prefix_renders(root, index)
     ]
     rng = random.Random(f"branches:{plan.seed}:{task_index}")
     rng.shuffle(candidates)
@@ -144,7 +162,11 @@ def _branch_points(task_index: int, roots: list[EpisodeResult], plan: GroupPlan)
         rank[number] += 1
     if plan.final_reply:
         closings = [(number, closing_reply(root)) for number, root in enumerate(roots) if root.error is None]
-        closings = [(number, index) for number, index in closings if index is not None]
+        closings = [
+            (number, index)
+            for number, index in closings
+            if index is not None and _prefix_renders(roots[number], index)
+        ]
         if closings:
             # Its own draw, so the other branches fall as they would without it.
             number, index = random.Random(f"closing:{plan.seed}:{task_index}").choice(closings)

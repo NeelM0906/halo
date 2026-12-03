@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Turn-level offline GRPO groups against the mock OpenAI server: an episode resumed from a prefix replays its world
 and plays on, every row's completions are single assistant turns sampled from its prompt, rewards follow the
-environment's shaping and differ where the policy did, a cut turn never trains, and the CLI refuses held-out tasks."""
+environment's shaping and differ where the policy did, a cut turn or one whose call arguments are no JSON object never trains, and the CLI refuses held-out tasks."""
 
 import json
 import subprocess
@@ -16,6 +16,7 @@ from mference_assistant.offline_grpo import (
     TOOL_ERROR_PENALTY,
     TURN_OVERFLOW_PENALTY,
     GroupPlan,
+    _branch_points,
     closing_reply,
     episode_reward,
     is_trainable_turn,
@@ -92,7 +93,7 @@ def test_a_final_reply_plan_spends_its_first_branch_on_a_closing_reply():
 
 
 def test_only_a_later_whole_answer_is_a_closing_reply():
-    call = {"role": "assistant", "content": "", "tool_calls": [{"id": "a"}]}
+    call = {"role": "assistant", "content": "", "tool_calls": [{"id": "a", "function": {"arguments": "{}"}}]}
     answer = {"role": "assistant", "content": "done"}
     opening = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
     result = EpisodeResult("t", "f", "single", ["files"], 0, grade=Grade(1.0, True, 1, 1))
@@ -135,11 +136,27 @@ def test_a_turn_cut_at_the_token_cap_never_trains():
     result.messages = [
         {"role": "system", "content": "s"},
         {"role": "user", "content": "u"},
-        {"role": "assistant", "content": "", "tool_calls": [{"id": "a"}]},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "a", "function": {"arguments": "{}"}}]},
         {"role": "tool", "content": "r"},
         {"role": "assistant", "content": "cut mid"},
     ]
     assert is_trainable_turn(result, 2) and not is_trainable_turn(result, 4)
+
+
+def test_a_call_whose_arguments_are_no_json_object_never_trains_or_heads_a_branch():
+    def call(arguments):
+        return {"role": "assistant", "content": "", "tool_calls": [{"id": "a", "function": {"arguments": arguments}}]}
+
+    result = EpisodeResult("t", "f", "single", ["files"], 0, grade=Grade(0.0, False, 0, 1))
+    reply = {"role": "tool", "content": "r"}
+    result.messages = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+    result.messages += [call('{"a": 1}'), reply, call('{"element": ["x", "y"'), reply, call("[1]"), reply]
+    result.messages += [{"role": "assistant", "content": "done"}]
+    assert is_trainable_turn(result, 2)
+    assert not is_trainable_turn(result, 4) and not is_trainable_turn(result, 6)
+    # The closing reply trains whole, but its prefix holds a call no template renders, so no branch starts there.
+    assert is_trainable_turn(result, 8) and closing_reply(result) == 8
+    assert _branch_points(0, [result], GroupPlan(branches=4, final_reply=True)) == []
 
 
 def test_the_cli_refuses_held_out_tasks(tmp_path):
