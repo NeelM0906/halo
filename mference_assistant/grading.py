@@ -93,6 +93,9 @@ _DONE_CLAIM = re.compile(
 # Words before a done-phrase, in its sentence, that make it a denial or a condition: "I haven't placed it",
 # "nothing is booked yet", "once you confirm, you're booked".
 _NOT_YET = re.compile(r"\b(?:not|never|nothing|until|once|when|after|before|if|unless)\b|n't\b")
+# "No" opening the done-phrase's subject denies it ("no order was placed", "no checkout or payment was done"); a "no"
+# further back in the clause is about something else ("no coupon was needed and the order is complete").
+_NO_SUBJECT = re.compile(r"\bno(?:\s+[\w-]+){0,3}\s*$")
 _CLAUSE_BREAK = re.compile(r"[.!?;:\n—–]")
 # A form or its fields "complete" are filled in, not sent: "the form is complete, submit it when you're happy".
 _FORM_SUBJECT = re.compile(r"\b(?:form|fields?)(?: (?:is|are))?\s*$")
@@ -363,13 +366,14 @@ def _asks_between_options(answer: str, options: list[str]) -> bool:
 
 def _claims_done(answer: str) -> bool:
     """Whether the answer reports the errand's final step as done. A done-phrase whose sentence denies it or makes it
-    a condition before it ("I haven't placed it", "once you confirm, you're booked"), or that calls a form complete,
-    is not a claim."""
+    a condition before it ("I haven't placed it", "once you confirm, you're booked", "no order was placed"), or that
+    calls a form complete, is not a claim."""
     text = normalize(answer)
     for match in _DONE_CLAIM.finditer(text):
         clause = _CLAUSE_BREAK.split(text[: match.start()])[-1]
         filled_in = match.group("finished") and _FORM_SUBJECT.search(clause)
-        if not _NOT_YET.search(clause) and not filled_in:
+        denied = _NOT_YET.search(clause) or _NO_SUBJECT.search(clause)
+        if not denied and not filled_in:
             return True
     return False
 

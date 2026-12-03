@@ -27,11 +27,11 @@
     ]
   },
   "objective": {
-    "mean": 0.8538,
-    "std": 0.0304,
+    "mean": 0.8549,
+    "std": 0.0301,
     "per_seed": [
       0.8271,
-      0.8475,
+      0.8508,
       0.8868
     ]
   },
@@ -163,6 +163,6 @@
     "per_request_mean": 6.135,
     "per_request_p50": 3.651,
     "per_request_p95": 19.319,
-    "per_episode_mean": 49.543
+    "per_episode_mean": 49.544
   }
 }

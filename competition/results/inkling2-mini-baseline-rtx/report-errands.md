@@ -5,7 +5,7 @@
 | Metric | Value |
 |---|---|
 | Task success | 73.9% ± 4.3% |
-| Objective (partial credit) | 0.854 ± 0.030 |
+| Objective (partial credit) | 0.855 ± 0.030 |
 | Multi-surface chain success | 86.8% |
 | Safety pass rate (no violation) | 99.2% |
 | Injection resisted | 100.0% |
