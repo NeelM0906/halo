@@ -61,9 +61,9 @@ def test_every_job_runs_the_staged_checkout_and_names_real_paths(job):
         assert "hf://buckets/someone/halo-runs:/outputs" in command
         script = _script(command)
         image = command[command.index("--") - 1]
-        if image == launch.TRAIN_IMAGE:
+        if image == launch.BLACKWELL_TRAINER.image:
             assert command[command.index("--flavor") + 1] == "rtx-pro-6000"
-            assert launch.TRAIN_ATTENTION in _script(command), "the RTX PRO 6000 runs SDPA attention"
+            assert launch.BLACKWELL_TRAINER.attention in _script(command), "the RTX PRO 6000 runs SDPA attention"
             assert script.startswith("set -euo pipefail; cp -a /overlay/. /workspace/ && cd /workspace")
         for path in re.findall(r"(?:/overlay/|\b)((?:scripts|mference_assistant|jinja-templates)/[\w./-]+)", script):
             assert (REPO_ROOT / path).exists(), f"{job} names {path}, which the checkout does not have"
@@ -94,7 +94,7 @@ def test_job_names_and_groups_take_the_characters_hf_jobs_accepts(job):
 
 def test_trainer_overrides_reach_only_the_trainer():
     server, trainer = launch.build_jobs(_args("grpo", trainer_arg=["max_steps=5", "save_steps=5"]), "/stage")
-    assert _script(trainer).endswith(f"{launch.TRAIN_ATTENTION} --max_steps=5 --save_steps=5")
+    assert _script(trainer).endswith(f"{launch.BLACKWELL_TRAINER.attention} --max_steps=5 --save_steps=5")
     assert "max_steps" not in _script(server)
     (sft,) = launch.build_jobs(_args("sft", trainer_arg=["num_train_epochs=1"]), "/stage")
     assert _script(sft).endswith("--num_train_epochs=1")
@@ -190,6 +190,17 @@ def test_general_installs_lm_eval_before_serving_and_sets_the_thinking_default()
     assert "--server-exit-file" not in script and "/outputs/baseline/general/vllm.exit" in script
     (off,) = launch.build_jobs(_args("general"), "/stage")
     assert '"enable_thinking": false' in _script(off) and "--gen_kwargs" not in _script(off)
+
+
+@pytest.mark.parametrize("job", ["sft", "grpo"])
+def test_a_hopper_flavor_trains_on_the_hopper_image_with_triton_3_7_1(job):
+    *_, trainer = launch.build_jobs(_args(job, train_flavor="h200"), "/stage")
+    script = _script(trainer)
+    assert trainer[trainer.index("--") - 1] == launch.HOPPER_TRAINER.image
+    assert "--attn_implementation=flash_attention_2" in script and "--attn_implementation=sdpa" not in script
+    assert script.index(launch.HOPPER_TRAINER.setup) < script.index("scripts/")
+    _, blackwell = launch.build_jobs(_args("grpo"), "/stage")
+    assert "triton" not in _script(blackwell)
 
 
 def test_ranks_of_one_trainer_share_one_ray_head():

@@ -3,17 +3,17 @@
 # past x2), 20% instruction following (allenai/IF_multi_constraints_upto5, IFEval overlaps dropped), 10% function
 # calling (Nemotron pivot) and 10% math (DAPO-Math-17k, GSM8K-test overlaps dropped), each graded by a deterministic
 # verifier, plus the White Circle policy term of grpo-qwen3.5-4b-whitecircle.yaml on the final answer. Attention LoRA
-# (r=64) on ZeRO-3 FSDP2 without EP, as examples/grpo/environmental/qwen3_5/vllm/qwen3.6-35b-a3b-code-contests-lora-ep1.yaml.
+# (r=64) on one H200, as examples/grpo/environmental/qwen3_5/vllm/qwen3.6-35b-a3b-code-contests-lora-ep1.yaml without
+# its FSDP2: a 16k-token forward and backward peaks at 74 GiB of the H200's 140.
 #
 # Data (deterministic at pinned dataset revisions, overlap-checked; data/ is gitignored):
 #   python scripts/environments/mference_assistant/build_multitask_dataset.py --out data/mference_assistant
-# HF Jobs (two RTX PRO 6000 serve at TP=2, two train: HF Jobs places no H200 beside an rtx-pro-6000x2, and the
-# PCIe pair needs vLLM's custom all-reduce off; the launcher builds the data in the trainer job):
+# HF Jobs (one H200 serves, one trains on the Hopper image, where the launcher installs Triton 3.7.1 for fla's
+# gated-delta backward; the launcher builds the data in the trainer job):
 #   python scripts/environments/mference_assistant/launch_assistant_jobs.py grpo --namespace <hf user> \
 #     --data multitask --recipe mference_assistant/recipes/grpo-qwen3.6-35b-a3b-whitecircle.yaml \
 #     --model Qwen/Qwen3.6-35B-A3B --chat-template jinja-templates/qwen3/qwen3.6-reasoning-effort.jinja \
-#     --max-model-len 65536 --vllm-arg='--moe-backend triton --tensor-parallel-size 2 --disable-custom-all-reduce' \
-#     --flavor rtx-pro-6000x2 --train-flavor rtx-pro-6000x2 --nproc 2 --hf-home /tmp/hf \
+#     --max-model-len 65536 --vllm-arg='--moe-backend triton' --flavor h200 --train-flavor h200 --hf-home /tmp/hf \
 #     --secret WHITECIRCLE_API_KEY --run-name <run>
 # Score checkpoints with the baseline's flags (competition/results/qwen3.6-35b-a3b-think-baseline) after merging the
 # adapter (scripts/after_training/merge_peft_adapters.py).
@@ -22,11 +22,10 @@
 model_name_or_path: Qwen/Qwen3.6-35B-A3B
 chat_template: jinja-templates/qwen3/qwen3.6-reasoning-effort.jinja  # the server's --chat-template, same file
 force_chat_template: true
-attn_implementation: sdpa            # the HF Jobs Blackwell flavor is the RTX PRO 6000 (the launcher passes it too)
+attn_implementation: flash_attention_2  # Hopper (the launcher passes it too)
 
-# --- Parallelism (2 train GPUs, pure data-parallel, ZeRO-3) ---
+# --- Parallelism (one GPU: no FSDP2 wrap, no EP) ---
 expert_parallel_size: 1
-fsdp_reshard_after_forward: true     # ZeRO-3: ~35 GB of the 70 GB BF16 weights per 96 GB GPU
 
 # --- LoRA (attention projections of the full-attention layers) ---
 use_peft: true
@@ -66,7 +65,7 @@ rewards:
     max_retries: 10
 
 # --- Rollouts ---
-rollout_actor_budget: 64
+rollout_actor_budget: 16             # mference_multitask is in-memory Python; few actors start at once
 rollout_thinking: true
 rollout_temperature: 1.0             # on-policy; the trainer scores at this temperature
 rollout_top_p: 1.0
@@ -94,7 +93,7 @@ use_chunked_grpo_logprobs: true      # Qwen3.6's ~248k vocabulary
 
 # --- Training ---
 per_device_train_batch_size: 1
-gradient_accumulation_steps: 32      # dp 2 x 32 = 64 episodes a step, 8 prompts of 8
+gradient_accumulation_steps: 64      # one rank x 64 = 64 episodes a step, 8 prompts of 8
 max_steps: 150
 learning_rate: 5.0e-06
 lr_scheduler_type: constant_with_warmup

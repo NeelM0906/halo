@@ -20,12 +20,24 @@ import shlex
 import subprocess
 import sys
 import tempfile
+from typing import NamedTuple
 
-# Training runs on Blackwell: on Hopper, fla refuses Qwen3.5's gated-delta backward under the image's Triton (it
-# computes wrong gradients there), and HF Jobs' one Blackwell flavor is the RTX PRO 6000, where Halo's README asks
-# for SDPA attention.
-TRAIN_IMAGE = "public.ecr.aws/whitecircle/halo:blackwell-1.3.0"
-TRAIN_ATTENTION = "--attn_implementation=sdpa"
+
+class Trainer(NamedTuple):
+    image: str
+    attention: str
+    setup: str  # shell run before training; empty for none
+
+
+# HF Jobs' one Blackwell flavor is the RTX PRO 6000, where Halo's README asks for SDPA attention.
+BLACKWELL_TRAINER = Trainer("public.ecr.aws/whitecircle/halo:blackwell-1.3.0", "--attn_implementation=sdpa", "")
+# fla 0.6.0 refuses Qwen3.5/3.6's gated-delta backward on Hopper under Triton < 3.7.1 (fla #640), and the Hopper image
+# ships Triton 3.6.0 without tilelang. Under Triton 3.7.1 that backward matches the FP32 torch reference.
+HOPPER_TRAINER = Trainer(
+    "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+    "--attn_implementation=flash_attention_2",
+    'uv pip install --system -q "triton==3.7.1"',
+)
 VLLM_IMAGE = "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0"
 TEMPLATE = "jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja"
 DATA_DIR = "data/mference_assistant"
@@ -50,6 +62,11 @@ WEIGHT_SYNC_SERVING = (
 )
 
 
+def trainer_for(flavor: str) -> Trainer:
+    """The training image, attention and setup of a GPU flavor."""
+    return HOPPER_TRAINER if flavor.startswith(("h100", "h200")) else BLACKWELL_TRAINER
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Launch mference_assistant eval, general check, SFT or GRPO on Hugging Face Jobs."
@@ -71,7 +88,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--train-flavor",
         default="rtx-pro-6000",
-        help="Blackwell GPU flavor of the training jobs (default: %(default)s).",
+        help="GPU flavor of the training jobs: an h100 or h200 flavor trains on the Hopper image with "
+        "FlashAttention-2, any other on the Blackwell image with SDPA (default: %(default)s).",
     )
     parser.add_argument("--timeout", default="4h", help="Job timeout, as hf jobs reads it (default: %(default)s).")
     parser.add_argument(
@@ -298,15 +316,17 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
             args, model, general, lm_eval, f" --default-chat-template-kwargs {shlex.quote(defaults)}"
         )
         return [_job(args, f"mference-general-{label}", VLLM_IMAGE, _shell(script), stage)]
+    trainer_image = trainer_for(args.train_flavor)
+    setup = f"{trainer_image.setup} && " if trainer_image.setup else ""
     if args.job == "sft":
         launcher = "python" if args.nproc == 1 else f"torchrun --nproc_per_node={args.nproc}"
         script = (
-            f"{_TO_WORKSPACE} && {BUILD_DATA} && {launcher} scripts/training/sft.py {SFT_RECIPE} "
-            f"--model_name_or_path={model} --output_dir={out}/sft {template} {TRAIN_ATTENTION}{overrides}"
+            f"{_TO_WORKSPACE} && {setup}{BUILD_DATA} && {launcher} scripts/training/sft.py {SFT_RECIPE} "
+            f"--model_name_or_path={model} --output_dir={out}/sft {template} {trainer_image.attention}{overrides}"
         )
         return [
             _job(
-                args, f"mference-sft-{label}", TRAIN_IMAGE, _shell(script), stage,
+                args, f"mference-sft-{label}", trainer_image.image, _shell(script), stage,
                 secrets=tuple(args.secret), flavor=args.train_flavor,
             )
         ]  # fmt: skip
@@ -315,17 +335,17 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     build = BUILD_DATA if args.data == "assistant" else BUILD_MULTITASK_DATA
     ray = (f"{RAY_HEAD} && ", f" {RAY_ADDRESS}") if args.nproc > 1 else ("", "")
     trainer = (
-        f"{_TO_WORKSPACE} && {build} && {ray[0]}torchrun --nproc_per_node={args.nproc} "
+        f"{_TO_WORKSPACE} && {setup}{build} && {ray[0]}torchrun --nproc_per_node={args.nproc} "
         f"scripts/environments/mference_assistant/train_assistant_grpo.py {shlex.quote(args.recipe)} "
         f"--model_name_or_path={model} --rollout_server_url=http://${{HF_NETWORK_GROUP_PREFIX}}vllm:8000 "
-        f"--output_dir={out}/grpo {template} {TRAIN_ATTENTION}{ray[1]}{overrides}"
+        f"--output_dir={out}/grpo {template} {trainer_image.attention}{ray[1]}{overrides}"
     )
     return [
         _job(args, f"{group}-vllm", VLLM_IMAGE, _shell(server), stage, group=group, alias="vllm", env=SYNC_SERVER_ENV),
         _job(
             args,
             f"{group}-trainer",
-            TRAIN_IMAGE,
+            trainer_image.image,
             _shell(trainer),
             stage,
             group=group,
