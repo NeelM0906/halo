@@ -63,7 +63,7 @@ def _prologue(commit: str) -> str:
         "git clone -q --no-checkout /overlay/checkout.bundle /workspace && "
         f"git -C /workspace checkout -q --detach {commit} && cd /workspace && "
         "python -c 'import halo; assert halo.__file__.startswith(\"/workspace/\"), halo.__file__' && "
-        "nvidia-smi --query-gpu=name,memory.total --format=csv && df -h / | tail -1"
+        "( nvidia-smi --query-gpu=name,memory.total --format=csv || true ) && df -h / | tail -1"
     )
 
 
