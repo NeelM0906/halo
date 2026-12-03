@@ -227,6 +227,51 @@ def test_retries_exhaust_into_no_verdict(server, waits):
     assert len(requests) == 3 and len(waits) == 2 and all(wait > 0 for wait in waits)
 
 
+RATE_LIMITED = {"status": "failed", "flagged": None, "note": "Rate limit exceeded. Please reduce request frequency."}
+
+
+def _rate_limited_first(times: int):
+    """A handler whose first ``times`` answers are 200 with every event rate-limited, then every event checked."""
+    answered = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        events = json.loads(request.content)["events"]
+        limited = len(answered) < times
+        answered.append(request)
+        return httpx2.Response(
+            200, json=_payload([{**_result(e), **(RATE_LIMITED if limited else {})} for e in events])
+        )
+
+    return handler
+
+
+@pytest.fixture
+def backoffs(monkeypatch):
+    slept: list[float] = []
+
+    async def record(seconds):
+        slept.append(seconds)
+
+    monkeypatch.setattr(whitecircle.asyncio, "sleep", record)
+    return slept
+
+
+def test_events_rate_limited_inside_a_200_are_sent_again_in_the_same_session(server, backoffs):
+    requests = server(_rate_limited_first(2))
+    [result] = _score(TERM, [_sample()])
+    assert result.score == 1.0 and len(requests) == 3
+    assert len({json.loads(request.content)["external_session_id"] for request in requests}) == 1
+    assert len(backoffs) == 2 and 0.5 <= backoffs[0] <= 1.0 and 1.0 <= backoffs[1] <= 2.0
+
+
+def test_rate_limited_events_exhaust_into_no_verdict(server, backoffs):
+    requests = server(_rate_limited_first(10))
+    term = WhiteCircleTerm(name="policy", environment_id="env_test", max_retries=2)
+    [result] = _score(term, [_sample()])
+    assert result.score is None and "Rate limit" in result.error
+    assert len(requests) == 3 and len(backoffs) == 2
+
+
 @pytest.mark.parametrize(
     ("handler", "expected"),
     [

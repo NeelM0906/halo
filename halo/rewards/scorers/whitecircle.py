@@ -4,6 +4,8 @@ over ``POST /api/events``."""
 from __future__ import annotations
 
 import asyncio
+import random
+import re
 import uuid
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
@@ -25,6 +27,9 @@ _CONFIDENCE = "confidence"
 _ERROR_BODY_CHARS = 200
 # Upper bound on one SDK retry delay, used to cap total wall-clock wait across retries.
 _MAX_RETRY_DELAY_S = 8.0
+# Over an environment's rate limit the API still answers 200, with each event it did not check `failed` and this note.
+_RATE_LIMITED_NOTE = re.compile(r"\brate limit", re.IGNORECASE)
+_RATE_LIMIT_BASE_DELAY_S = 1.0
 
 
 def require_whitecircle():
@@ -36,6 +41,10 @@ def require_whitecircle():
             "(uv pip install -e '.[whitecircle]')"
         ) from exc
     return whitecircle
+
+
+def _is_rate_limited(result: EventResult) -> bool:
+    return result.status == "failed" and bool(_RATE_LIMITED_NOTE.search(result.note or ""))
 
 
 def _api_key() -> str:
@@ -107,7 +116,7 @@ class WhiteCircleScorer(Scorer):
                 chunk = events[start : start + MAX_EVENTS_PER_REQUEST]
                 try:
                     async with asyncio.timeout(deadline):
-                        batch = await client.events.check_many(chunk, external_session_id=session)
+                        batch = await self._check(client, chunk, session)
                 except TimeoutError:
                     raise TimeoutError(f"POST /api/events exceeded its {deadline:g} s deadline") from None
                 except wc.APIStatusError as e:
@@ -123,6 +132,18 @@ class WhiteCircleScorer(Scorer):
         client, self._client = self._client, None
         if client is not None:
             await client.close()
+
+    async def _check(self, client: AsyncWhiteCircle, chunk: list[Event], session: str):
+        """The verdicts of one request, sent again after a jittered exponential backoff while the API rate-limits any
+        of its events, up to ``max_retries`` times; the last answer stands."""
+        attempt = 0
+        while True:
+            batch = await client.events.check_many(chunk, external_session_id=session)
+            if attempt == self.term.max_retries or not any(_is_rate_limited(result) for result in batch.results):
+                return batch
+            delay = min(_MAX_RETRY_DELAY_S, _RATE_LIMIT_BASE_DELAY_S * 2**attempt)
+            await asyncio.sleep(delay * random.uniform(0.5, 1.0))
+            attempt += 1
 
     def _connect(self) -> AsyncWhiteCircle:
         if self._client is None:

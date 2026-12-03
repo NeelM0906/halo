@@ -102,6 +102,12 @@ connect-timeout or pool errors), on HTTP `429` outside a monthly-quota rejection
 reaches the server. Client errors such as `400`, `401` and `403` also fail immediately. Backoff is exponential (up to
 8 s, with a 1 s floor on `429`), and `Retry-After` is ignored.
 
+Over an environment's rate limit the API can also answer `200` with each event it did not check `failed` and a note
+naming the rate limit. The scorer sends such a request again, in the same session, up to `max_retries` times, after
+a jittered backoff from 1 s doubling to 8 s; the last answer stands, so a completion still rate-limited then has no
+score. The limit counts events, not requests, so a full-view conversation of many events can exceed it in one
+request: check the key's limit before a `view: full` run.
+
 Requests in flight reach `max_concurrency` × terms × scorers: one scorer per trainer rank on the online arm, one per
 Ray actor on the environment arm. Halo applies no request-rate limit of its own. A completion keeps its slot while it
 waits between attempts, and Halo caps each `POST /api/events` call across all retries at
