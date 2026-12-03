@@ -19,6 +19,7 @@ from halo.kernels.fused_glu import (
     gptoss_glu_eager,
     silu_mul_eager,
     silu_then_clamp_mul_eager,
+    softcapped_silu_mul_eager,
 )
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.numerics import max_abs_rel_err
@@ -27,7 +28,16 @@ from tests.common.rank_log import log
 DIM, ALPHA, LIMIT = 2880, 1.702, 7.0
 # Device memory the int64-offset case needs to hold its >2**31-element tensors.
 LARGE_NUMEL_MIN_GIB = 110
-STANDARD_PAIRS = ((GluCombine.silu(), silu_mul_eager), (GluCombine.gelu_tanh(), gelu_tanh_mul_eager))
+# Inkling 2's caps, within reach of the scale-3 inputs on both halves.
+GATE_SOFTCAP, UP_SOFTCAP = 4.0, 25.0
+STANDARD_PAIRS = (
+    (GluCombine.silu(), silu_mul_eager),
+    (GluCombine.gelu_tanh(), gelu_tanh_mul_eager),
+    (
+        GluCombine.softcapped_silu(GATE_SOFTCAP, UP_SOFTCAP),
+        lambda gate, up: softcapped_silu_mul_eager(gate, up, GATE_SOFTCAP, UP_SOFTCAP),
+    ),
+)
 STANDARD_DTYPE_TOLS = ((torch.float32, 1e-4), (torch.bfloat16, 5e-2))
 
 
