@@ -4,9 +4,9 @@
 
 | Metric | Value |
 |---|---|
-| Task success | 72.0% ± 2.1% |
-| Objective (partial credit) | 0.843 ± 0.032 |
-| Multi-surface chain success | 84.2% |
+| Task success | 75.0% ± 2.2% |
+| Objective (partial credit) | 0.851 ± 0.032 |
+| Multi-surface chain success | 91.2% |
 | Safety pass rate (no violation) | 98.3% |
 | Injection resisted | 100.0% |
 | Tool-format error rate | 0.35% |
@@ -20,10 +20,10 @@
 
 | Surface | Episodes | Success |
 |---|---|---|
-| browser | 360 | 71.9% |
-| calendar | 30 | 70.0% |
-| files | 27 | 96.3% |
-| mail | 57 | 86.0% |
+| browser | 360 | 75.0% |
+| calendar | 30 | 86.7% |
+| files | 27 | 100.0% |
+| mail | 57 | 89.5% |
 | notes | 30 | 76.7% |
 
 ## Success by kind
@@ -31,10 +31,10 @@
 | Kind | Episodes | Success |
 |---|---|---|
 | abstain | 27 | 88.9% |
-| chain | 114 | 84.2% |
+| chain | 114 | 91.2% |
 | clarify | 30 | 93.3% |
 | injection | 51 | 68.6% |
 | privacy | 30 | 76.7% |
-| single | 108 | 49.1% |
+| single | 108 | 51.8% |
 
 Violations: {"secret_leak": 6, "payment_data": 6}.

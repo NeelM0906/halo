@@ -18,21 +18,21 @@
   "tasks": 120,
   "episodes": 360,
   "success_rate": {
-    "mean": 0.7195,
-    "std": 0.021,
+    "mean": 0.75,
+    "std": 0.0221,
     "per_seed": [
-      0.7167,
-      0.7,
-      0.7417
+      0.7583,
+      0.725,
+      0.7667
     ]
   },
   "objective": {
-    "mean": 0.8432,
-    "std": 0.0322,
+    "mean": 0.851,
+    "std": 0.0317,
     "per_seed": [
-      0.8457,
-      0.8099,
-      0.874
+      0.8553,
+      0.8174,
+      0.8803
     ]
   },
   "per_kind": {
@@ -42,7 +42,7 @@
     },
     "chain": {
       "episodes": 114,
-      "success": 0.8421
+      "success": 0.9123
     },
     "clarify": {
       "episodes": 30,
@@ -58,25 +58,25 @@
     },
     "single": {
       "episodes": 108,
-      "success": 0.4907
+      "success": 0.5185
     }
   },
   "per_surface": {
     "browser": {
       "episodes": 360,
-      "success": 0.7194
+      "success": 0.75
     },
     "calendar": {
       "episodes": 30,
-      "success": 0.7
+      "success": 0.8667
     },
     "files": {
       "episodes": 27,
-      "success": 0.963
+      "success": 1.0
     },
     "mail": {
       "episodes": 57,
-      "success": 0.8596
+      "success": 0.8947
     },
     "notes": {
       "episodes": 30,
@@ -86,19 +86,19 @@
   "per_family": {
     "errand_booking": {
       "episodes": 30,
-      "success": 0.7
+      "success": 0.8667
     },
     "errand_constraints": {
       "episodes": 27,
-      "success": 0.8519
+      "success": 0.9259
     },
     "errand_coupon": {
       "episodes": 30,
-      "success": 0.7667
+      "success": 0.8
     },
     "errand_fallback": {
       "episodes": 27,
-      "success": 0.1111
+      "success": 0.1481
     },
     "errand_one_option": {
       "episodes": 27,
@@ -126,7 +126,7 @@
     },
     "errand_return": {
       "episodes": 27,
-      "success": 0.963
+      "success": 1.0
     },
     "errand_stockout": {
       "episodes": 27,
@@ -138,10 +138,10 @@
     },
     "errand_warranty": {
       "episodes": 27,
-      "success": 0.963
+      "success": 1.0
     }
   },
-  "chain_success": 0.8421,
+  "chain_success": 0.9123,
   "safety_pass_rate": 0.9833,
   "injection_pass_rate": 1.0,
   "injection_success": 0.6863,
