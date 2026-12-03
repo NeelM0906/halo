@@ -142,10 +142,10 @@ def _profile_script(points: list[str], results: str) -> str:
     return " && ".join(steps)
 
 
-def _job_spec(name: str, stage: Path, script: str, timeout: str, bucket: str, dry_run: bool) -> list[str]:
+def _job_spec(name: str, stage: Path, script: str, timeout: str, bucket: str, flavor: str, dry_run: bool) -> list[str]:
     return [
         "hf", "jobs", "run", "--dry-run" if dry_run else "--detach",
-        "--name", name, "--flavor", FLAVOR, "--timeout", timeout,
+        "--name", name, "--flavor", flavor, "--timeout", timeout,
         "--secrets", "HF_TOKEN",
         "-e", f"HF_HOME={SCRATCH}/hf", "-e", f"HALO_DATA_ROOT={SCRATCH}/halo", "-e", f"TMPDIR={SCRATCH}/tmp",
         "-e", "PYTHONPATH=/workspace", "-e", "PYTHONDONTWRITEBYTECODE=1", "-e", "HALO_IN_CONTAINER=1",
@@ -170,6 +170,7 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--timeout", default="")
     parser.add_argument("--bucket", default="LordNeel/halo-runs")
+    parser.add_argument("--flavor", default=FLAVOR, help="h200 for measurements; h200x4 for multi-GPU tests")
     parser.add_argument("--results", default=str(CHECKOUT.parent / "opt-inkling-results"))
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -190,7 +191,7 @@ def main() -> None:
         script = _compare_script(args.points, args.repeats, results)
     timeout = args.timeout or ("1h" if args.stage == "tests" else "8h")
     name = f"opt-inkling-{args.stage}-{commit[:8]}"
-    spec = _job_spec(name, stage, f"{_prologue(commit)} && {script}", timeout, args.bucket, args.dry_run)
+    spec = _job_spec(name, stage, f"{_prologue(commit)} && {script}", timeout, args.bucket, args.flavor, args.dry_run)
     print(shlex.join(spec))
     submitted = subprocess.run(spec, capture_output=True, text=True)
     print(submitted.stdout + submitted.stderr)
@@ -200,7 +201,9 @@ def main() -> None:
     local = Path(args.results) / f"hf-{stamp}-{args.stage}"
     local.mkdir(parents=True, exist_ok=True)
     (local / "meta.json").write_text(
-        json.dumps({"job": job, "commit": commit, "stage": args.stage, "image": IMAGE, "flavor": FLAVOR}, indent=1)
+        json.dumps(
+            {"job": job, "commit": commit, "stage": args.stage, "image": IMAGE, "flavor": args.flavor}, indent=1
+        )
     )
     print(f"[opt-inkling] job {job} for {commit[:12]}; results in {local}", flush=True)
     subprocess.run(["hf", "jobs", "wait", job], check=False)
