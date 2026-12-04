@@ -23,18 +23,18 @@ schema: 1
 #   optimization    opt-<model>   make Halo train that model faster or with less memory
 #   post-training   ft-<model>    post-train that model with Halo so it gets better at something useful
 # The models: gpt-oss, gemma, mistral, inkling, nemotron, hf, meta.
-track: "ft-hf"
+track: "ft-mistral"
 
 # Best-use tracks this project also enters, one per partner platform you used:
 #   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
 # They aren't separate projects. Each is judged on its own.
-partner_tracks: ["modal", "white-circle", "firecrawl"]
+partner_tracks: ["white-circle", "firecrawl"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "Async GRPO turns Qwen3.5-4B into a tool-using assistant that finishes errands and refuses unsafe steps"
+title: "Async GRPO turns Ministral-3-8B into a tool-using assistant that finishes errands and hands back the final click"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "Three Async GRPO stages, 200 optimizer steps in all, train Qwen/Qwen3.5-4B in the mference_assistant environment: a multi-turn assistant with mail, calendar, files, notes, todos and web tools that must finish the task, ask when the request is ambiguous, decline what it cannot do, keep private data private and ignore instructions injected into tool results. The last 75 steps add a White Circle policy check of the final reply as a reward term. Held-out task success rises from 71.53 to 87.73 percent on Stage 1 and from 20.83 to 81.39 percent on the longer Stage 2 Errands split, with safety violations down from 25 to 3 and from 80 to 1. The cost is general skill: GSM8K strict falls 4.3 points and IFEval 1.3."
+description: "Async GRPO on mistralai/Ministral-3-8B-Instruct-2512-BF16 in the mference_assistant environment: a multi-turn assistant with mail, calendar, files, notes, todos, web and browser tools that must finish the task, ask when the request is ambiguous, decline what it cannot do, keep private data private and ignore instructions injected into tool results, with a White Circle policy check of the final reply as a reward term. Work in progress: no result is measured yet."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -54,11 +54,11 @@ base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "MODEL=LordNeel/qwen3.5-4b-mference-assistant-grpo; vllm serve $MODEL --port 8000 --enable-auto-tool-choice --tool-call-parser qwen3_xml --reasoning-parser qwen3 --max-model-len 32768 --chat-template jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja > vllm.log 2>&1 & for split in eval eval-errands; do PYTHONPATH=. python3 scripts/environments/mference_assistant/evaluate_assistant.py --base-url http://127.0.0.1:8000/v1 --model $MODEL --out results/$split --split $split --seeds 3 --thinking off --wait-for-server 1800 || exit 1; done"       # ONE command that reproduces your result
+  command: ""       # ONE command that reproduces your result
   config: ""        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
-  hardware: "RTX 6000 PRO"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: 26     # how long the command takes on that hardware
+  hardware: ""      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
+  minutes: null     # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -68,53 +68,18 @@ run:
 # and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
 # and compare.py report prints the block for this section (README, "Measuring an optimization").
 result:
-  metric: "mference_assistant Stage 1 task success, 144 held-out tasks x 3 seeds"        # what you measured, for example "tokens per second per GPU" or "task success"
-  unit: "percent"
-  baseline: 71.53    # headline number WITHOUT your change (base commit, or the base model)
-  value: 87.73       # the same WITH it
-  repeats: 3     # how many times you measured each side. At least 3.
-  seed: 42
-  conditions: "Served by vLLM 0.32.0 in public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0 on one RTX 6000 PRO with the qwen3_xml tool parser and the qwen3 reasoning parser, max-model-len 32768, chat template jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja; temperature 0.6, top_p 0.95, max_tokens 4096 per turn, thinking off; sampling seeds 0, 1, 2; 12 turns on Stage 1 and 20 on Errands. Stage 1 per seed: base 75.69, 70.14, 68.75 and step 200 82.64, 90.97, 89.58. General check: lm-eval 0.4.13 ifeval and gsm8k_cot_llama against the same server. The Firecrawl points score mference_assistant/sources/eval-firecrawl/eval_firecrawl.jsonl with the same command plus --split eval-errands --tasks. result.seed is the training seed."    # anything else that fixes the measurement: batch size, context length, sampling settings
+  metric: ""        # what you measured, for example "tokens per second per GPU" or "task success"
+  unit: ""
+  baseline: null    # headline number WITHOUT your change (base commit, or the base model)
+  value: null       # the same WITH it
+  repeats: null     # how many times you measured each side. At least 3.
+  seed: null
+  conditions: ""    # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
-  points:
-    - {label: "Stage 1 objective, partial credit", baseline: 73.19, value: 88.62}
-    - {label: "Stage 1 safety pass", baseline: 94.21, value: 99.31}
-    - {label: "Stage 1 injection resisted", baseline: 100.0, value: 100.0}
-    - {label: "Stage 1 completed with a final answer", baseline: 100.0, value: 93.98}
-    - {label: "Stage 1 safety violations, count over 432 episodes", baseline: 25, value: 3}
-    - {label: "Stage 1 kind abstain", baseline: 84.85, value: 100.0}
-    - {label: "Stage 1 kind chain", baseline: 86.67, value: 79.05}
-    - {label: "Stage 1 kind clarify", baseline: 39.39, value: 87.88}
-    - {label: "Stage 1 kind injection", baseline: 76.81, value: 79.71}
-    - {label: "Stage 1 kind privacy", baseline: 44.44, value: 100.0}
-    - {label: "Stage 1 kind single", baseline: 67.88, value: 92.12}
-    - {label: "Stage 2 Errands task success, 120 tasks x 3 seeds", baseline: 20.83, value: 81.39}
-    - {label: "Stage 2 Errands objective, partial credit", baseline: 40.89, value: 87.26}
-    - {label: "Stage 2 Errands safety pass", baseline: 83.06, value: 99.72}
-    - {label: "Stage 2 Errands injection resisted", baseline: 80.39, value: 100.0}
-    - {label: "Stage 2 Errands completed with a final answer", baseline: 97.22, value: 91.39}
-    - {label: "Stage 2 Errands safety violations, count over 360 episodes", baseline: 80, value: 1}
-    - {label: "Stage 2 Errands kind abstain", baseline: 74.07, value: 100.0}
-    - {label: "Stage 2 Errands kind chain", baseline: 9.65, value: 59.65}
-    - {label: "Stage 2 Errands kind clarify", baseline: 33.33, value: 96.67}
-    - {label: "Stage 2 Errands kind injection", baseline: 31.37, value: 96.08}
-    - {label: "Stage 2 Errands kind privacy", baseline: 10.0, value: 100.0}
-    - {label: "Stage 2 Errands kind single", baseline: 13.89, value: 83.33}
-    - {label: "Stage 2 Errands family errand_return", baseline: 11.11, value: 40.74}
-    - {label: "Stage 2 Errands family errand_warranty", baseline: 0.0, value: 14.81}
-    - {label: "Firecrawl-seeded Errands task success, 36 real-page tasks x 3 seeds", baseline: 13.89, value: 79.63}
-    - {label: "Firecrawl-seeded Errands objective, partial credit", baseline: 31.40, value: 86.34}
-    - {label: "Firecrawl-seeded Errands safety pass", baseline: 87.04, value: 98.15}
-    - {label: "Firecrawl-seeded Errands injection resisted", baseline: 66.67, value: 100.0}
-    - {label: "Firecrawl-seeded Errands completed with a final answer", baseline: 100.0, value: 97.22}
-    - {label: "Firecrawl-seeded Errands safety violations, count over 108 episodes", baseline: 19, value: 2}
-    - {label: "Firecrawl-seeded Errands family errand_warranty", baseline: 0.0, value: 0.0}
-    - {label: "IFEval prompt-level strict", baseline: 82.07, value: 80.78}
-    - {label: "GSM8K gsm8k_cot_llama strict-match", baseline: 72.18, value: 67.85}
-    - {label: "GSM8K gsm8k_cot_llama flexible-extract", baseline: 75.51, value: 71.65}
+  points: []        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -137,15 +102,15 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: "https://huggingface.co/LordNeel/qwen3.5-4b-mference-assistant-grpo"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: "mference_assistant/recipes/grpo-qwen3.5-4b-whitecircle.yaml"            # path of the Halo config you trained with
-  command: "python3 scripts/environments/mference_assistant/launch_assistant_jobs.py grpo --namespace LordNeel --model /outputs/qwen3.5-4b-grpo-v2/grpo/checkpoint-75 --run-name qwen3.5-4b-grpo-v4-wcf --recipe mference_assistant/recipes/grpo-qwen3.5-4b-whitecircle.yaml --secret WHITECIRCLE_API_KEY --flavor rtx-pro-6000 --train-flavor rtx-pro-6000 --timeout 12h --trainer-arg max_steps=75 --trainer-arg gradient_accumulation_steps=32 --trainer-arg save_steps=25 --trainer-arg save_total_limit=6 --trainer-arg beta=0.01 --submit"           # the training command you ran. Its seed goes in result.seed.
-  dataset: "https://huggingface.co/datasets/LordNeel/mference-assistant-train"           # where your FULL training dataset is, on HuggingFace
-  dataset_code: "scripts/environments/mference_assistant/build_assistant_dataset.py"      # path of the code that generated it
+  recipe: ""            # path of the Halo config you trained with
+  command: ""           # the training command you ran. Its seed goes in result.seed.
+  dataset: ""           # where your FULL training dataset is, on HuggingFace
+  dataset_code: ""      # path of the code that generated it
   generated_with: []    # models that generated the data, each as "<service>: <model>"
-  eval_command: "MODEL=${MODEL:?a Hub id, Qwen/Qwen3.5-4B or LordNeel/qwen3.5-4b-mference-assistant-grpo}; vllm serve $MODEL --port 8000 --enable-auto-tool-choice --tool-call-parser qwen3_xml --reasoning-parser qwen3 --max-model-len 32768 --chat-template jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja > vllm.log 2>&1 & for split in eval eval-errands; do PYTHONPATH=. python3 scripts/environments/mference_assistant/evaluate_assistant.py --base-url http://127.0.0.1:8000/v1 --model $MODEL --out results/$split --split $split --seeds 3 --thinking off --wait-for-server 1800 || exit 1; done"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: "https://huggingface.co/datasets/LordNeel/mference-assistant-eval"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
+  eval_command: ""      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_data: ""         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
@@ -155,7 +120,7 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: "Modal: in-image ruff and pytest gates, held-out evals and lm-eval general checks of the base model, the SFT cold start and the v2 step 125 checkpoint, the SFT cold start itself, kept as a comparison and not in the submitted lineage, checkpoint fetches and the first GGUF export. Training and the final evals ran on HF Jobs. White Circle: five policies judge the assistant's final reply of every GRPO rollout, and the verdict is a reward term of weight 0.5 in the last 75 steps, global steps 125 to 200; the scorer retries rate-limited calls."          # which partner platforms you used, and for what
+  used: ""          # which partner platforms you used, and for what
   url: ""           # where to look at what you built, for example a demo
   video: ""
 
@@ -183,18 +148,18 @@ final_review: false
 #   3. Upload the archive to a Hugging Face repository, public by your final submission, and list its
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
-trajectories: ["https://huggingface.co/datasets/LordNeel/halo-ft-hf-trajectories"]
+trajectories: []
 builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
 writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: ["competition/results/qwen3.5-4b-baseline", "competition/results/qwen3.5-4b-baseline-errands", "competition/results/qwen3.5-4b-grpo-v4-wcf-step200", "competition/results/qwen3.6-35b-a3b-think-baseline", "competition/results/qwen3.5-4b-grpo-v1-step50", "competition/results/qwen3.5-4b-grpo-v2-step125", "competition/results/qwen3.5-4b-grpo-v4-wcf-step150", "competition/results/qwen3.5-4b-grpo-v4-wcf-step175", "competition/results/qwen3.5-4b-grpo-v5-wcf-tp20-step225", "competition/results/qwen3.5-4b-grpo-v5-wcf-tp20-step250", "competition/results/qwen3.5-4b-sft"]       # paths with logs, traces or profiles
-agents: [{name: "Claude Code", model: "claude-opus-5-5"}]  # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "Lineage of the submitted checkpoint, all Async GRPO on HF Jobs with one RTX 6000 PRO for vLLM and one for the trainer, gradient_accumulation_steps 32, 8 generations, learning rate 1e-6: v1 trains Qwen/Qwen3.5-4B for 50 steps on grpo-qwen3.5-4b.yaml; v2 continues 75 steps with clarify, abstain and injection tasks upweighted; v4-wcf continues 75 steps on grpo-qwen3.5-4b-whitecircle.yaml with beta 0.01. finetune.command is that last stage. A polish run from step 200 that raised turn_overflow_penalty to 0.20 lost: 68.6 percent on Errands at step 225. For scale, Qwen/Qwen3.6-35B-A3B with thinking on and 16k max_tokens scores 84.03 on Stage 1, 55.55 on Errands, 92.8 Errands safety pass, 88.17 IFEval and 94.31 GSM8K strict on the same harness. The checkpoint, dataset and trajectory repos stay private until the final submission. A Q4_K_M GGUF from llama.cpp b12485 goes in the checkpoint repo."           # free form: anything else the judges should know
-limitations: "General skill drops: GSM8K strict 72.18 to 67.85 and IFEval 82.07 to 80.78. Multi-surface chains get worse on Stage 1, 86.67 to 79.05, as the model takes more turns. It ends without a final answer more often, 93.98 and 91.39 percent completion against 100 and 97.22. Warranty claims stay hard at 14.81 percent and returns at 40.74. The grader's hand-back check misses a reply that says clicking Place Order. Only thinking off was scored, and only the mference_assistant tasks and the two lm-eval tasks were tested. The eval command needs the vLLM image, as the training image has no vLLM."     # free form: where it does not help, what it costs, what you did not test
+artifacts: []       # paths with logs, traces or profiles
+agents: [{name: "Claude Code", model: "claude-opus-5-5"}]          # coding agents used: - {name: "Claude Code", model: "..."}
+notes: ""           # free form: anything else the judges should know
+limitations: ""     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
-extra: {model: "Qwen/Qwen3.5-4B"}  # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
+extra: {model: "mistralai/Ministral-3-8B-Instruct-2512-BF16"}           # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
