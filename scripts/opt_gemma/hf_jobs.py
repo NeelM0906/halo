@@ -7,6 +7,7 @@ results go to the bucket, which this script syncs down once the job ends.
     python3 scripts/opt_gemma/hf_jobs.py phase1 --points 4096x1,8192x1 --probe 16384x1
     python3 scripts/opt_gemma/hf_jobs.py tests --tests "pytest -m cpu tests/cpu/kernels;python x.py"
     python3 scripts/opt_gemma/hf_jobs.py compare --points 4096x1,8192x1 --repeats 3
+    python3 scripts/opt_gemma/hf_jobs.py bench --flavor h200
 
 Uses the local ``hf`` CLI's login for the job and the bucket; ``--dry-run`` prints the job spec and submits nothing."""
 
@@ -191,6 +192,24 @@ def _compare_script(points: str, repeats: int, results: str) -> str:
     )
 
 
+def _bench_script(results: str) -> str:
+    """The single-GPU microbenchmarks: RMSNorm kernels, the head loss's chunk budget, FlexAttention's tiles."""
+    benches = {
+        "bench-rms-norm": "python scripts/opt_gemma/bench_rms_norm.py --programs-per-sm 2 --programs-per-sm 8",
+        "bench-head-loss": (
+            "python scripts/opt_gemma/bench_head_loss.py --seq 4096 --seq 8192 --seq 16384 "
+            "--chunk-mem-const 1 --chunk-mem-const 8 --chunk-mem-const 16 --chunk-mem-const 32 "
+            "--chunk-mem-const 128 --accum fp32 --accum param"
+        ),
+        "bench-flex-tiles": (
+            "python scripts/opt_gemma/bench_flex_tiles.py --seq 4096 --seq 1024 --seq 2048 --seq 8192 --seq 16384"
+        ),
+    }
+    steps = [f"mkdir -p {results}"]
+    steps += [_step(results, name, f"{command} --out {results}/{name}.json") for name, command in benches.items()]
+    return "; ".join([*steps, "nvidia-smi"])
+
+
 def _job_spec(name: str, stage: Path, script: str, timeout: str, bucket: str, flavor: str, dry_run: bool) -> list[str]:
     return [
         "hf", "jobs", "run", "--dry-run" if dry_run else "--detach",
@@ -214,7 +233,7 @@ def _job_id(output: str) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("stage", choices=("phase1", "tests", "compare"))
+    parser.add_argument("stage", choices=("phase1", "tests", "compare", "bench"))
     parser.add_argument("--tests", default="", help="shell commands separated by ';'")
     parser.add_argument("--points", default="4096x1,8192x1")
     parser.add_argument("--probe", default="", help="phase1: points measured only to see whether they fit")
@@ -238,9 +257,11 @@ def main() -> None:
         script = _phase1_script(stage, args.points.split(","), probes, results)
     elif args.stage == "tests":
         script = _tests_script([c.strip() for c in args.tests.split(";") if c.strip()], results)
+    elif args.stage == "bench":
+        script = _bench_script(results)
     else:
         script = _compare_script(args.points, args.repeats, results)
-    timeout = args.timeout or {"phase1": "50m", "tests": "1h"}.get(args.stage, "3h")
+    timeout = args.timeout or {"phase1": "50m", "tests": "1h", "bench": "1h"}.get(args.stage, "3h")
     name = f"opt-gemma-{args.stage}-{commit[:8]}"
     spec = _job_spec(name, stage, f"{_prologue(commit)} && {script}", timeout, args.bucket, args.flavor, args.dry_run)
     print(shlex.join(spec))
