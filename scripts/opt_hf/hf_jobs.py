@@ -24,7 +24,8 @@ from pathlib import Path
 
 ROWS = ("qwen3-4b-data-processing-cpu16", "qwen3-4b-tokenization-cpu16")
 IMAGE = "public.ecr.aws/whitecircle/halo:hopper-1.3.0"
-FLAVOR = "cpu-xl"
+# 32 dedicated vCPUs: on cpu-xl the CPU seconds of identical launches varied by half, too noisy to resolve a gain.
+FLAVOR = "cpu-performance"
 CHECKOUT = Path(__file__).resolve().parents[2]
 BASE_COMMIT_FILE = "competition/submission.yaml"
 ROWS_FILE = "scripts/benchmarks/reference/rows.yaml"
