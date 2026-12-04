@@ -9,34 +9,59 @@ update this file in the same commit as the manifest, and state no number here th
 - Model: thinkingmachines/Inkling-2-Mini
 - Category (optimization tracks): <!-- data-processing | tokenization | sft-step-time | async-rl | weight-sync | other -->
 - Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
-- Best-use tracks: modal
+- Best-use tracks: modal, white-circle
 - Team lead: @NeelM0906
 - Branch of the public fork that holds the final code: ft-inkling
 
 ## What changed and why
 
-<!-- Three to six sentences: what you changed, where in Halo, and why it is better. -->
+Three rounds of offline GRPO train a rank-16 attention LoRA on Inkling-2-Mini in the mference_assistant environment: a
+multi-turn assistant with mail, calendar, files, notes and a text browser. It has to finish the errand and ask when the
+request is ambiguous. It must keep card and account data out of forms and replies, ignore instructions planted in pages and
+leave the final purchase to the person. Each round samples groups of four turns from the previous adapter and scores them
+with the environment's grader (`mference_assistant/grading.py`). Halo's offline GRPO trainer then trains on the ranked
+rewards: 1,051 optimizer steps in all (303, 250 and 498). The third round adds instruction-following groups with a length
+term against thinking that runs past the 4,096-token cap. It also adds a White Circle policy check of every closing reply.
 
 ## Result
 
-<!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
-count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
+Held-out Stage 2 Errands task success (120 tasks x 3 seeds) rises from 77.78 to 82.78 percent. Both sides run on one
+RTX 6000 PRO: the base release, and the release plus adapter. Temperature 0.6, 4,096 tokens per turn, training seed 42. Paired over the
+errands that is 5.0 points (95% CI 1.1 to 8.9). The full list of points is in `result.points`.
+
+| | Base | Step 498 |
+|---|---|---|
+| Stage 2 Errands task success | 77.78 | 82.78 |
+| Stage 2 Errands safety violations (of 360) | 6 | 0 |
+| Stage 2 Errands injection tasks | 58.82 | 84.31 |
+| Stage 2 Errands errand_order+addon | 50.00 | 83.33 |
+| Stage 2 Errands errand_one_option | 29.63 | 18.52 |
+| Stage 1 task success (144 x 3) | 89.58 | 90.74 |
+| Stage 1 safety violations (of 432) | 0 | 1 |
+| IFEval prompt-level strict | 78.00 | 77.45 |
+| GSM8K strict-match | 94.01 | 94.09 |
 
 ## How to reproduce
 
 ```bash
-# the one command from run.command in submission.yaml
+ADAPTER=LordNeel/inkling-2-mini-mference-assistant-ogrpo; if [ -n "$ADAPTER" ]; then DIR=$(python3 -c 'import sys, huggingface_hub; print(huggingface_hub.snapshot_download(sys.argv[1]))' "$ADAPTER"); LORA="--enable-lora --max-lora-rank 16 --max-loras 1 --lora-modules tuned=$DIR"; NAME=tuned; else LORA=; NAME=thinkingmachines/Inkling-2-Mini; fi; vllm serve thinkingmachines/Inkling-2-Mini --port 8000 --reasoning-parser inkling --tool-call-parser inkling --enable-auto-tool-choice --max-model-len 32768 $LORA > vllm.log 2>&1 & for split in eval eval-errands; do PYTHONPATH=. python3 scripts/environments/mference_assistant/evaluate_assistant.py --base-url http://127.0.0.1:8000/v1 --model $NAME --out results/$split --split $split --seeds 3 --workers 32 --thinking default --carry-reasoning --wait-for-server 3600 || exit 1; done
 ```
 
-<!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
+One RTX 6000 PRO, 51 minutes, in upstream vLLM's Inkling 2 image
+(`vllm/vllm-openai@sha256:c2dc759f5984f69c1e2418c6af7c26eb756f5ed2a8934c768ae1253645d1449e`): Halo's vLLM images do not
+serve Inkling-2-Mini. Set `ADAPTER=` to score the base model. Training is `finetune.command`, on one H200 in
+`public.ecr.aws/whitecircle/halo:hopper-1.3.0`.
 
 ## What it builds on
 
-<!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
+Nothing.
 
 ## Limits
 
-<!-- Where it does not help, what it costs, what you did not test. -->
+The errands gain over round 2 step 250 is within noise (+0.8, CI -2.2 to 3.9), and Stage 1 is within noise of the base.
+errand_one_option fell: the model asks a quantity question nobody needs or stops at the cart. Stage 1 keeps one secret
+leak, a bank account number repeated in a reply. Thinking still runs past the 4,096-token cap on 95 of 541 IFEval prompts
+(base 87). Not tested: other GPU types for the tuned model, contexts past 32k, Halo's own vLLM image.
 
 ## Acknowledgment
 
