@@ -12,9 +12,20 @@ import torch
 import torch._dynamo
 from torch.nn.attention.flex_attention import flex_attention
 
-from halo.models.attention.sdpa_flex_sliding import _SM90_SLIDING_KERNEL_OPTIONS, row_block_masks
+from halo.models.attention.sdpa_flex_sliding import row_block_masks
 
 HEADS, KV_HEADS, HEAD_DIM, WINDOW = 16, 8, 256, 1024
+# The sweep's fastest H200 tiles, checked against the defaults by --check.
+SM90_CANDIDATE = {
+    "BLOCK_M": 128,
+    "BLOCK_N": 64,
+    "BLOCK_M1": 64,
+    "BLOCK_N1": 64,
+    "BLOCK_M2": 64,
+    "BLOCK_N2": 64,
+    "num_warps": 8,
+    "num_stages": 2,
+}
 
 FWD = (
     None,  # the arch default
@@ -173,7 +184,7 @@ def main() -> None:
     sweep_seq = args.seq[0]
     results = {"torch": torch.__version__, "device": torch.cuda.get_device_name(), "fwd": [], "bwd": [], "lengths": []}
     if args.check:
-        configs = [("default", None), ("sm90", _SM90_SLIDING_KERNEL_OPTIONS)]
+        configs = [("default", None), ("sm90", SM90_CANDIDATE)]
         layouts = ((1,), (5, 3, 7, 2, 11, 1))
         results["check"] = [
             row for seq in args.seq for docs in layouts for row in _check(compiled, configs, seq, docs)

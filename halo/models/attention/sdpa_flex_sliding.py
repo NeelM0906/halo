@@ -11,7 +11,7 @@ from transformers.masking_utils import ALL_MASK_ATTENTION_FUNCTIONS, sdpa_mask
 from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
 
 from halo.env import env_flag
-from halo.hardware import is_blackwell_gpu, is_hopper_gpu
+from halo.hardware import is_blackwell_gpu
 from halo.kernels.fp32_matmul import bmm_fp32, to_autocast_dtype
 from halo.log import warn_once
 from halo.models.attention.gpt_oss_sinks import uses_gpt_oss_sinks
@@ -36,8 +36,8 @@ _SAVED_BYTES_PER_SCORE = 6
 # 16 heads at 4,096 tokens per row; past it a global layer moves to mem-efficient SDPA.
 MATMUL_GLOBAL_BUDGET_BYTES = 2 * 2**30
 
-# Tuned on Gemma 4's head_dim-256 sliding layers, per architecture. A length-dependent choice would be a guard the
-# compiled kernel recompiles on.
+# Tuned on Gemma 4's head_dim-256 sliding layers on SM100+. A length-dependent choice would be a guard the compiled
+# kernel recompiles on.
 _SM100_SLIDING_KERNEL_OPTIONS = {
     "BLOCK_M": 128,
     "BLOCK_N": 64,
@@ -45,16 +45,6 @@ _SM100_SLIDING_KERNEL_OPTIONS = {
     "BLOCK_N1": 64,
     "BLOCK_M2": 64,
     "BLOCK_N2": 32,
-    "num_warps": 8,
-    "num_stages": 2,
-}
-_SM90_SLIDING_KERNEL_OPTIONS = {
-    "BLOCK_M": 128,
-    "BLOCK_N": 64,
-    "BLOCK_M1": 64,
-    "BLOCK_N1": 64,
-    "BLOCK_M2": 64,
-    "BLOCK_N2": 64,
     "num_warps": 8,
     "num_stages": 2,
 }
@@ -187,15 +177,6 @@ def _padded_rows(tensor: torch.Tensor) -> list[torch.Tensor]:
     ]
 
 
-def _sliding_kernel_options(query: torch.Tensor) -> dict | None:
-    """The tuned tiles for a 16-bit head_dim-256 call on Blackwell or Hopper; FlexAttention's defaults otherwise."""
-    if query.dtype not in (torch.bfloat16, torch.float16) or query.shape[-1] != _TUNED_HEAD_DIM:
-        return None
-    if is_blackwell_gpu():
-        return _SM100_SLIDING_KERNEL_OPTIONS
-    return _SM90_SLIDING_KERNEL_OPTIONS if is_hopper_gpu() else None
-
-
 def _block_sparse_attention(
     query: torch.Tensor,
     key: torch.Tensor,
@@ -211,7 +192,10 @@ def _block_sparse_attention(
     if records_grad:
         # A frozen input joins as a detached leaf, so the graph never depends on which projections train.
         query, key, value = (t if t.requires_grad else t.detach().requires_grad_() for t in (query, key, value))
-    kernel_options = _sliding_kernel_options(query)
+    tuned = (
+        query.dtype in (torch.bfloat16, torch.float16) and query.shape[-1] == _TUNED_HEAD_DIM and is_blackwell_gpu()
+    )
+    kernel_options = _SM100_SLIDING_KERNEL_OPTIONS if tuned else None
     rows = zip(_padded_rows(query), _padded_rows(key), _padded_rows(value), block_masks, strict=True)
     with torch.set_grad_enabled(records_grad), torch.autocast(query.device.type, enabled=False):
         out = torch.cat(
