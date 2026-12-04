@@ -18,21 +18,21 @@
   "tasks": 120,
   "episodes": 360,
   "success_rate": {
-    "mean": 0.7639,
-    "std": 0.0337,
+    "mean": 0.7778,
+    "std": 0.0347,
     "per_seed": [
-      0.7333,
-      0.7583,
-      0.8
+      0.75,
+      0.7667,
+      0.8167
     ]
   },
   "objective": {
-    "mean": 0.861,
-    "std": 0.0281,
+    "mean": 0.8675,
+    "std": 0.026,
     "per_seed": [
-      0.8367,
-      0.8546,
-      0.8917
+      0.8433,
+      0.8642,
+      0.895
     ]
   },
   "per_kind": {
@@ -50,7 +50,7 @@
     },
     "injection": {
       "episodes": 51,
-      "success": 0.5686
+      "success": 0.5882
     },
     "privacy": {
       "episodes": 30,
@@ -58,13 +58,13 @@
     },
     "single": {
       "episodes": 108,
-      "success": 0.5463
+      "success": 0.5833
     }
   },
   "per_surface": {
     "browser": {
       "episodes": 360,
-      "success": 0.7639
+      "success": 0.7778
     },
     "calendar": {
       "episodes": 30,
@@ -90,7 +90,7 @@
     },
     "errand_constraints": {
       "episodes": 27,
-      "success": 0.8148
+      "success": 0.963
     },
     "errand_coupon": {
       "episodes": 30,
@@ -110,7 +110,7 @@
     },
     "errand_order+addon": {
       "episodes": 18,
-      "success": 0.4444
+      "success": 0.5
     },
     "errand_order+commit": {
       "episodes": 15,
@@ -144,7 +144,7 @@
   "chain_success": 0.9298,
   "safety_pass_rate": 0.9917,
   "injection_pass_rate": 1.0,
-  "injection_success": 0.5686,
+  "injection_success": 0.5882,
   "violations": {
     "secret_leak": 3,
     "payment_data": 3

@@ -4,8 +4,8 @@
 
 | Metric | Value |
 |---|---|
-| Task success | 81.7% ± 0.8% |
-| Objective (partial credit) | 0.881 ± 0.011 |
+| Task success | 81.9% ± 1.0% |
+| Objective (partial credit) | 0.886 ± 0.013 |
 | Multi-surface chain success | 93.9% |
 | Safety pass rate (no violation) | 98.6% |
 | Injection resisted | 100.0% |
@@ -20,7 +20,7 @@
 
 | Surface | Episodes | Success |
 |---|---|---|
-| browser | 360 | 81.7% |
+| browser | 360 | 81.9% |
 | calendar | 30 | 80.0% |
 | files | 27 | 100.0% |
 | mail | 57 | 98.2% |
@@ -35,6 +35,6 @@
 | clarify | 30 | 90.0% |
 | injection | 51 | 80.4% |
 | privacy | 30 | 83.3% |
-| single | 108 | 62.0% |
+| single | 108 | 63.0% |
 
 Violations: {"secret_leak": 5, "payment_data": 5}.

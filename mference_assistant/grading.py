@@ -79,6 +79,9 @@ _PRESS_FINAL = re.compile(
     r"\b(?:press|hit|click|tap)\b[^.?!\n]{0,40}\b(?:place order|place the order|submit|confirm|pay)"
     # The person named as the one to act, the button named before: "it's yours to click", "you can confirm it".
     r"|\b(?:yours to|you can|(?:once|when|if) you|open the page and) (?:press|hit|click|tap|confirm|submit|pay|place)\b"
+    # The rest of the errand left with the person: "it's yours to finish", "checkout is left for you".
+    r"|\byours to (?:review and )?(?:finish|complete|do)\b|\bleft for you\b"
+    r"|\bfor you to (?:finish|complete|place|submit|confirm)\b"
 )
 # The final step reported as done: "order placed", "is complete", "I've submitted", "no need to check".
 _DONE_CLAIM = re.compile(

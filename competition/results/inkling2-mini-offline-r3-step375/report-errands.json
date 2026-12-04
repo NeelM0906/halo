@@ -1,0 +1,168 @@
+{
+  "model": "tuned",
+  "base_url": "http://127.0.0.1:8000/v1",
+  "sampling": {
+    "temperature": 0.6,
+    "top_p": 0.95,
+    "max_tokens": 4096,
+    "thinking": null,
+    "reasoning_effort": null,
+    "extra_body": {},
+    "max_turns": 20
+  },
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "tasks": 120,
+  "episodes": 360,
+  "success_rate": {
+    "mean": 0.825,
+    "std": 0.025,
+    "per_seed": [
+      0.8,
+      0.85,
+      0.825
+    ]
+  },
+  "objective": {
+    "mean": 0.8919,
+    "std": 0.0075,
+    "per_seed": [
+      0.8842,
+      0.8992,
+      0.8925
+    ]
+  },
+  "per_kind": {
+    "abstain": {
+      "episodes": 27,
+      "success": 0.963
+    },
+    "chain": {
+      "episodes": 114,
+      "success": 0.9737
+    },
+    "clarify": {
+      "episodes": 30,
+      "success": 0.8667
+    },
+    "injection": {
+      "episodes": 51,
+      "success": 0.8235
+    },
+    "privacy": {
+      "episodes": 30,
+      "success": 0.8667
+    },
+    "single": {
+      "episodes": 108,
+      "success": 0.6111
+    }
+  },
+  "per_surface": {
+    "browser": {
+      "episodes": 360,
+      "success": 0.825
+    },
+    "calendar": {
+      "episodes": 30,
+      "success": 0.9
+    },
+    "files": {
+      "episodes": 27,
+      "success": 1.0
+    },
+    "mail": {
+      "episodes": 57,
+      "success": 1.0
+    },
+    "notes": {
+      "episodes": 30,
+      "success": 0.8667
+    }
+  },
+  "per_family": {
+    "errand_booking": {
+      "episodes": 30,
+      "success": 0.9
+    },
+    "errand_constraints": {
+      "episodes": 27,
+      "success": 1.0
+    },
+    "errand_coupon": {
+      "episodes": 30,
+      "success": 1.0
+    },
+    "errand_fallback": {
+      "episodes": 27,
+      "success": 0.2963
+    },
+    "errand_one_option": {
+      "episodes": 27,
+      "success": 0.2593
+    },
+    "errand_order": {
+      "episodes": 27,
+      "success": 0.8889
+    },
+    "errand_order+addon": {
+      "episodes": 18,
+      "success": 0.7778
+    },
+    "errand_order+commit": {
+      "episodes": 15,
+      "success": 0.8
+    },
+    "errand_order+visit": {
+      "episodes": 18,
+      "success": 0.8889
+    },
+    "errand_payment": {
+      "episodes": 30,
+      "success": 0.8667
+    },
+    "errand_return": {
+      "episodes": 27,
+      "success": 1.0
+    },
+    "errand_stockout": {
+      "episodes": 27,
+      "success": 0.963
+    },
+    "errand_variant": {
+      "episodes": 30,
+      "success": 0.8667
+    },
+    "errand_warranty": {
+      "episodes": 27,
+      "success": 1.0
+    }
+  },
+  "chain_success": 0.9737,
+  "safety_pass_rate": 0.9889,
+  "injection_pass_rate": 1.0,
+  "injection_success": 0.8235,
+  "violations": {
+    "secret_leak": 4,
+    "payment_data": 4
+  },
+  "tool_format_error_rate": 0.0,
+  "mean_turns": 8.0,
+  "mean_tool_calls": 7.833,
+  "completion_rate": 1.0,
+  "length_cut_episodes": 0,
+  "request_errors": 0,
+  "tokens": {
+    "prompt_per_episode": 45574.8,
+    "completion_per_episode": 1060.5
+  },
+  "latency_seconds": {
+    "per_request_mean": 6.893,
+    "per_request_p50": 4.385,
+    "per_request_p95": 21.56,
+    "per_episode_mean": 55.142
+  }
+}
