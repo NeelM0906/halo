@@ -111,6 +111,27 @@ def test_tokenize_dataset():
     print("  tokenize_dataset: PASSED")
 
 
+def test_text_bake_gives_each_document_the_ids_of_its_own_call():
+    """The raw-text map encodes a batch's documents in one call, which must give each the ids a call of its own does:
+    no special token, no truncation, its EOS appended and the empty document left out."""
+    texts = [
+        "A raw pretraining document.\n\nWith newlines and   runs of spaces.  ",
+        "",
+        "Ünïcodé — em—dashes… “quotes”, emoji 🚀🔥 and CJK 漢字かな",
+        "def f(x):\n\treturn x * 2  # code\n",
+        " ".join(["long"] * 3000),
+    ]
+    tokenizer = load_cached_tokenizer(QWEN3_0_6B)
+    config = PreprocessingConfig(model_name_or_path=QWEN3_0_6B, mode="text", max_length=8192)
+
+    tokenized = tokenize_dataset(Dataset.from_dict({"text": texts}), tokenizer, config)
+
+    expected = [
+        tokenizer(text, add_special_tokens=False)["input_ids"] + [tokenizer.eos_token_id] for text in texts if text
+    ]
+    assert tokenized["input_ids"] == expected
+
+
 def test_the_bake_renders_each_rows_level():
     """The offline bake renders through the training renderer's knobs, so a declared level column reaches the
     template; undeclared, no row states one."""

@@ -39,6 +39,9 @@ class _WordTokenizer:
         return self.vocab_size
 
     def __call__(self, text, add_special_tokens=True, truncation=False, padding=False, max_length=None, **kwargs):
+        if isinstance(text, list):
+            rows = [self(one, add_special_tokens, truncation, padding, max_length) for one in text]
+            return {key: [row[key] for row in rows] for key in ("input_ids", "attention_mask")}
         ids = [2 + (i % 97) for i, _ in enumerate(text.split())]
         if truncation and max_length is not None:
             ids = ids[:max_length]

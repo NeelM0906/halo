@@ -165,20 +165,20 @@ def build_text_row_processor(
     truncate: bool = True,
 ) -> Callable[[dict[str, list]], dict[str, list]]:
     """Batched row map for raw-text (pretraining) documents, run with ``batched=True`` and :data:`TEXT_ROW_FEATURES`: a
-    trailing EOS per document so packing keeps boundaries. A document with no text, or whose ids come out empty, is
-    left out of the batch it maps, so no rejected-row filter pass follows. ``truncate=False`` when packing leaves the
-    overflow to the strategy (``bfd_split`` keeps it, ``bfd`` drops it)."""
+    trailing EOS per document so packing keeps boundaries. A batch's documents are encoded in one tokenizer call, which
+    gives each the ids a call of its own would. A document with no text, or whose ids come out empty, is left out of
+    the batch it maps, so no rejected-row filter pass follows. ``truncate=False`` when packing leaves the overflow to
+    the strategy (``bfd_split`` keeps it, ``bfd`` drops it)."""
     eos_id = tokenizer.eos_token_id
     add_eos = append_eos and eos_id is not None
     # Reserve the last slot for EOS before appending, so an at/over-max_length doc keeps its EOS.
     cap = (max_length - 1 if add_eos else max_length) if truncate else None
 
     def process_batch(batch: dict[str, list]) -> dict[str, list]:
+        texts = [text for text in batch[text_field] if isinstance(text, str) and text]
+        encoded = tokenizer(texts, add_special_tokens=False, truncation=False)["input_ids"] if texts else []
         input_ids = []
-        for text in batch[text_field]:
-            if not isinstance(text, str) or not text:
-                continue
-            ids = tokenizer(text, add_special_tokens=False, truncation=False)["input_ids"]
+        for ids in encoded:
             if cap is not None and len(ids) > cap:
                 ids = ids[:cap]
             if add_eos:
