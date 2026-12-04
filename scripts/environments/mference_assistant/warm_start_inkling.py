@@ -27,7 +27,8 @@ def resolve_max_steps(rows: pathlib.Path, recipe: dict) -> int:
     if not recipe.get("drop_degenerate_groups"):
         raise ValueError("the step count assumes drop_degenerate_groups: true, as the Inkling recipe sets it")
     turns = 0
-    for line in rows.read_text(encoding="utf-8").splitlines():
+    # Newlines only: str.splitlines also breaks at U+2028 and U+2029, which model text carries raw inside a string.
+    for line in filter(str.strip, rows.read_text(encoding="utf-8").split("\n")):
         row = json.loads(line)
         if max(row["rewards"]) > min(row["rewards"]):
             turns += len(row["completions"])

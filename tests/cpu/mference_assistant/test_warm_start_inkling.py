@@ -69,6 +69,16 @@ def test_the_step_count_covers_every_turn_of_a_group_with_signal(tmp_path):
         warm.resolve_max_steps(_rows(tmp_path / "tied.jsonl", [[1, 1]]), RECIPE)
 
 
+def test_a_reply_holding_a_unicode_line_separator_stays_one_row(tmp_path):
+    """Rows are written with ensure_ascii=False, so a model's U+2028 or U+2029 reaches the file raw inside a string."""
+    reply = [{"role": "assistant", "content": "line one\u2028line two\u2029end"}]
+    row = {"completions": [reply, reply], "rewards": [1.0, 0.0]}
+    rows = tmp_path / "rows.jsonl"
+    rows.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+    assert "\u2028" in rows.read_text(encoding="utf-8")
+    assert warm.resolve_max_steps(rows, RECIPE) == 1
+
+
 def test_checkpoint_zero_holds_the_adapter_and_a_rewound_state(tmp_path):
     source, run = _source(tmp_path), tmp_path / "r2" / "grpo"
     target = warm.seed_checkpoint(source, run, max_steps=290)

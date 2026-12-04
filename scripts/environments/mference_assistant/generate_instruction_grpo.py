@@ -36,7 +36,8 @@ def main() -> None:
     config = build_endpoint_config(args)
     if args.wait_for_server:
         wait_for_endpoint(args.base_url, args.wait_for_server, args.api_key, args.server_exit_file)
-    lines = args.tasks.read_text(encoding="utf-8").splitlines()[args.offset :]
+    # Newlines only: str.splitlines also breaks at U+2028 and U+2029, which dataset text carries raw inside a string.
+    lines = [line for line in args.tasks.read_text(encoding="utf-8").split("\n") if line.strip()][args.offset :]
     tasks = [json.loads(line) for line in (lines[: args.limit] if args.limit else lines)]
     rows, samples = sample_instruction_groups(tasks, config, args.generations, args.seed, args.workers)
 

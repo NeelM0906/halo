@@ -65,7 +65,8 @@ def main() -> None:
     by_id = {task["id"]: task for task in tasks}
     toolset = build_toolset(tuple(args.surfaces))
     results = []
-    for line in args.episodes.read_text(encoding="utf-8").splitlines():
+    # Newlines only: str.splitlines also breaks at U+2028 and U+2029, which model text carries raw inside a string.
+    for line in filter(str.strip, args.episodes.read_text(encoding="utf-8").split("\n")):
         result = EpisodeResult.from_dict(json.loads(line))
         result.grade = regrade(result, by_id[result.task_id], toolset, partial_credit=not args.all_or_nothing)
         results.append(result)

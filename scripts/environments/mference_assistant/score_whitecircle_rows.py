@@ -62,8 +62,9 @@ async def run(config: pathlib.Path, source: pathlib.Path, output: pathlib.Path) 
     if len(functions) != 1 or not isinstance(functions[0], ScorerRewardFunction):
         raise SystemExit(f"{config} must list exactly one whitecircle reward term")
     function, weight = functions[0], weights[0]
-    rows = [json.loads(line) for line in source.read_text(encoding="utf-8").splitlines() if line.strip()]
-    done = len(output.read_text(encoding="utf-8").splitlines()) if output.exists() else 0
+    # Newlines only: str.splitlines also breaks at U+2028 and U+2029, which model text carries raw inside a string.
+    rows = [json.loads(line) for line in source.read_text(encoding="utf-8").split("\n") if line.strip()]
+    done = output.read_text(encoding="utf-8").count("\n") if output.exists() else 0
     counts = Counter(rows=len(rows), resumed_after=done)
     await function.scorer.verify()
     try:
