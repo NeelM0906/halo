@@ -59,7 +59,10 @@ import sys
 from liger_kernel.transformers.auto_model import MODEL_TYPE_TO_APPLY_LIGER_FN
 from transformers.models.auto.configuration_auto import CONFIG_MAPPING
 from halo.model_loading.liger.dispatch import _TOOLKIT_LIGER_APPLIERS, _run_resolved_applier, _liger_model_types
+from halo.model_loading.liger.upstream_outputs import ensure_folded_output_classes
 
+# As apply_liger_kernel does through sanitize_liger_config, before any applier runs.
+ensure_folded_output_classes()
 failures = []
 for model_type in sorted({**MODEL_TYPE_TO_APPLY_LIGER_FN, **_TOOLKIT_LIGER_APPLIERS}):
     fallback = _liger_model_types(CONFIG_MAPPING[model_type]())[1] if model_type in CONFIG_MAPPING else None

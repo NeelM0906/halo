@@ -345,10 +345,13 @@ def test_the_glu_check_rejects_a_scaled_or_clamped_body():
 
 
 def _declared_head_attributes(spec, head_class_name: str) -> set[str]:
-    """Specs resolve by class name, so a bare class of that name stands in for the native or remote head. A declared
-    softcap runs in the fused loss, so its ``tanh`` is allowed."""
+    """Specs resolve by class name, so a bare class of that name stands in for the native or remote head. A softcap
+    the head transform reads off the config runs in the fused loss, so its ``tanh`` is allowed; the config sets one,
+    as a default config may not (Gemma 4's checkpoints do)."""
     head_class = type(head_class_name, (), {})
-    transform = resolve_head_transform_spec(head_class).transform(CONFIG_MAPPING[spec.model_types[0]]())
+    config = CONFIG_MAPPING[spec.model_types[0]]()
+    config.final_logit_softcapping = 30.0
+    transform = resolve_head_transform_spec(head_class).transform(config)
     declared = {"logit_scale": transform.logit_scale, "tanh": transform.softcap}
     return {attribute for attribute, value in declared.items() if value is not None}
 
