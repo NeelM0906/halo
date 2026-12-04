@@ -130,14 +130,14 @@ def test_a_wrapper_whose_tower_spec_takes_over_its_class_keeps_the_fused_loss(mo
     applier = _RecordingSpecApplier(spec)
     monkeypatch.setitem(dispatch._TOOLKIT_LIGER_APPLIERS, "gemma4_text", applier)
     config = Gemma4Config(text_config=dict(TINY_GEMMA4_MOE_CONFIG), vision_config=dict(TINY_GEMMA4_VISION_CONFIG))
-    applied = dispatch.apply_liger_kernel(config, {"fused_linear_cross_entropy": True})
-    assert applied["fused_linear_cross_entropy"] is True and applied["cross_entropy"] is False
-    assert applier.calls == [applied]
+    applied = dispatch.apply_liger_kernel(config, None)
+    assert applied["fused_linear_cross_entropy"] is True and applied["cross_entropy"] is False, "the spec's default"
+    assert applier.calls == [applied], "the toolkit applier must get the CE flag, not the upstream scoped patch"
 
     # Anti-vacuity: a spec without the wrapper class falls back to the CE kernel.
     monkeypatch.setattr(applier, "spec", dataclasses.replace(spec, causal_lm=("Gemma4ForCausalLM",)))
     config = Gemma4Config(text_config=dict(TINY_GEMMA4_MOE_CONFIG), vision_config=dict(TINY_GEMMA4_VISION_CONFIG))
-    applied = dispatch.apply_liger_kernel(config, {"fused_linear_cross_entropy": True})
+    applied = dispatch.apply_liger_kernel(config, None)
     assert applied["fused_linear_cross_entropy"] is False and applied["cross_entropy"] is True
 
 

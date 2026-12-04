@@ -12,7 +12,7 @@ import torch
 import torch._dynamo
 from torch.nn.attention.flex_attention import flex_attention
 
-from halo.models.attention.sdpa_flex_sliding import row_block_masks
+from halo.models.attention.sdpa_flex_sliding import _SM90_SLIDING_KERNEL_OPTIONS, row_block_masks
 
 HEADS, KV_HEADS, HEAD_DIM, WINDOW = 16, 8, 256, 1024
 
@@ -106,12 +106,48 @@ def _measure(compiled, options, seq, repeats, backward):
     return _time(lambda: run().backward(grad), repeats)
 
 
+def _reference(q, k, v, seq):
+    """fp32 SDPA over the same sliding causal mask, its key/value heads repeated for the query groups."""
+    positions = torch.arange(seq, device="cuda")
+    mask = (positions[None] <= positions[:, None]) & (positions[:, None] - positions[None] < WINDOW)
+    groups = HEADS // KV_HEADS
+    qf, kf, vf = (t.detach().float().requires_grad_() for t in (q, k, v))
+    out = torch.nn.functional.scaled_dot_product_attention(
+        qf, kf.repeat_interleave(groups, 1), vf.repeat_interleave(groups, 1), attn_mask=mask, scale=1.0
+    )
+    return out, (qf, kf, vf)
+
+
+def _rel(value, ref):
+    return round(((value.float() - ref).norm() / ref.norm()).item(), 6)
+
+
+def _check(compiled, configs, seq):
+    """Each tile set's output and gradients against the fp32 reference, as relative Frobenius errors."""
+    q, k, v, block_mask = _inputs(seq)
+    grad = torch.randn_like(q)
+    ref_out, ref_inputs = _reference(q, k, v, seq)
+    ref_out.backward(grad.float())
+    rows = []
+    for label, options in configs:
+        for t in (q, k, v):
+            t.grad = None
+        out = compiled(q, k, v, block_mask=block_mask, scale=1.0, enable_gqa=True, kernel_options=options or None)
+        out.backward(grad)
+        errors = {"out": _rel(out, ref_out)}
+        errors |= {f"d{n}": _rel(t.grad, r.grad) for n, t, r in zip("qkv", (q, k, v), ref_inputs, strict=True)}
+        rows.append({"config": label, "seq": seq, **errors})
+        print(json.dumps(rows[-1]), flush=True)
+    return rows
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--seq", type=int, action="append", required=True)
     parser.add_argument("--repeats", type=int, default=20)
     parser.add_argument("--top", type=int, default=3, help="best forward and backward candidates re-run per length")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--check", action="store_true", help="only compare the shipped tiles' numerics with fp32")
     args = parser.parse_args()
     torch._dynamo.config.cache_size_limit = 4096
     torch._dynamo.config.recompile_limit = 4096
@@ -120,6 +156,12 @@ def main() -> None:
     torch.manual_seed(0)
     sweep_seq = args.seq[0]
     results = {"torch": torch.__version__, "device": torch.cuda.get_device_name(), "fwd": [], "bwd": [], "lengths": []}
+    if args.check:
+        configs = [("default", None), ("sm90", _SM90_SLIDING_KERNEL_OPTIONS)]
+        results["check"] = [row for seq in args.seq for row in _check(compiled, configs, seq)]
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(results, indent=1) + "\n")
+        return
 
     for config in FWD:
         entry = {"config": config}
