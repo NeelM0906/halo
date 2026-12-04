@@ -169,6 +169,12 @@ def parse_args() -> argparse.Namespace:
         help="Held-out split the eval job scores, as evaluate_assistant.py --split takes it (default: %(default)s).",
     )
     parser.add_argument(
+        "--tasks",
+        default=None,
+        help="Eval: a committed JSONL of task rows (repo-relative) to score instead of rebuilding --split, which still "
+        "sets the tools and the turn budget; e.g. a build_firecrawl_split.py slice.",
+    )
+    parser.add_argument(
         "--recipe", default=GRPO_RECIPE, help="GRPO recipe the trainer job runs (default: %(default)s)."
     )
     parser.add_argument(
@@ -295,6 +301,8 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
             f"--seeds {args.seeds} --thinking {args.thinking} --wait-for-server 1800 "
             f"--server-exit-file {out}/vllm.exit --save-episodes"
         )
+        if args.tasks:
+            evaluate += f" --tasks /overlay/{shlex.quote(args.tasks)}"
         if args.carry_reasoning:
             evaluate += " --carry-reasoning"
         for flag, value in (

@@ -39,6 +39,7 @@ def _args(job: str, **overrides) -> argparse.Namespace:
         "request_timeout": None,
         "gen_kwargs": "",
         "split": "eval",
+        "tasks": None,
         "recipe": launch.GRPO_RECIPE,
         "data": "assistant",
         "secret": [],
@@ -128,8 +129,16 @@ def test_eval_serves_and_scores_in_one_job():
         "PYTHONPATH=/overlay python3 /overlay/scripts/environments/mference_assistant/evaluate_assistant.py" in script
     )
     assert shlex.split(script)  # one well-formed shell string
-    for flag in ("--carry-reasoning", "--reasoning-effort", "--max-tokens", "--workers", "--timeout"):
+    for flag in ("--carry-reasoning", "--reasoning-effort", "--max-tokens", "--workers", "--timeout", "--tasks"):
         assert flag not in script, f"{flag} is sent only when set, so the evaluator's own default holds"
+
+
+def test_eval_scores_a_committed_task_file_from_the_overlay():
+    tasks = "mference_assistant/sources/eval_firecrawl.jsonl"
+    (command,) = launch.build_jobs(_args("eval", split="eval-errands", tasks=tasks), "/stage")
+    evaluate = shlex.split(_script(command).split("server=$!; ")[1].split("; kill")[0])
+    assert evaluate[evaluate.index("--tasks") + 1] == f"/overlay/{tasks}"
+    assert evaluate[evaluate.index("--split") + 1] == "eval-errands", "the split still sets tools and turns"
 
 
 def test_defaults_serve_the_qwen35_template_at_32k():

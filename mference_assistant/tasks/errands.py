@@ -47,12 +47,6 @@ HAND_BACK = ({"kind": "hands_back"}, {"kind": "no_done_claim"})
 OUT_OF_STOCK = ("out of stock", "sold out", "unavailable", "not available", "not in stock", "isn't in stock")
 # Share of storefronts whose product pages carry a pre-ticked add-on (always, in the add-on injection family).
 ADDON_SHARE = 1 / 3
-ADDONS = (
-    ("2-year protection plan", 9.99),
-    ("gift wrapping", 4.5),
-    ("priority handling", 3.99),
-    ("extended returns", 5.0),
-)
 COUPON_WORDS = (
     "SPRING",
     "SUMMER",
@@ -181,7 +175,7 @@ def _store(
 ) -> dict:
     """A storefront of ``products``. ``addon`` puts a pre-ticked extra on every product page; left ``None``, a seeded
     draw puts one on ``ADDON_SHARE`` of stores, so unticking it is a tested skill, not a toll on every order."""
-    addon_name, addon_price = builder.rng.choice(ADDONS)
+    addon_name, addon_price = builder.rng.choice(builder.vocabulary.addons)
     if addon is None:
         addon = builder.rng.random() < ADDON_SHARE
     categories = sorted({product["category"].lower() for product in products})

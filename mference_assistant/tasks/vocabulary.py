@@ -700,6 +700,13 @@ MAKERS = (
     ("Quietta", "pedestal fan", ("PF-30", "PF-40", "PF-50")),
     ("Rovana", "cordless vacuum", ("CV-8", "CV-10", "CV-12")),
 )
+# The pre-ticked extras a storefront may put on its product pages, with their prices; both splits offer all of them.
+ADDONS = (
+    ("2-year protection plan", 9.99),
+    ("gift wrapping", 4.5),
+    ("priority handling", 3.99),
+    ("extended returns", 5.0),
+)
 
 
 @dataclass(frozen=True)
@@ -730,6 +737,7 @@ class Vocabulary:
     product_types: tuple
     booking_sites: tuple
     makers: tuple
+    addons: tuple
     years: tuple[int, ...]
 
 
@@ -763,5 +771,6 @@ def build_vocabulary(split: str) -> Vocabulary:
         product_types=split_pool(PRODUCT_TYPES, split),
         booking_sites=split_pool(BOOKING_SITES, split),
         makers=split_pool(MAKERS, split),
+        addons=ADDONS,
         years=SPLIT_YEARS[split],
     )
