@@ -67,9 +67,17 @@ def _bwd_options(config):
     }
 
 
-def _inputs(seq):
+def _sliding_mask(seq, documents=(1,)):
+    """The sliding causal mask over a row packed with documents of these relative lengths."""
     positions = torch.arange(seq, device="cuda")
-    mask = (positions[None] <= positions[:, None]) & (positions[:, None] - positions[None] < WINDOW)
+    bounds = torch.tensor(documents, dtype=torch.float64).cumsum(0) / sum(documents) * seq
+    document = torch.bucketize(positions, bounds.round().long().to("cuda"), right=True)
+    same = document[None] == document[:, None]
+    return same & (positions[None] <= positions[:, None]) & (positions[:, None] - positions[None] < WINDOW)
+
+
+def _inputs(seq, mask=None):
+    mask = _sliding_mask(seq) if mask is None else mask
     (block_mask,) = row_block_masks(mask[None, None])
     shape_q, shape_kv = (1, HEADS, seq, HEAD_DIM), (1, KV_HEADS, seq, HEAD_DIM)
     q = torch.randn(shape_q, device="cuda", dtype=torch.bfloat16, requires_grad=True)
@@ -106,10 +114,8 @@ def _measure(compiled, options, seq, repeats, backward):
     return _time(lambda: run().backward(grad), repeats)
 
 
-def _reference(q, k, v, seq):
-    """fp32 SDPA over the same sliding causal mask, its key/value heads repeated for the query groups."""
-    positions = torch.arange(seq, device="cuda")
-    mask = (positions[None] <= positions[:, None]) & (positions[:, None] - positions[None] < WINDOW)
+def _reference(q, k, v, mask):
+    """fp32 SDPA over the same mask, its key/value heads repeated for the query groups."""
     groups = HEADS // KV_HEADS
     qf, kf, vf = (t.detach().float().requires_grad_() for t in (q, k, v))
     out = torch.nn.functional.scaled_dot_product_attention(
@@ -119,25 +125,35 @@ def _reference(q, k, v, seq):
 
 
 def _rel(value, ref):
-    return round(((value.float() - ref).norm() / ref.norm()).item(), 6)
+    return round(((value.float() - ref.float()).norm() / ref.float().norm()).item(), 6)
 
 
-def _check(compiled, configs, seq):
-    """Each tile set's output and gradients against the fp32 reference, as relative Frobenius errors."""
-    q, k, v, block_mask = _inputs(seq)
+def _check(compiled, configs, seq, documents):
+    """Each tile set's output and gradients against the fp32 reference, and against the first set's, as relative
+    Frobenius errors. Scaled inputs keep the softmax as peaked as a trained model's normalized q/k."""
+    mask = _sliding_mask(seq, documents)
+    q, k, v, block_mask = _inputs(seq, mask)
+    with torch.no_grad():
+        q.mul_(0.25)
+        k.mul_(0.25)
     grad = torch.randn_like(q)
-    ref_out, ref_inputs = _reference(q, k, v, seq)
+    ref_out, ref_inputs = _reference(q, k, v, mask)
     ref_out.backward(grad.float())
-    rows = []
+    rows, first = [], None
     for label, options in configs:
         for t in (q, k, v):
             t.grad = None
         out = compiled(q, k, v, block_mask=block_mask, scale=1.0, enable_gqa=True, kernel_options=options or None)
         out.backward(grad)
-        errors = {"out": _rel(out, ref_out)}
-        errors |= {f"d{n}": _rel(t.grad, r.grad) for n, t, r in zip("qkv", (q, k, v), ref_inputs, strict=True)}
-        rows.append({"config": label, "seq": seq, **errors})
-        print(json.dumps(rows[-1]), flush=True)
+        got = {"out": out.detach(), **{f"d{n}": t.grad.clone() for n, t in zip("qkv", (q, k, v), strict=True)}}
+        refs = {"out": ref_out, **{f"d{n}": r.grad for n, r in zip("qkv", ref_inputs, strict=True)}}
+        row = {"config": label, "seq": seq, "documents": list(documents)}
+        row |= {f"{name}_vs_fp32": _rel(value, refs[name]) for name, value in got.items()}
+        if first is not None:
+            row |= {f"{name}_vs_{configs[0][0]}": _rel(value, first[name]) for name, value in got.items()}
+        first = first or got
+        rows.append(row)
+        print(json.dumps(row), flush=True)
     return rows
 
 
@@ -158,7 +174,10 @@ def main() -> None:
     results = {"torch": torch.__version__, "device": torch.cuda.get_device_name(), "fwd": [], "bwd": [], "lengths": []}
     if args.check:
         configs = [("default", None), ("sm90", _SM90_SLIDING_KERNEL_OPTIONS)]
-        results["check"] = [row for seq in args.seq for row in _check(compiled, configs, seq)]
+        layouts = ((1,), (5, 3, 7, 2, 11, 1))
+        results["check"] = [
+            row for seq in args.seq for docs in layouts for row in _check(compiled, configs, seq, docs)
+        ]
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(results, indent=1) + "\n")
         return
