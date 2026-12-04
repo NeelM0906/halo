@@ -125,8 +125,25 @@ on GSM8K, and step 200 does not.
 
 ### On a Mac, quantized
 
-[pending: the local MferenceServer comparison of the base Q4_K_XL GGUF and the step 200 Q4_K_M GGUF on a matched
-slice, with reward retained after quantization, decode speed, latency, peak memory and swap.]
+Mference runs a 4-bit GGUF, not bf16 weights, so we ran both models the way it would: Unsloth's UD-Q4_K_XL of the
+base model and our Q4_K_M of step 200. They ran through MferenceServer (llama.cpp on Metal) on an M1 Max MacBook Pro
+with 32 GB, one request at a time, with a 16k context. We scored 60 of the tasks the vLLM evals used, the first 36 of
+Stage 1 and the first 24 of Errands, at seed 0.
+
+| Same 60 tasks | Base | Step 200 |
+|---|---|---|
+| Task success on the Mac, 4-bit | 48.33 | 85.00 |
+| Task success on vLLM, bf16, 3 seeds | 62.78 | 85.00 |
+| Decode tokens/s, Stage 1 / Errands | 48.3 / 48.9 | 53.8 / 51.8 |
+| Request latency p95, seconds | 7.7 / 7.3 | 9.9 / 8.0 |
+| Peak server memory, GiB | 4.06 | 3.92 |
+
+Step 200 keeps all of its success on the Mac, and the base model keeps 77% of its own, so the gap between them widens
+from 22 points to 37. Safety pass rates match vLLM's in every part. Every task that passed on vLLM and failed on the
+Mac failed on the model's own choices, except one where the server returned an error four times on a step 200 reply
+it could not parse. Swap did not grow. This is one seed on 60 tasks, where one task is 2.8 or 4.2 points. The two
+sides also differ in chat template, tool parsing and sampler, not only in precision. The full breakdown and commands
+are in `competition/results/qwen3.5-4b-mac-local/report.md`.
 
 ### On real shop pages, through Firecrawl
 
