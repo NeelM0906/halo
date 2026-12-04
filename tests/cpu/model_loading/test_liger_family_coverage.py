@@ -21,7 +21,7 @@ from transformers.models.auto.configuration_auto import CONFIG_MAPPING
 from halo.model_loading.liger.cross_entropy import build_lce_forward
 from halo.model_loading.liger.family_specs import LIGER_FAMILY_SPECS
 from halo.model_loading.liger.fused_modules import _bridge_gated_norm
-from halo.models.head_transform import resolve_head_transform_spec
+from halo.models.head_transform import HeadTransform, resolve_head_transform_spec
 from halo.models.moe.family_specs import moe_model_types
 from halo.models.moe.router_logits import honors_router_logits_flag
 from tests.common.liger_appliers import liger_applier
@@ -345,10 +345,12 @@ def test_the_glu_check_rejects_a_scaled_or_clamped_body():
 
 
 def _declared_head_attributes(spec, head_class_name: str) -> set[str]:
-    """Specs resolve by class name, so a bare class of that name stands in for the native or remote head."""
+    """Specs resolve by class name, so a bare class of that name stands in for the native or remote head. A declared
+    softcap runs in the fused loss, so its ``tanh`` is allowed."""
     head_class = type(head_class_name, (), {})
     transform = resolve_head_transform_spec(head_class).transform(CONFIG_MAPPING[spec.model_types[0]]())
-    return {"logit_scale"} if transform.logit_scale is not None else set()
+    declared = {"logit_scale": transform.logit_scale, "tanh": transform.softcap}
+    return {attribute for attribute, value in declared.items() if value is not None}
 
 
 def test_declared_heads_do_nothing_the_fused_loss_would_drop(subtests):
@@ -417,6 +419,18 @@ def test_a_head_casting_its_logits_declares_it(subtests):
             module = importlib.import_module(spec.modeling_module)
             for name in spec.causal_lm:
                 assert _head_casts_logits_to_fp32(_forward_ast(getattr(module, name))) == spec.fp32_logits, name
+
+
+def test_the_head_check_rejects_an_undeclared_softcap(monkeypatch):
+    """Anti-vacuity: Gemma 4's head caps its logits, which only the softcap its config declares allows."""
+    spec = next(spec for spec in NATIVE_SPECS if "gemma4_text" in spec.model_types)
+    cls = importlib.import_module(spec.modeling_module).Gemma4ForCausalLM
+    between = _attributes_between_head_and_loss(_forward_ast(cls), cls.__name__)
+    assert "tanh" in between, "Gemma4ForCausalLM no longer caps its logits between lm_head and the loss"
+    assert between <= _declared_head_attributes(spec, cls.__name__)
+    uncapped = types.SimpleNamespace(transform=lambda config: HeadTransform())
+    monkeypatch.setitem(globals(), "resolve_head_transform_spec", lambda head_class: uncapped)
+    assert not between <= _declared_head_attributes(spec, cls.__name__)
 
 
 def test_the_head_check_rejects_inklings_rescaled_head():
