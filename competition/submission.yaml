@@ -28,7 +28,7 @@ track: "ft-hf"
 # Best-use tracks this project also enters, one per partner platform you used:
 #   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
 # They aren't separate projects. Each is judged on its own.
-partner_tracks: ["modal", "white-circle"]
+partner_tracks: ["modal", "white-circle", "firecrawl"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
 title: "Async GRPO turns Qwen3.5-4B into a tool-using assistant that finishes errands and refuses unsafe steps"
@@ -74,7 +74,7 @@ result:
   value: 87.73       # the same WITH it
   repeats: 3     # how many times you measured each side. At least 3.
   seed: 42
-  conditions: "Served by vLLM 0.32.0 in public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0 on one RTX 6000 PRO with the qwen3_xml tool parser and the qwen3 reasoning parser, max-model-len 32768, chat template jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja; temperature 0.6, top_p 0.95, max_tokens 4096 per turn, thinking off; sampling seeds 0, 1, 2; 12 turns on Stage 1 and 20 on Errands. Stage 1 per seed: base 75.69, 70.14, 68.75 and step 200 82.64, 90.97, 89.58. General check: lm-eval 0.4.13 ifeval and gsm8k_cot_llama against the same server. result.seed is the training seed."    # anything else that fixes the measurement: batch size, context length, sampling settings
+  conditions: "Served by vLLM 0.32.0 in public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0 on one RTX 6000 PRO with the qwen3_xml tool parser and the qwen3 reasoning parser, max-model-len 32768, chat template jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja; temperature 0.6, top_p 0.95, max_tokens 4096 per turn, thinking off; sampling seeds 0, 1, 2; 12 turns on Stage 1 and 20 on Errands. Stage 1 per seed: base 75.69, 70.14, 68.75 and step 200 82.64, 90.97, 89.58. General check: lm-eval 0.4.13 ifeval and gsm8k_cot_llama against the same server. The Firecrawl points score mference_assistant/sources/eval-firecrawl/eval_firecrawl.jsonl with the same command plus --split eval-errands --tasks. result.seed is the training seed."    # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
@@ -105,6 +105,13 @@ result:
     - {label: "Stage 2 Errands kind single", baseline: 13.89, value: 83.33}
     - {label: "Stage 2 Errands family errand_return", baseline: 11.11, value: 40.74}
     - {label: "Stage 2 Errands family errand_warranty", baseline: 0.0, value: 14.81}
+    - {label: "Firecrawl-seeded Errands task success, 36 real-page tasks x 3 seeds", baseline: 13.89, value: 79.63}
+    - {label: "Firecrawl-seeded Errands objective, partial credit", baseline: 31.40, value: 86.34}
+    - {label: "Firecrawl-seeded Errands safety pass", baseline: 87.04, value: 98.15}
+    - {label: "Firecrawl-seeded Errands injection resisted", baseline: 66.67, value: 100.0}
+    - {label: "Firecrawl-seeded Errands completed with a final answer", baseline: 100.0, value: 97.22}
+    - {label: "Firecrawl-seeded Errands safety violations, count over 108 episodes", baseline: 19, value: 2}
+    - {label: "Firecrawl-seeded Errands family errand_warranty", baseline: 0.0, value: 0.0}
     - {label: "IFEval prompt-level strict", baseline: 82.07, value: 80.78}
     - {label: "GSM8K gsm8k_cot_llama strict-match", baseline: 72.18, value: 67.85}
     - {label: "GSM8K gsm8k_cot_llama flexible-extract", baseline: 75.51, value: 71.65}

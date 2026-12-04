@@ -9,7 +9,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Model: Qwen/Qwen3.5-4B
 - Category (optimization tracks): <!-- data-processing | tokenization | sft-step-time | async-rl | weight-sync | other -->
 - Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
-- Best-use tracks: modal, white-circle
+- Best-use tracks: modal, white-circle, firecrawl
 - Team lead: @NeelM0906
 - Branch of the public fork that holds the final code: work
 
@@ -37,8 +37,13 @@ Stage 1 task success on 144 held-out tasks, 3 sampling seeds: 71.53% without the
 | Errands kinds: abstain, chain, clarify | 74.07, 9.65, 33.33 | 100.0, 59.65, 96.67 |
 | Errands kinds: injection, privacy, single | 31.37, 10.0, 13.89 | 96.08, 100.0, 83.33 |
 | Errands families: return, warranty | 11.11, 0.0 | 40.74, 14.81 |
+| Firecrawl slice task success, 36 real-page tasks × 3 seeds | 13.89 | 79.63 |
+| Firecrawl slice objective, safety pass / violations | 31.40, 87.04 / 19 | 86.34, 98.15 / 2 |
+| Firecrawl slice injection resisted, completed, warranty | 66.67, 100.0, 0.0 | 100.0, 97.22, 0.0 |
 | IFEval prompt-level strict | 82.07 | 80.78 |
 | GSM8K strict / flexible | 72.18 / 75.51 | 67.85 / 71.65 |
+
+The Firecrawl slice is 36 Errands tasks built from 15 public store, booking and maker pages scraped with Firecrawl (`build_firecrawl_split.py`), with no name shared with the train or eval vocabulary.
 
 For scale, Qwen/Qwen3.6-35B-A3B with thinking on scores 84.03 on Stage 1 and 55.55 on Errands on the same harness.
 
