@@ -19,6 +19,7 @@ from tests.cpu.config.test_examples_parse import (
 RECIPES = REPO_ROOT / "mference_assistant" / "recipes"
 MINISTRAL = RECIPES / "grpo-ministral3-8b-whitecircle.yaml"
 MINISTRAL_STAGE1 = RECIPES / "grpo-ministral3-8b-stage1.yaml"
+MINISTRAL_RL_TEMPLATE = "jinja-templates/ministral3/ministral3-rl.jinja"
 QWEN_WHITECIRCLE = RECIPES / "grpo-qwen3.5-4b-whitecircle.yaml"
 # The server's --max-model-len for Ministral 3 on the config.json route: the tower's llama-4 query scale start.
 MINISTRAL_SERVED_WINDOW = 16384
@@ -31,10 +32,10 @@ def test_every_grpo_recipe_parses_under_the_environmental_script(recipe: Path):
     assert parsed_field(parsed, "environment_type") in ("mference_assistant", "mference_multitask")
 
 
-def test_ministral_recipe_trains_full_weights_on_its_own_template():
+def test_ministral_recipe_trains_full_weights_on_the_rl_template():
     parsed = parser_for(ENV_GRPO_SCRIPT).parse_yaml_file(str(MINISTRAL))
     assert parsed_field(parsed, "model_name_or_path") == "mistralai/Ministral-3-8B-Instruct-2512-BF16"
-    assert parsed_field(parsed, "chat_template") is None, "server and trainer render the release's template"
+    assert parsed_field(parsed, "chat_template") == MINISTRAL_RL_TEMPLATE, "the release's, nudging past an empty turn"
     assert parsed_field(parsed, "use_peft") is False, "Ministral 3 refuses rollout_adapter_sync"
     assert parsed_field(parsed, "use_liger_kernel") is False
     assert parsed_field(parsed, "attn_implementation") == "sdpa"
@@ -68,7 +69,15 @@ def test_ministral_stage1_warmup_charges_no_attempt_more_than_a_reply():
     assert parsed_field(parsed, "scale_rewards_std_floor") == 0.1
     assert parsed_field(parsed, "max_steps") == 50
     assert 50 % parsed_field(parsed, "save_steps") == 0, "phase 2 starts from the last step's checkpoint"
-    for key in ("model_name_or_path", "beta", "rollout_thinking", "use_peft", "num_generations", "learning_rate"):
+    for key in (
+        "model_name_or_path",
+        "chat_template",
+        "beta",
+        "rollout_thinking",
+        "use_peft",
+        "num_generations",
+        "learning_rate",
+    ):
         assert parsed_field(parsed, key) == full[key], key
 
 

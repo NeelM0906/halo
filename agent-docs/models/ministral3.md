@@ -16,6 +16,7 @@ Online and environmental GRPO take a full-weight sync of these releases on both 
 - The recipes keep `packing: false`, as they were measured. Packed documents stay apart on a `ministral3` tower (`tests/gpu/data/test_family_packing_isolation.py --family ministral3`), so a text run can turn packing on.
 - The recipes set `use_liger_kernel: false`, as Liger has no applier for this class; a run with it on only warns.
 - The completion marker (`assistant_message_template`) is `[/INST]`, which immediately precedes the assistant content; the span ends at `</s>`. The hub template adds its default system prompt to every conversation that has none, UltraChat's and Tulu-3's included, and that prompt states the day's date, so the same row renders differently on another day. The template refuses an empty assistant turn, and the preference trainers drop a pair with an empty reply before any template maps it ([Dataset Formats → Preference](../data/dataset-formats.md#preference-dposmpo)), so the preference recipes read the Tulu-3 mixture as published.
+- Multi-turn RL serves and trains on `jinja-templates/ministral3/ministral3-rl.jinja`: the hub template, except that an assistant turn with neither content nor a tool call renders as `</s>` alone, the token the model sampled. An environment that keeps an empty turn and nudges for the next move would otherwise get a 400 from the server on the next request.
 
 ## Configs
 

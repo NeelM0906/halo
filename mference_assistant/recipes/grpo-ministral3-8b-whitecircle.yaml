@@ -4,16 +4,20 @@
 # and no KL reference (beta 0): full weights, AdamWBF16 state and a frozen reference copy outgrow one 96 GB card.
 #
 # Ministral 3 never reasons, so it keeps rollout_thinking: true (its template has no switch to close) with no reasoning
-# parser and no template of ours: server and trainer both render the release's own chat template. The server reads the
-# release as an HF checkpoint and stops at the tower's llama-4 query scale start, which the startup preflight requires
-# of any launch without --config-format mistral, and which a trained checkpoint (config.json only) needs anyway:
+# parser. Server and trainer render jinja-templates/ministral3/ministral3-rl.jinja, the release's template except that
+# an empty assistant turn renders as the end token where the release raises, so an episode can nudge past one. The
+# server reads the release as an HF checkpoint and stops at the tower's llama-4 query scale start, which the startup
+# preflight requires of any launch without --config-format mistral, and which a trained checkpoint (config.json only)
+# needs anyway:
 #   vllm serve mistralai/Ministral-3-8B-Instruct-2512-BF16 --port 8000 --weight-transfer-config '{"backend": "nccl"}' \
 #     --return-tokens-as-token-ids --logprobs-mode processed_logprobs --enable-prefix-caching \
 #     --enable-auto-tool-choice --tool-call-parser mistral --max-model-len 16384 \
-#     --tokenizer-mode hf --config-format hf --load-format hf
+#     --tokenizer-mode hf --config-format hf --load-format hf \
+#     --chat-template jinja-templates/ministral3/ministral3-rl.jinja
 # On HF Jobs (one RTX 6000 PRO serving, one training):
 #   python scripts/environments/mference_assistant/launch_assistant_jobs.py grpo --namespace <hf user> \
-#     --model mistralai/Ministral-3-8B-Instruct-2512-BF16 --recipe <this file> --chat-template '' \
+#     --model mistralai/Ministral-3-8B-Instruct-2512-BF16 --recipe <this file> \
+#     --chat-template jinja-templates/ministral3/ministral3-rl.jinja \
 #     --tool-parser mistral --reasoning-parser '' --max-model-len 16384 \
 #     --vllm-arg '--tokenizer-mode hf --config-format hf --load-format hf' \
 #     --flavor rtx-pro-6000 --train-flavor rtx-pro-6000 --secret WHITECIRCLE_API_KEY --submit
@@ -23,6 +27,7 @@ model_name_or_path: mistralai/Ministral-3-8B-Instruct-2512-BF16
 attn_implementation: sdpa         # the Blackwell trainer image on RTX 6000 PRO
 use_liger_kernel: false           # Liger has no applier for Mistral3ForConditionalGeneration
 use_peft: false                   # full weights: Ministral 3 refuses rollout_adapter_sync
+chat_template: jinja-templates/ministral3/ministral3-rl.jinja
 
 # --- Environment ---
 environment_type: mference_assistant
