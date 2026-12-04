@@ -10,7 +10,8 @@ from datasets import Dataset
 from halo.configs.grpo_online import OnlineGRPOScriptArguments
 from halo.data.pipeline.coordinated_map import coordinated_map_and_filter
 from halo.data.pipeline.rejected_rows import blank_conversation, build_rejection_row, is_valid_example
-from halo.data.pipeline.text_rows import build_chat_row_processor
+from halo.data.pipeline.text_rows import TEXT_ROW_FEATURES, build_chat_row_processor
+from halo.data.preprocessed import tokenization
 from halo.data.preprocessed.metadata import PreprocessingConfig
 from halo.data.preprocessed.tokenization import tokenize_dataset, tokenize_vlm_dataset
 from halo.data.turn_markers import resolve_eos_token_ids
@@ -240,6 +241,44 @@ def test_tokenize_dataset_all_rejected_still_fails_loud():
     config = PreprocessingConfig(model_name_or_path="fake/model", mode="text", max_length=16, num_proc=1)
     with pytest.raises(ValueError, match="Every example in the 'train' split was dropped"):
         tokenize_dataset(dataset, _WordTokenizer(), config)
+
+
+@pytest.mark.parametrize(
+    ("append_eos", "expected"),
+    [
+        (False, [[2, 3], [2, 3, 4]]),
+        # With its EOS a blank document holds an id, so the filter it replaces kept it too.
+        (True, [[2, 3, 7], [7], [2, 3, 4, 7]]),
+    ],
+)
+def test_text_bake_drops_in_its_map_what_the_filter_dropped(monkeypatch, append_eos, expected):
+    """The raw-text map leaves out a document with no text or no ids, keeping the rest in order, and no filter pass
+    follows it."""
+
+    def refuse_filter(*args, **kwargs):
+        raise AssertionError("a raw-text bake ran a filter pass")
+
+    monkeypatch.setattr(tokenization, "coordinated_filter", refuse_filter)
+    dataset = Dataset.from_dict({"text": ["one two", "", None, "   ", "three four five"]})
+    config = PreprocessingConfig(
+        model_name_or_path="fake/model", mode="text", max_length=16, append_eos=append_eos, num_proc=1
+    )
+
+    tokenized = tokenize_dataset(dataset, _WordTokenizer(), config)
+
+    assert tokenized["input_ids"] == expected
+    assert tokenized["attention_mask"] == [[1] * len(ids) for ids in expected]
+
+
+def test_text_bake_keeps_its_column_types_when_a_worker_maps_no_document():
+    """The second worker's shard is all empty documents, so it writes no row to infer a type from."""
+    dataset = Dataset.from_dict({"text": ["a few real words"] * _NUM_VALID + [""] * _NUM_VALID})
+    config = PreprocessingConfig(model_name_or_path="fake/model", mode="text", max_length=16, num_proc=2)
+
+    tokenized = tokenize_dataset(dataset, _WordTokenizer(), config)
+
+    assert len(tokenized) == _NUM_VALID
+    assert tokenized.features == TEXT_ROW_FEATURES
 
 
 def test_map_and_filter_survives_all_rejected_string_writer_batch():
