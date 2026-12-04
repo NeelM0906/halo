@@ -12,6 +12,7 @@ attn_implementation: sdpa         # the Blackwell trainer image on RTX 6000 PRO
 use_liger_kernel: false           # Liger has no applier for Mistral3ForConditionalGeneration
 use_peft: false                   # full weights: Ministral 3 refuses rollout_adapter_sync
 chat_template: jinja-templates/ministral3/ministral3-rl.jinja
+force_chat_template: true          # replaces the shipped template, which raises on an empty turn
 
 # --- Environment ---
 environment_type: mference_assistant

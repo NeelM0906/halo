@@ -36,6 +36,7 @@ def test_ministral_recipe_trains_full_weights_on_the_rl_template():
     parsed = parser_for(ENV_GRPO_SCRIPT).parse_yaml_file(str(MINISTRAL))
     assert parsed_field(parsed, "model_name_or_path") == "mistralai/Ministral-3-8B-Instruct-2512-BF16"
     assert parsed_field(parsed, "chat_template") == MINISTRAL_RL_TEMPLATE, "the release's, nudging past an empty turn"
+    assert parsed_field(parsed, "force_chat_template") is True, "the shipped template differs"
     assert parsed_field(parsed, "use_peft") is False, "Ministral 3 refuses rollout_adapter_sync"
     assert parsed_field(parsed, "use_liger_kernel") is False
     assert parsed_field(parsed, "attn_implementation") == "sdpa"
