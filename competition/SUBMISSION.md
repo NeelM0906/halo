@@ -12,6 +12,8 @@ update this file in the same commit as the manifest, and state no number here th
 - Best-use tracks: none
 - Team lead: @NeelM0906
 - Branch of the public fork that holds the final code: `opt-hf` (not pushed to the public fork yet)
+- Trajectories: `competition/trajectories/opt-hf-trajectories.tar.gz`, the Claude Code session with secrets and personal details redacted
+- Writeup: `competition/writeup/`, kept on a private HuggingFace Space until it is published
 
 ## What changed and why
 

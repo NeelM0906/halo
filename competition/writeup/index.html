@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Faster raw-text dataset preparation in Halo</title>
+<meta name="description" content="Halo Competition, opt-hf: Halo&#x27;s packed raw-text bake runs 1.3255 times as fast on 16 CPUs and writes bit-identical batches.">
+<style>
+:root {
+  --bg: #ffffff; --text: #16181d; --muted: #5b616e; --rule: #e3e5e9; --code-bg: #f4f5f7; --link: #1f5fbf;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #111317; --text: #e8eaee; --muted: #a2a8b4; --rule: #2b2f37; --code-bg: #1b1e24; --link: #7fb0ff; }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+main { max-width: 860px; margin: 0 auto; padding: 40px 16px 80px; }
+h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 12px; letter-spacing: -0.01em; }
+h2 { font-size: 1.35rem; margin: 2.2em 0 0.6em; padding-top: 0.6em; border-top: 1px solid var(--rule); }
+p, ul { margin: 0 0 1em; }
+li { margin: 0.35em 0; }
+a { color: var(--link); }
+img { display: block; max-width: 100%; height: auto; margin: 24px auto; border-radius: 8px; border: 1px solid var(--rule); }
+code { font: 0.88em/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code-bg); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere; }
+pre { background: var(--code-bg); padding: 14px 16px; border-radius: 8px; overflow-x: auto; }
+pre code { padding: 0; background: none; overflow-wrap: normal; }
+.scroll { overflow-x: auto; margin: 0 0 1.2em; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92em; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+th { color: var(--muted); font-weight: 600; white-space: normal; vertical-align: bottom; }
+</style>
+</head>
+<body>
+<main>
+<h1>Faster raw-text dataset preparation in Halo</h1>
+<p>Team lead: @NeelM0906</p>
+<p>Halo's packed raw-text bake runs 1.3255 times as fast with two changes to its tokenize step: 3,099.1 rows/s at the base commit and 4,107.8 rows/s with the change. The batches it writes are bit-identical to the base commit's. The work is a Halo Competition submission on the <code>opt-hf</code> track, category <code>data-processing</code>, measured on the reference row <code>qwen3-4b-data-processing-cpu16</code>. The code is on the <a href="https://github.com/NeelM0906/halo/tree/opt-hf"><code>opt-hf</code> branch of our Halo fork</a>.</p>
+<h2>What changed and why</h2>
+<p><code>prepare_dataset.py --mode text --pack_sequences</code> turns raw documents into packed training rows. It runs four steps over a split: a tokenize map, a filter that drops empty documents, packing, and the write. I profiled the bake with cProfile in one process, over the first 20,000 rows of the row's FineWeb-Edu sample. The tokenize map took most of the time, and the filter pass came second, because it reads and rewrites the whole tokenized split to drop the documents that tokenized to nothing.</p>
+<p>Each of the two changes takes out one of those costs. Both live in <code>halo/data/pipeline/text_rows.py</code> and <code>halo/data/preprocessed/tokenization.py</code>.</p>
+<ol>
+<li>The map drops empty documents itself. The raw-text map is now batched, so it can return fewer rows than it reads, and it leaves out a document that is empty or tokenizes to nothing. With the empty documents already gone, a raw-text bake skips the filter pass. A worker whose shard holds only empty documents writes no row from which <code>datasets</code> could infer a column type, so the map pins its output features at the widths <code>datasets</code> infers anyway: int32 <code>input_ids</code> and int8 <code>attention_mask</code>. A split that ends up empty still raises, and the error names empty documents as its cause.</li>
+<li>The map sends the documents of each batch to the tokenizer in one call, in place of one call per document. The Rust tokenizer encodes a list faster than it encodes the same documents one by one, and it gives the same ids. Truncation and the EOS token are applied per document afterward, as before.</li>
+</ol>
+<h2>Results</h2>
+<p>All numbers come from the benchmark kit's <code>compare.py run</code>, which launches the base commit and the change in turn on one machine and checks that both write the same batches.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Comparison</th>
+<th>Base rows/s</th>
+<th>With the change rows/s</th>
+<th>Gain</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Base commit <code>f08583f6</code> vs the submitted code <code>601216d9</code></td>
+<td>3,099.1</td>
+<td>4,107.8</td>
+<td>1.3255 (+32.55%)</td>
+</tr>
+<tr>
+<td>First change <code>4fdb8cb1</code> vs both changes <code>601216d9</code></td>
+<td>3,712.4</td>
+<td>4,106.8</td>
+<td>1.106 (+10.6%)</td>
+</tr>
+</tbody>
+</table></div>
+<p>The first row is the headline in <code>submission.yaml</code>. The second row measures the batched tokenizer call on its own, against a base that already holds the in-map drop. The two rows come from separate jobs, so their base numbers differ.</p>
+<p>Both runs used the same conditions. The machine was CPU only, with 16 map workers pinned to CPUs 0-15. Each launch was a cold run of the whole sample, with one discarded warm-up launch per side and 3 interleaved repeats per side. The kit's four checks passed on every repeat: inputs, batch_digests, cold_launches and whole_launch. <code>batch_digests</code> hashes every block of 256 output rows on both sides, so a match means the training data did not change.</p>
+<p>In the headline run, the median seconds from launch to exit went from 47.8 at the base to 39.8 with the change. The kit's noise margin, from the spread of the repeats, was 4.51% for the headline run and 3.68% for the second comparison. Both gains are outside it.</p>
+<h2>How to reproduce</h2>
+<pre><code class="language-bash">python scripts/benchmarks/reference/compare.py measure qwen3-4b-data-processing-cpu16
+</code></pre>
+<p>Run it from the root of a checkout, inside the Halo image <code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code>. It needs no GPU and no token. Its last line starts with <code>REFERENCE_RESULT</code>, and on the base commit and on the submitted commit it holds the same <code>batch_digests_sha256</code>. From a fresh clone with an empty HF cache and data root, download included, it took 68.4 s on the submitted commit and 75.3 s on the base commit. That was one run each, on the machine described in Platforms used.</p>
+<p>To compare both sides with repeats, as the results above do:</p>
+<pre><code class="language-bash">python scripts/benchmarks/reference/compare.py run qwen3-4b-data-processing-cpu16 --base f08583f65e4bb927f0f3d61d6d16daaa01ef7824 --repeats 3
+</code></pre>
+<h2>Third-party models and data</h2>
+<ul>
+<li>Tokenizer: <code>Qwen/Qwen3-4B-Instruct-2507</code> at revision <code>cdbee75f17c01a7cc42f958dc650907174af0554</code>. Only its tokenizer files are read, and no model weights.</li>
+<li>Data: the first 100,000 rows of <code>sample/10BT/000_00000.parquet</code> from <code>HuggingFaceFW/fineweb-edu</code> at revision <code>87f09149ef4734204d70ed1d046ddc9ca3f2b8f9</code>, as the benchmark kit pins them.</li>
+<li>Libraries, as <code>result.json</code> records them: datasets 5.0.1, tokenizers 0.23.1, transformers 5.24.1, pyarrow 24.0.0, Python 3.12.3.</li>
+</ul>
+<h2>Limits</h2>
+<ul>
+<li>Only the raw-text bake (<code>--mode text</code>) changes. Chat and instruction bakes are as fast as before.</li>
+<li>I measured one row: Qwen3's tokenizer, 16 map workers, CPU only. I did not measure the tokenization row, other tokenizers, other worker counts or a GPU host.</li>
+<li>A batched map holds one batch of documents and their ids in memory at once, where the per-row map held one document. I did not measure peak memory.</li>
+<li>The machine has no GPU, so the submission's <code>run.hardware</code> field, which accepts only GPU types, is empty.</li>
+</ul>
+<h2>Platforms used</h2>
+<ul>
+<li><strong>HuggingFace Jobs</strong> ran every measurement and test: the profile, the comparisons, the reproduce check and the CPU test suites. The image was <code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code>, with the checkout cloned over <code>/workspace</code>. Comparisons ran on the <code>cpu-performance</code> flavor: 32 vCPUs, AMD EPYC 7R13, the kit pinning 16. Early runs used the 16-vCPU <code>cpu-xl</code> flavor, but its repeats varied too much to resolve a gain, so no reported number comes from it. In all, 14 jobs from the account's job list: 5 on <code>cpu-xl</code> for 97.4 minutes of recorded run time, and 9 on <code>cpu-performance</code> for 55.9 minutes, plus a cancelled <code>cpu-performance</code> job with no recorded duration, about 11 minutes by its log. At the listed prices of $1.00 and $1.90 an hour that comes to about $3.80.</li>
+<li><strong>A private HuggingFace Storage Bucket</strong> held each job's results, which were synced back after the job.</li>
+<li><strong>Claude Code</strong> (model <code>claude-opus-5-5</code>) wrote the code, ran the jobs and drafted this text. The session log, with secrets and personal details redacted, is in <code>competition/trajectories/opt-hf-trajectories.tar.gz</code> on the branch.</li>
+</ul>
+<p>No partner platform was used.</p>
+</main>
+</body>
+</html>
