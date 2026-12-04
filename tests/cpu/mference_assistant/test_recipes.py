@@ -1,0 +1,56 @@
+#!/usr/bin/env python
+"""The mference_assistant GRPO recipes parse under the environmental GRPO script's own parser, and the Ministral 3
+recipe keeps what its serving and the Qwen3.5-4B White Circle run fixed: the same environment and policy term, its
+own template, and an episode that fits the 16,384-token window its server stops at."""
+
+from pathlib import Path
+
+import pytest
+from ruamel.yaml import YAML
+
+from tests.common.repo import REPO_ROOT
+from tests.cpu.config.test_examples_parse import (
+    ENV_GRPO_SCRIPT,
+    _bf16_capable,  # noqa: F401 — autouse fixture: validate the configs as a training host does
+    parsed_field,
+    parser_for,
+)
+
+RECIPES = REPO_ROOT / "mference_assistant" / "recipes"
+MINISTRAL = RECIPES / "grpo-ministral3-8b-whitecircle.yaml"
+QWEN_WHITECIRCLE = RECIPES / "grpo-qwen3.5-4b-whitecircle.yaml"
+# The server's --max-model-len for Ministral 3 on the config.json route: the tower's llama-4 query scale start.
+MINISTRAL_SERVED_WINDOW = 16384
+_yaml = YAML(typ="safe")
+
+
+@pytest.mark.parametrize("recipe", sorted(RECIPES.glob("grpo-*.yaml")), ids=lambda path: path.name)
+def test_every_grpo_recipe_parses_under_the_environmental_script(recipe: Path):
+    parsed = parser_for(ENV_GRPO_SCRIPT).parse_yaml_file(str(recipe))
+    assert parsed_field(parsed, "environment_type") in ("mference_assistant", "mference_multitask")
+
+
+def test_ministral_recipe_trains_full_weights_on_its_own_template():
+    parsed = parser_for(ENV_GRPO_SCRIPT).parse_yaml_file(str(MINISTRAL))
+    assert parsed_field(parsed, "model_name_or_path") == "mistralai/Ministral-3-8B-Instruct-2512-BF16"
+    assert parsed_field(parsed, "chat_template") is None, "server and trainer render the release's template"
+    assert parsed_field(parsed, "use_peft") is False, "Ministral 3 refuses rollout_adapter_sync"
+    assert parsed_field(parsed, "use_liger_kernel") is False
+    assert parsed_field(parsed, "attn_implementation") == "sdpa"
+    assert parsed_field(parsed, "rollout_thinking") is False
+    assert parsed_field(parsed, "beta") == 0.01
+    assert parsed_field(parsed, "drop_degenerate_groups") is True
+    assert parsed_field(parsed, "balance_token_mass") is True
+
+
+def test_ministral_episode_fits_the_served_window():
+    parsed = parser_for(ENV_GRPO_SCRIPT).parse_yaml_file(str(MINISTRAL))
+    episode = parsed_field(parsed, "rollout_max_episode_tokens")
+    turn = parsed_field(parsed, "rollout_max_tokens")
+    assert episode is not None and turn <= episode < MINISTRAL_SERVED_WINDOW
+
+
+def test_ministral_recipe_keeps_the_qwen_runs_environment_and_policy_term():
+    ministral, qwen = _yaml.load(MINISTRAL), _yaml.load(QWEN_WHITECIRCLE)
+    for key in ("environment_type", "max_turns", "environment_kwargs", "rewards", "dataset", "num_generations"):
+        assert ministral[key] == qwen[key], key

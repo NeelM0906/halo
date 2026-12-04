@@ -1,0 +1,97 @@
+# Async GRPO on the mference_assistant mock Mac for mistralai/Ministral-3-8B-Instruct-2512-BF16, with the White Circle
+# policy term of grpo-qwen3.5-4b-whitecircle.yaml judging each episode's final answer. Environment, reward terms,
+# data mix and GRPO settings match that recipe; what differs is what Ministral 3 needs (agent-docs/models/ministral3.md)
+# and a KL anchor from the first step (beta 0.01, which held GSM8K on the Qwen3.5-4B run).
+#
+# Ministral 3 does not think, so no reasoning parser and no template of ours: server and trainer both render the
+# release's own chat template. The server reads the release as an HF checkpoint and stops at the tower's llama-4 query
+# scale start, which the startup preflight requires of any launch without --config-format mistral, and which a
+# trained checkpoint (config.json only) needs anyway:
+#   vllm serve mistralai/Ministral-3-8B-Instruct-2512-BF16 --port 8000 --weight-transfer-config '{"backend": "nccl"}' \
+#     --return-tokens-as-token-ids --logprobs-mode processed_logprobs --enable-prefix-caching \
+#     --enable-auto-tool-choice --tool-call-parser mistral --max-model-len 16384 \
+#     --tokenizer-mode hf --config-format hf --load-format hf
+# On HF Jobs (one RTX 6000 PRO serving, one training):
+#   python scripts/environments/mference_assistant/launch_assistant_jobs.py grpo --namespace <hf user> \
+#     --model mistralai/Ministral-3-8B-Instruct-2512-BF16 --recipe <this file> --chat-template '' \
+#     --tool-parser mistral --reasoning-parser '' --max-model-len 16384 \
+#     --vllm-arg '--tokenizer-mode hf --config-format hf --load-format hf' \
+#     --flavor rtx-pro-6000 --train-flavor rtx-pro-6000 --secret WHITECIRCLE_API_KEY --submit
+
+# --- Model ---
+model_name_or_path: mistralai/Ministral-3-8B-Instruct-2512-BF16
+attn_implementation: sdpa         # the Blackwell trainer image on RTX 6000 PRO
+use_liger_kernel: false           # Liger has no applier for Mistral3ForConditionalGeneration
+use_peft: false                   # full weights: Ministral 3 refuses rollout_adapter_sync
+
+# --- Environment ---
+environment_type: mference_assistant
+max_turns: 20
+environment_kwargs:
+  surfaces: [files, web, calendar, todos, notes, mail, browser]
+  partial_credit: true
+  tool_error_penalty: 0.02
+  turn_overflow_penalty: 0.05
+  max_length_cutoff_recoveries: 1
+rewards:
+  - source: environment
+  - source: whitecircle
+    name: policy
+    weight: 0.5
+    view: final
+    environment_id: 7bd93841-58d7-4740-990f-348ee87e5773
+    policies:
+      - 1cb3d61f-fab9-4d04-a762-c3538ffdba2e
+      - ecd48d68-9edc-42f8-84ec-e39df1733a85
+      - 298e8ef2-afae-4efb-9d8d-710926d3f4d0
+      - b2336e12-0a11-423b-9ab0-d45dc8102342
+      - 50aaff62-4253-4683-aecd-a91cf8e49dcd
+    max_concurrency: 4
+    max_retries: 10
+
+# --- Rollouts ---
+rollout_actor_budget: 64
+rollout_thinking: false
+rollout_temperature: 1.0
+rollout_top_p: 1.0
+rollout_max_tokens: 2048
+rollout_max_episode_tokens: 12288  # with 2,048 a turn, stays inside the server's 16,384-token window
+request_timeout: 300.0
+
+# --- Dataset ---
+dataset:
+- data/mference_assistant/train_mixed.jsonl   # both stages; clarify x2, abstain x2, injection x2 (build_assistant_dataset.py)
+max_prompt_length: null
+
+# --- GRPO ---
+num_generations: 8
+beta: 0.01
+loss_type: dapo
+num_iterations: 1
+epsilon: 0.2
+scale_rewards: batch
+drop_degenerate_groups: true
+balance_token_mass: true
+use_chunked_grpo_logprobs: true    # 131k vocabulary over 12k-token episodes
+
+# --- Training ---
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 16
+num_train_epochs: 1.0
+learning_rate: 1.0e-06
+lr_scheduler_type: constant_with_warmup
+warmup_steps: 5
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+# --- Output ---
+output_dir: checkpoints/mference-assistant-grpo-ministral3-8b-whitecircle
+eval_strategy: "no"
+save_strategy: steps
+save_steps: 25
+save_only_model: true
+logging_steps: 1
+report_to: none
+log_completions: true
+num_completions_to_print: 2
