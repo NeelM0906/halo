@@ -37,7 +37,7 @@ def test_ministral_recipe_trains_full_weights_on_its_own_template():
     assert parsed_field(parsed, "use_peft") is False, "Ministral 3 refuses rollout_adapter_sync"
     assert parsed_field(parsed, "use_liger_kernel") is False
     assert parsed_field(parsed, "attn_implementation") == "sdpa"
-    assert parsed_field(parsed, "rollout_thinking") is False
+    assert parsed_field(parsed, "rollout_thinking") is True, "its template has no enable_thinking switch to close"
     assert parsed_field(parsed, "beta") == 0.01
     assert parsed_field(parsed, "drop_degenerate_groups") is True
     assert parsed_field(parsed, "balance_token_mass") is True

@@ -3,8 +3,8 @@
 # data mix and GRPO settings match that recipe; what differs is what Ministral 3 needs (agent-docs/models/ministral3.md)
 # and a KL anchor from the first step (beta 0.01, which held GSM8K on the Qwen3.5-4B run).
 #
-# Ministral 3 does not think, so no reasoning parser and no template of ours: server and trainer both render the
-# release's own chat template. The server reads the release as an HF checkpoint and stops at the tower's llama-4 query
+# Ministral 3 never reasons, so it keeps rollout_thinking: true (its template has no switch to close) with no reasoning
+# parser and no template of ours: server and trainer both render the release's own chat template. The server reads the release as an HF checkpoint and stops at the tower's llama-4 query
 # scale start, which the startup preflight requires of any launch without --config-format mistral, and which a
 # trained checkpoint (config.json only) needs anyway:
 #   vllm serve mistralai/Ministral-3-8B-Instruct-2512-BF16 --port 8000 --weight-transfer-config '{"backend": "nccl"}' \
@@ -51,7 +51,7 @@ rewards:
 
 # --- Rollouts ---
 rollout_actor_budget: 64
-rollout_thinking: false
+rollout_thinking: true            # never reasons: no switch in its template, no reasoning parser served
 rollout_temperature: 1.0
 rollout_top_p: 1.0
 rollout_max_tokens: 2048
