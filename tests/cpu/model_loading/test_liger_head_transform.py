@@ -1,12 +1,19 @@
 #!/usr/bin/env python
 """Liger's fused loss trains the head transform each family declares on its ``HeadTransformSpec``, or refuses it.
-The kernel is Triton-only, so torch computes the same contraction here."""
+The kernel is Triton-only, so torch computes the same contraction here, softcap included."""
 
 import types
 
 import pytest
 import torch
-from transformers import Cohere2Config, Cohere2ForCausalLM, NemotronHConfig, NemotronHForCausalLM
+from transformers import (
+    Cohere2Config,
+    Cohere2ForCausalLM,
+    Gemma4Config,
+    Gemma4ForConditionalGeneration,
+    NemotronHConfig,
+    NemotronHForCausalLM,
+)
 from transformers.loss.loss_utils import ForCausalLMLoss
 from transformers.models.cohere2_moe import Cohere2MoeConfig, Cohere2MoeForCausalLM
 from transformers.models.glm4_moe_lite import Glm4MoeLiteConfig, Glm4MoeLiteForCausalLM
@@ -19,12 +26,16 @@ from halo.models.head_transform import HeadTransform
 from tests.common.models import (
     TINY_ALTERNATING_SLIDING_CONFIG,
     TINY_COHERE2_MOE_CONFIG,
+    TINY_GEMMA4_MOE_CONFIG,
+    TINY_GEMMA4_VISION_CONFIG,
     TINY_GLM4_MOE_LITE_CONFIG,
     TINY_NEMOTRON_H_CONFIG,
 )
 
 # Four times the class default (0.0625), so a stale default would train a different loss.
 LOGIT_SCALE = 0.25
+# Small enough that tanh saturates on the tiny models' logits, so a dropped softcap changes the loss.
+SOFTCAP = 0.5
 FAMILIES = {
     "cohere2": (Cohere2Config, Cohere2ForCausalLM, TINY_ALTERNATING_SLIDING_CONFIG),
     "cohere2_moe": (Cohere2MoeConfig, Cohere2MoeForCausalLM, TINY_COHERE2_MOE_CONFIG),
@@ -33,11 +44,26 @@ FAMILIES = {
 }
 
 
-def _torch_fused_loss(hidden_states, lm_head_weight, labels, hidden_size, shift_labels=None, **kwargs):
-    """``LigerForCausalLMLoss``'s contraction on any device."""
+def _torch_fused_loss(
+    hidden_states,
+    lm_head_weight,
+    labels,
+    hidden_size,
+    shift_labels=None,
+    final_logit_softcapping=None,
+    chunk_mem_const=1,
+    **kwargs,
+):
+    """``LigerForCausalLMLoss``'s contraction on any device; records the chunk budget it was handed."""
+    _chunk_mem_consts.append(chunk_mem_const)
     logits = hidden_states.reshape(-1, hidden_size) @ lm_head_weight.T
+    if final_logit_softcapping is not None:
+        logits = torch.tanh(logits / final_logit_softcapping) * final_logit_softcapping
     logits = logits.view(*hidden_states.shape[:-1], -1)
     return ForCausalLMLoss(logits, labels, vocab_size=logits.shape[-1], shift_labels=shift_labels, **kwargs)
+
+
+_chunk_mem_consts: list[int] = []
 
 
 def _tiny_fused_model(family: str, monkeypatch, **overrides):
@@ -52,10 +78,28 @@ def _tiny_fused_model(family: str, monkeypatch, **overrides):
 
 def _batch(model) -> tuple[torch.Tensor, torch.Tensor]:
     generator = torch.Generator().manual_seed(1)
-    input_ids = torch.randint(0, model.config.vocab_size, (2, 12), generator=generator)
+    vocab_size = model.config.get_text_config().vocab_size
+    input_ids = torch.randint(0, vocab_size, (2, 12), generator=generator)
     labels = input_ids.clone()
     labels[:, :3] = -100
     return input_ids, labels
+
+
+def _assert_fused_loss_caps(model, input_ids, labels, native_loss) -> None:
+    """The fused loss is the capped head's, under the chunk budget for these rows; dropping the cap changes it."""
+    text_config = model.config.get_text_config()
+    _chunk_mem_consts.clear()
+    with torch.no_grad():
+        fused = model(input_ids=input_ids, labels=labels)
+    assert fused.logits is None, "the forward did not take the fused path"
+    torch.testing.assert_close(fused.loss, native_loss)
+    hidden_size = model.lm_head.weight.shape[-1]
+    assert _chunk_mem_consts == [cross_entropy.fused_loss_chunk_mem_const(input_ids.numel(), hidden_size)]
+    text_config.final_logit_softcapping = None
+    with torch.no_grad():
+        uncapped = model(input_ids=input_ids, labels=labels)
+    text_config.final_logit_softcapping = SOFTCAP
+    assert not torch.allclose(uncapped.loss, native_loss), "the softcap does not change this loss"
 
 
 @pytest.mark.parametrize("family", ["cohere2", "cohere2_moe"])
@@ -74,11 +118,40 @@ def test_fused_loss_trains_the_configured_logit_scale(family, monkeypatch):
     torch.testing.assert_close(unfused.loss, native.loss)
 
 
-def test_fused_loss_refuses_a_softcapped_head(monkeypatch):
-    model = _tiny_fused_model("glm4_moe_lite", monkeypatch, final_logit_softcapping=30.0)
+def test_fused_loss_trains_the_softcap(monkeypatch):
+    """Against the unfused branch, which caps through the family's head transform."""
+    model = _tiny_fused_model("glm4_moe_lite", monkeypatch, final_logit_softcapping=SOFTCAP)
     input_ids, labels = _batch(model)
-    with pytest.raises(ValueError, match="fused_linear_cross_entropy: false"):
-        model(input_ids=input_ids, labels=labels)
+    with torch.no_grad():
+        unfused = model(input_ids=input_ids, labels=labels, skip_logits=False)
+    _assert_fused_loss_caps(model, input_ids, labels, unfused.loss)
+
+
+def _tiny_gemma4_wrapper(monkeypatch) -> Gemma4ForConditionalGeneration:
+    torch.manual_seed(0)
+    config = Gemma4Config(
+        text_config={**TINY_GEMMA4_MOE_CONFIG, "final_logit_softcapping": SOFTCAP},
+        vision_config=dict(TINY_GEMMA4_VISION_CONFIG),
+    )
+    model = Gemma4ForConditionalGeneration(config).float().train()
+    model.config._attn_implementation = "eager"
+    spec = next(spec for spec in LIGER_FAMILY_SPECS if "gemma4_text" in spec.model_types)
+    apply_fused_modules_to_model(model, spec, {"fused_linear_cross_entropy": True})
+    monkeypatch.setattr(cross_entropy, "LigerForCausalLMLoss", _torch_fused_loss)
+    return model
+
+
+def test_gemma4s_wrapper_fuses_its_softcapped_head(monkeypatch):
+    """Every Gemma 4 checkpoint loads as the multimodal wrapper, so its head is the one the fused loss must
+    reproduce, softcap and all; the unfused branch keeps the wrapper's own logits."""
+    model = _tiny_gemma4_wrapper(monkeypatch)
+    input_ids, labels = _batch(model)
+    with torch.no_grad():
+        native = Gemma4ForConditionalGeneration.forward(model, input_ids=input_ids, labels=labels)
+        unfused = model(input_ids=input_ids, labels=labels, skip_logits=False)
+    torch.testing.assert_close(unfused.logits, native.logits)
+    torch.testing.assert_close(unfused.loss, native.loss)
+    _assert_fused_loss_caps(model, input_ids, labels, native.loss)
 
 
 def test_fused_loss_refuses_a_vocabulary_cut(monkeypatch):

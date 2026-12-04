@@ -1,6 +1,7 @@
 """``finalize_liger_after_direct_load`` decides TRL's ``use_liger_kernel`` from the effective config; the raw user
 dict flips it the wrong way."""
 
+import dataclasses
 import inspect
 import json
 import logging
@@ -11,7 +12,7 @@ import torch
 import torch.nn.functional as F
 from liger_kernel.transformers import _apply_liger_kernel_to_instance
 from liger_kernel.transformers.auto_model import MODEL_TYPE_TO_APPLY_LIGER_FN
-from transformers import AutoConfig
+from transformers import AutoConfig, Gemma4Config
 from transformers.loss import loss_utils
 from transformers.models.auto.configuration_auto import CONFIG_MAPPING
 from transformers.utils import CONFIG_NAME
@@ -32,6 +33,7 @@ from halo.models.introspection.config_access import (
 )
 from halo.models.moe.family_specs import find_moe_family_spec_for_config
 from tests.common.liger_appliers import liger_applier
+from tests.common.models import TINY_GEMMA4_MOE_CONFIG, TINY_GEMMA4_VISION_CONFIG
 from tests.common.prefix_lm import tiny_paligemma_config, tiny_paligemma_processor
 from tests.common.tiny_models import TINY_DENSE_FAMILY, TINY_MOE_FAMILIES, TINY_QWEN3_VL_FAMILY, tiny_family_model
 
@@ -108,6 +110,35 @@ def test_flce_is_never_applied_through_a_multimodal_wrappers_text_tower(monkeypa
         types.SimpleNamespace(model_type="lfm2", text_config=None), {"fused_linear_cross_entropy": True}
     )
     assert applied["fused_linear_cross_entropy"] is True and applied["cross_entropy"] is False
+
+
+class _RecordingSpecApplier(LigerApplier):
+    """A family's real applier signature, recording each call instead of patching."""
+
+    def __init__(self, spec):
+        super().__init__(spec)
+        self.calls = []
+
+    def __call__(self, **kwargs):
+        self.calls.append(kwargs)
+
+
+def test_a_wrapper_whose_tower_spec_takes_over_its_class_keeps_the_fused_loss(monkeypatch):
+    """Gemma 4 loads as its multimodal wrapper, which the `gemma4_text` spec lists as a causal LM, so the fused loss
+    reaches the head that runs."""
+    spec = next(spec for spec in LIGER_FAMILY_SPECS if "gemma4_text" in spec.model_types)
+    applier = _RecordingSpecApplier(spec)
+    monkeypatch.setitem(dispatch._TOOLKIT_LIGER_APPLIERS, "gemma4_text", applier)
+    config = Gemma4Config(text_config=dict(TINY_GEMMA4_MOE_CONFIG), vision_config=dict(TINY_GEMMA4_VISION_CONFIG))
+    applied = dispatch.apply_liger_kernel(config, {"fused_linear_cross_entropy": True})
+    assert applied["fused_linear_cross_entropy"] is True and applied["cross_entropy"] is False
+    assert applier.calls == [applied]
+
+    # Anti-vacuity: a spec without the wrapper class falls back to the CE kernel.
+    monkeypatch.setattr(applier, "spec", dataclasses.replace(spec, causal_lm=("Gemma4ForCausalLM",)))
+    config = Gemma4Config(text_config=dict(TINY_GEMMA4_MOE_CONFIG), vision_config=dict(TINY_GEMMA4_VISION_CONFIG))
+    applied = dispatch.apply_liger_kernel(config, {"fused_linear_cross_entropy": True})
+    assert applied["fused_linear_cross_entropy"] is False and applied["cross_entropy"] is True
 
 
 def test_a_wrapper_upstream_registers_still_resolves_to_its_towers_toolkit_applier(monkeypatch):

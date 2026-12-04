@@ -193,9 +193,8 @@ def _compare_script(points: str, repeats: int, results: str) -> str:
 
 
 def _bench_script(results: str) -> str:
-    """The single-GPU microbenchmarks: RMSNorm kernels, the head loss's chunk budget, FlexAttention's tiles."""
+    """The single-GPU microbenchmarks: the head loss's chunk budget and FlexAttention's tiles."""
     benches = {
-        "bench-rms-norm": "python scripts/opt_gemma/bench_rms_norm.py --programs-per-sm 2 --programs-per-sm 8",
         "bench-head-loss": (
             "python scripts/opt_gemma/bench_head_loss.py --seq 4096 --seq 8192 --seq 16384 "
             "--chunk-mem-const 1 --chunk-mem-const 8 --chunk-mem-const 16 --chunk-mem-const 32 "

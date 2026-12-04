@@ -29,7 +29,6 @@ EXPECTED_DELEGATING_TYPES = {
     "qwen3_next",
     "qwen3_moe",
     "gpt_oss",
-    "gemma4_text",
 }
 
 QWEN3_NEXT_MODELING = "transformers.models.qwen3_next.modeling_qwen3_next"
@@ -72,16 +71,11 @@ def test_the_delegating_families_resolve_on_the_toolkit_branch():
 
 
 def test_the_taken_over_roles_are_declared_where_upstreams_variant_is_wrong():
-    """Upstream's llama-cast norm miscasts ``GptOssRMSNorm``, its ``geglu`` would be force-stripped under EP, and
-    its Qwen ``swiglu`` also swaps the routed experts."""
+    """Upstream's llama-cast norm miscasts ``GptOssRMSNorm``, and its Qwen ``swiglu`` also swaps the routed
+    experts."""
     by_type = {spec.model_types[0]: spec for spec in DELEGATING_SPECS}
     assert by_type["gpt_oss"].upstream_off == ("rms_norm",)
     assert by_type["gpt_oss"].rms_norm == ("GptOssRMSNorm",) and by_type["gpt_oss"].rms_norm_casting_mode == "gemma"
-    assert by_type["gemma4_text"].upstream_off == ("geglu", "rms_norm")
-    assert by_type["gemma4_text"].rms_norm == ("Gemma4RMSNorm",)
-    assert by_type["gemma4_text"].rms_norm_kernel == "native"
-    assert by_type["gemma4_text"].glu_mlp == ("Gemma4TextMLP",)
-    assert "gemma4_text" in dispatch._TOOLKIT_GLU_SURVIVES_EP
     for model_type in ("qwen3_5_moe", "qwen3_next"):
         assert by_type[model_type].upstream_off == ("swiglu",)
 
@@ -381,7 +375,7 @@ def test_ep_keeps_the_shared_expert_glu_a_delegating_spec_names():
     routed_glu_only = types.SimpleNamespace(model_type="qwen3_moe", text_config=None, num_experts=128)
     assert dispatch.liger_ep_disables_fused_glu(True, routed_glu_only) is True
 
-    # Gemma 4's dense MLP survives the wrapper, so its spec keeps `geglu` on through the text config too.
+    # Gemma 4's dense MLP survives the wrapper, so its spec keeps its GLU on through the text config too.
     text = types.SimpleNamespace(model_type="gemma4_text", num_experts=128)
     gemma4 = types.SimpleNamespace(
         model_type="gemma4", text_config=text, num_experts=128, get_text_config=lambda: text
