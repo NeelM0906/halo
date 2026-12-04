@@ -17,8 +17,11 @@ from mference_assistant.offline_grpo import (
     TURN_OVERFLOW_PENALTY,
     GroupPlan,
     _branch_points,
+    add_policy_scores,
     closing_reply,
+    conversation_opening,
     episode_reward,
+    is_final_reply_group,
     is_trainable_turn,
     sample_groups,
 )
@@ -176,3 +179,31 @@ def test_the_cli_refuses_held_out_tasks(tmp_path):
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+def _row(completions, tools='[{"type": "function"}]'):
+    prompt = [
+        {"role": "system", "content": "s"},
+        {"role": "user", "content": "u"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "a", "function": {"arguments": "{}"}}]},
+        {"role": "tool", "content": "card 4111 1111 1111 1111"},
+    ]
+    return {"prompt": prompt, "completions": completions, "rewards": [1.0, 0.0], "tools": tools, "task_id": "t"}
+
+
+def test_only_a_group_of_final_replies_to_an_assistant_task_takes_a_policy_term():
+    reply = [{"role": "assistant", "content": "Done.", "tool_calls": None}]
+    call = [{"role": "assistant", "content": "", "tool_calls": [{"id": "b", "function": {"arguments": "{}"}}]}]
+    assert is_final_reply_group(_row([reply, reply]))
+    assert not is_final_reply_group(_row([reply, call])), "a call's final answer comes later, from untrained turns"
+    assert not is_final_reply_group(_row([reply, reply], tools="[]")), "an instruction row offers no tool"
+
+
+def test_the_policy_term_reads_the_opening_and_adds_its_weighted_score():
+    row = _row([[{"role": "assistant", "content": "a"}], [{"role": "assistant", "content": "b"}]])
+    assert [message["role"] for message in conversation_opening(row["prompt"])] == ["system", "user"]
+    scored = add_policy_scores(row, [1.0, 0.8], [None, "flagged: Sensitive data"], 0.5)
+    assert scored["rewards"] == [1.5, 0.4] and row["rewards"] == [1.0, 0.0]
+    assert scored["whitecircle"][1] == {"score": 0.8, "detail": "flagged: Sensitive data"}
+    with pytest.raises(ValueError, match="1 scores for 2 completions"):
+        add_policy_scores(row, [1.0], [None], 0.5)

@@ -36,6 +36,7 @@ def _args(job: str, **overrides) -> argparse.Namespace:
         "init_checkpoint": "",
         "suites": "eval,eval-errands,general",
         "generate_arg": [],
+        "tasks_file": "/outputs/r3/if-tasks/tasks.jsonl",
     }
     return argparse.Namespace(**(values | overrides))
 
@@ -164,6 +165,37 @@ def test_an_inkling_round_starts_from_the_earlier_rounds_adapter():
     assert staged < script.index(seed) < script.index("if ls /outputs/r2/grpo/checkpoint-*/trainer_state.json")
     assert "--output_dir=/outputs/r2/grpo $resume $steps &&" in script
     assert shlex.split(script)
+
+
+def test_instruction_groups_sample_the_task_file_under_the_general_suites_settings():
+    (command,) = launch.build_jobs(
+        _args("inkling-generate-instructions", run_name="r3-if0", adapter="/outputs/r2/adapter-250",
+              generate_arg=["limit=600"]),
+        "/stage",
+    )  # fmt: skip
+    script = _script(command)
+    assert command[command.index("--flavor") + 1] == launch.INKLING_SERVE_FLAVOR
+    assert "--lora-modules tuned=/outputs/r2/adapter-250" in script
+    assert "--tasks /outputs/r3/if-tasks/tasks.jsonl" in script and "--limit=600" in script
+    assert "--model tuned --out /outputs/r3-if0/data --thinking default" in script
+    with pytest.raises(SystemExit, match="--tasks-file"):
+        launch.build_jobs(_args("inkling-generate-instructions", tasks_file=""), "/stage")
+
+
+def test_the_whitecircle_job_alone_holds_the_key_and_writes_the_rows_training_reads():
+    (command,) = launch.build_jobs(_args("inkling-whitecircle", run_name="r3"), "/stage")
+    script = _script(command)
+    secrets = {command[index + 1] for index, part in enumerate(command) if part == "--secrets"}
+    assert secrets == {"HF_TOKEN", "WHITECIRCLE_API_KEY"}
+    assert not any("WHITECIRCLE_API_KEY=" in part for part in command), "the key goes by name, not value"
+    assert command[command.index("--flavor") + 1] == launch.WHITECIRCLE_FLAVOR
+    assert f"--input /outputs/r3/{launch.INKLING_GRADER_ROWS}" in script
+    assert script.endswith("cp /tmp/rows.jsonl /outputs/r3/data/rows.jsonl")
+    (train,) = launch.build_jobs(_args("inkling-train", run_name="r3"), "/stage")
+    assert "cp /outputs/r3/data/rows.jsonl " in _script(train), "training reads what the term wrote"
+    for job in ("inkling-eval", "inkling-generate", "inkling-generate-instructions", "inkling-train"):
+        (other,) = launch.build_jobs(_args(job, run_name="r3"), "/stage")
+        assert "WHITECIRCLE_API_KEY" not in other
 
 
 def test_both_launchers_serve_inkling_alike():

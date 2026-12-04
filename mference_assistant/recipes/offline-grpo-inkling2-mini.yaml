@@ -8,6 +8,8 @@
 #   python scripts/environments/mference_assistant/generate_offline_grpo.py --base-url <vLLM>/v1 \
 #     --model thinkingmachines/Inkling-2-Mini --thinking default --carry-reasoning \
 #     --tasks data/mference_assistant/train_mixed.jsonl --out data/offline-grpo-inkling2-mini
+# A round may add instruction-following groups (generate_instruction_grpo.py, replies under the general suite's
+# 4096-token cap) and a White Circle term on final replies (score_whitecircle_rows.py) to the same rows.jsonl.
 # Train (on Modal: assistant_modal_app.py::train_inkling):
 #   PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/grpo/offline.py \
 #     mference_assistant/recipes/offline-grpo-inkling2-mini.yaml

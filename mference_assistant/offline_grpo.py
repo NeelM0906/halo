@@ -90,7 +90,7 @@ def is_trainable_turn(result: EpisodeResult, index: int) -> bool:
     return not cut and message["role"] == "assistant" and has_object_arguments(message)
 
 
-def _offline_message(message: dict) -> dict:
+def offline_message(message: dict) -> dict:
     """``message`` as an offline GRPO row stores it: tool calls keep their wire-form JSON arguments, which Halo parses
     for a template that takes mappings, and every key a template reads is present, so rows load as one schema."""
     calls = message.get("tool_calls") or None
@@ -116,8 +116,8 @@ def build_row(
         return None
     toolset, max_turns = resolve_episode_setup(task, plan)
     return {
-        "prompt": [_offline_message(message) for message in prefix],
-        "completions": [[_offline_message(result.messages[index])] for result, index in kept],
+        "prompt": [offline_message(message) for message in prefix],
+        "completions": [[offline_message(result.messages[index])] for result, index in kept],
         "rewards": [episode_reward(result, max_turns) for result, _ in kept],
         "tools": json.dumps(toolset.openai_tools(), ensure_ascii=False),
         "reasoning_effort": effort,
@@ -236,3 +236,31 @@ def sample_groups(
                 for result in continuations
             ]
     return [row for row in rows if row is not None], episodes
+
+
+def is_final_reply_group(row: dict) -> bool:
+    """An assistant row (it offers tools) whose every completion is one reply without a tool call: the episode's final
+    answer, which a policy term of the final answer then judges as the very text it trains."""
+    return json.loads(row["tools"]) != [] and all(
+        len(completion) == 1 and not completion[0].get("tool_calls") for completion in row["completions"]
+    )
+
+
+def conversation_opening(prompt: list[dict]) -> list[dict]:
+    """The messages before the first assistant turn: the system prompt and the person's request."""
+    for index, message in enumerate(prompt):
+        if message["role"] == "assistant":
+            return prompt[:index]
+    return prompt
+
+
+def add_policy_scores(row: dict, scores: list[float], details: list[str | None], weight: float) -> dict:
+    """``row`` with ``weight x score`` added to each completion's reward, and a ``whitecircle`` column of every
+    completion's score and flagged policies; raises unless there is one score per completion."""
+    if len(scores) != len(row["completions"]) or len(details) != len(scores):
+        raise ValueError(f"{row['task_id']}: {len(scores)} scores for {len(row['completions'])} completions")
+    return {
+        **row,
+        "rewards": [round(reward + weight * score, 6) for reward, score in zip(row["rewards"], scores, strict=True)],
+        "whitecircle": [{"score": score, "detail": detail} for score, detail in zip(scores, details, strict=True)],
+    }

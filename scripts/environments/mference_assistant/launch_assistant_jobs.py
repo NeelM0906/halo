@@ -1,8 +1,9 @@
 #!/usr/bin/env python
 """Hugging Face Jobs launches for mference_assistant: the eval of a model (vLLM and the evaluator in one job), the
 SFT cold start, Async GRPO (a vLLM job and a trainer job in one network group), and Inkling-2-Mini's offline GRPO:
-its eval, the sampling of its turn-level groups, and its training (``inkling-*``, as ``assistant_modal_app.py`` runs
-them on Modal; HF Jobs has no B200, so Mini serves on an RTX PRO 6000 and trains on an H200).
+its eval, the sampling of its turn-level and instruction-following groups, the White Circle term of its rows, and its
+training (``inkling-*``, as ``assistant_modal_app.py`` runs them on Modal; HF Jobs has no B200, so Mini serves on an
+RTX PRO 6000 and trains on an H200).
 
 Every job runs this checkout's committed code, not the Halo the image bakes: ``git archive HEAD`` is staged into a
 directory that ``hf jobs run -v`` uploads, and each job copies it over ``/workspace`` (the vLLM job reads it from
@@ -66,7 +67,21 @@ GENERAL_TASKS = "ifeval,gsm8k_cot_llama"
 INKLING_EXIT_FILE = "/tmp/vllm.exit"
 # The vLLM image's Inkling kernels are built for Blackwell: on an H200 its conv_mix launch finds no kernel image.
 INKLING_SERVE_FLAVOR = "rtx-pro-6000"
-JOBS = ("eval", "sft", "grpo", "inkling-eval", "inkling-generate", "inkling-train")
+# The White Circle term of an Inkling round's rows: the grader-scored rows in, the rows the trainer copies out. It
+# waits on the API's rate limit, not on a GPU.
+INKLING_WHITECIRCLE_RECIPE = "mference_assistant/recipes/whitecircle-final-reply.yaml"
+INKLING_GRADER_ROWS = "data/rows-grader.jsonl"
+WHITECIRCLE_FLAVOR = "cpu-upgrade"
+JOBS = (
+    "eval",
+    "sft",
+    "grpo",
+    "inkling-eval",
+    "inkling-generate",
+    "inkling-generate-instructions",
+    "inkling-whitecircle",
+    "inkling-train",
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -136,7 +151,13 @@ def parse_args() -> argparse.Namespace:
         action="append",
         default=[],
         metavar="FLAG=VALUE",
-        help="inkling-generate: a generate_offline_grpo.py flag, passed as --FLAG=VALUE; repeatable (e.g. limit=1200).",
+        help="inkling-generate / inkling-generate-instructions: a flag of its generator, passed as --FLAG=VALUE; "
+        "repeatable (e.g. limit=1200).",
+    )
+    parser.add_argument(
+        "--tasks-file",
+        default="",
+        help="inkling-generate-instructions: build_instruction_tasks.py's tasks.jsonl under /outputs.",
     )
     parser.add_argument(
         "--stage-dir", type=pathlib.Path, default=None, help="Where to stage the code; default: a temp dir."
@@ -243,10 +264,33 @@ def _inkling_jobs(args: argparse.Namespace, stage: str, out: str, label: str) ->
             _job(args, f"mference-inkling-train-{label}", INKLING_TRAIN_IMAGE, _shell(script), stage,
                  secrets=tuple(args.secret), flavor=args.flavor),
         ]  # fmt: skip
+    if args.job == "inkling-whitecircle":
+        # Scored on the container's disk, then copied whole: the bucket mount takes no appends.
+        script = (
+            f"{_TO_WORKSPACE} && python scripts/environments/mference_assistant/score_whitecircle_rows.py "
+            f"{INKLING_WHITECIRCLE_RECIPE} --input {out}/{INKLING_GRADER_ROWS} --output /tmp/rows.jsonl && "
+            f"cp /tmp/rows.jsonl {out}/data/rows.jsonl"
+        )
+        return [
+            _job(args, f"mference-inkling-whitecircle-{label}", INKLING_TRAIN_IMAGE, _shell(script), stage,
+                 secrets=("WHITECIRCLE_API_KEY",), flavor=WHITECIRCLE_FLAVOR),
+        ]  # fmt: skip
     server, model = _inkling_server(args, out)
     sampling = shlex.join(INKLING_SAMPLING)
+    flags = " ".join(shlex.quote("--" + assignment) for assignment in args.generate_arg)
+    if args.job == "inkling-generate-instructions":
+        if not args.tasks_file:
+            raise SystemExit("inkling-generate-instructions needs --tasks-file")
+        script = (
+            f"{server}{env} python3 /overlay/scripts/environments/mference_assistant/generate_instruction_grpo.py "
+            f"--base-url http://127.0.0.1:8000/v1 --model {model} --out {out}/data --thinking default "
+            f"--temperature 1.0 --top-p 1.0 --tasks {shlex.quote(args.tasks_file)} {wait} {flags}; kill $server"
+        )
+        return [
+            _job(args, f"mference-inkling-gen-if-{label}", INKLING_VLLM_IMAGE, _shell(script), stage,
+                 flavor=INKLING_SERVE_FLAVOR),
+        ]  # fmt: skip
     if args.job == "inkling-generate":
-        flags = " ".join(shlex.quote("--" + assignment) for assignment in args.generate_arg)
         script = (
             f"{server}{env} python3 /overlay/scripts/environments/mference_assistant/build_assistant_dataset.py "
             f"--out /tmp/assistant-data && {env} python3 "
