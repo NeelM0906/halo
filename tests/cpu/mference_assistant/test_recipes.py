@@ -44,6 +44,7 @@ def test_ministral_recipe_trains_full_weights_on_the_rl_template():
     assert parsed_field(parsed, "beta") == 0.0
     assert parsed_field(parsed, "drop_degenerate_groups") is True
     assert parsed_field(parsed, "balance_token_mass") is True
+    assert parsed_field(parsed, "rollout_actor_budget") <= 16, "more actors exhaust the container's threads"
 
 
 def test_ministral_episode_fits_the_served_window():
@@ -78,6 +79,8 @@ def test_ministral_stage1_warmup_charges_no_attempt_more_than_a_reply():
         "use_peft",
         "num_generations",
         "learning_rate",
+        "gradient_accumulation_steps",
+        "rollout_actor_budget",
     ):
         assert parsed_field(parsed, key) == full[key], key
 

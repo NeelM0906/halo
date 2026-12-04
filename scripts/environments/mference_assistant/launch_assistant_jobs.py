@@ -64,8 +64,8 @@ GENERAL_TASKS = "ifeval,gsm8k_cot_llama"
 # grammar-free sampling the trainer's preflight requires never depend on the platform keeping image env.
 SYNC_SERVER_ENV = ("VLLM_SERVER_DEV_MODE=1", "VLLM_ENFORCE_STRICT_TOOL_CALLING=0")
 # Ranks of one trainer join one Ray head: two ranks each starting a local instance at once wedged one rank's
-# ray.init on HF Jobs. Actors wait on HTTP, so the logical CPU count oversubscribes the cores to place the pool.
-RAY_HEAD = "ray start --head --port=6379 --num-cpus=$((4 * $(nproc))) --include-dashboard=false --disable-usage-stats"
+# ray.init on HF Jobs. One logical CPU a core: four ran Ray's worker processes past the container's thread limit.
+RAY_HEAD = "ray start --head --port=6379 --num-cpus=$(nproc) --include-dashboard=false --disable-usage-stats"
 RAY_ADDRESS = "--ray_address=127.0.0.1:6379"
 WEIGHT_SYNC_SERVING = (
     '--weight-transfer-config \'{"backend": "nccl"}\' --return-tokens-as-token-ids '

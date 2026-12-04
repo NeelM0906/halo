@@ -57,7 +57,7 @@ rewards:
     max_retries: 10
 
 # --- Rollouts ---
-rollout_actor_budget: 64
+rollout_actor_budget: 16          # 8 actors on each of two ranks; 32 a rank ran the container out of threads
 rollout_thinking: true            # never reasons: no switch in its template, no reasoning parser served
 rollout_temperature: 1.0
 rollout_top_p: 1.0
