@@ -77,7 +77,7 @@ def _tests_script(commands: list[str], results: str) -> str:
     return f"mkdir -p {results}; " + "; ".join(steps)
 
 
-def _profile_script(measures: int, results: str) -> str:
+def _profile_script(measures: int, profile_args: str, results: str) -> str:
     """Per row, ``measures`` cold ``compare.py measure`` launches (the first one warms the host), then one in-process
     profile of the bake's stages (profile_bake.py) on the rows' shared tokenizer."""
     steps = [f"mkdir -p {results}"]
@@ -102,7 +102,8 @@ def _profile_script(measures: int, results: str) -> str:
         f"python {KIT}/preparation.py fetch {SCRATCH}/sample.parquet > /dev/null",
         download,
         f"( TOKENIZERS_PARALLELISM=false taskset -c 0 python scripts/opt_hf/profile_bake.py --sample "
-        f'{SCRATCH}/sample.parquet --model-dir "$MODEL_DIR" --out {results}/profile > {results}/profile.log 2>&1; '
+        f'{SCRATCH}/sample.parquet --model-dir "$MODEL_DIR" --out {results}/profile {profile_args} '
+        f"> {results}/profile.log 2>&1; "
         f"tail -40 {results}/profile.log )",
     ]
     return " && ".join(steps)
@@ -148,6 +149,7 @@ def main() -> None:
     parser.add_argument("--row", choices=ROWS, default=ROWS[1])
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--measures", type=int, default=2, help="profile: cold measure launches per row")
+    parser.add_argument("--profile-args", default="", help="profile: flags for profile_bake.py, e.g. --encode-only")
     parser.add_argument("--tests", default="", help="shell commands separated by ';'")
     parser.add_argument("--timeout", default="")
     parser.add_argument("--bucket", default="LordNeel/halo-runs")
@@ -166,7 +168,7 @@ def main() -> None:
     if args.stage == "tests":
         script = _tests_script([c.strip() for c in args.tests.split(";") if c.strip()], results)
     elif args.stage == "profile":
-        script = _profile_script(args.measures, results)
+        script = _profile_script(args.measures, args.profile_args, results)
     else:
         script = _compare_script(args.row, args.repeats, results)
     timeout = args.timeout or ("1h" if args.stage != "compare" else "2h")
