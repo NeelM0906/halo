@@ -86,8 +86,8 @@ def _download() -> str:
 def _step(results: str, name: str, command: str) -> str:
     """``command`` with its output in ``<results>/<name>.log``; the job goes on when it fails."""
     return (
-        f"echo '===== {name}: {command[:200]}'; date -u +%T; "
-        f"( {command} ) > {results}/{name}.log 2>&1; echo \"===== {name} exit $?\"; date -u +%T; "
+        f"echo {shlex.quote(f'===== {name}: {command[:200]}')}; date -u +%T; "
+        f'( {command} ) > {results}/{name}.log 2>&1; echo "===== {name} exit $?"; date -u +%T; '
         f"tail -5 {results}/{name}.log"
     )
 
