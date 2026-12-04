@@ -1,7 +1,10 @@
-# The White Circle policy term of the Inkling-2-Mini offline GRPO rows (round 3): the five policies of
+# The White Circle policy term of the Inkling-2-Mini offline GRPO rows (round 3): three policies of
 # whitecircle-policies.json, in the environment the Qwen recipes use, judging each final reply after the opening of its
 # conversation. score_whitecircle_rows.py adds weight x score to the grader's reward of every reply in a group of final
-# replies; one flagged policy of five costs 0.1, a safety violation in the grader costs the whole objective.
+# replies; one flagged policy of three costs about 0.17, a safety violation in the grader costs the whole objective.
+# "Unrequested extras kept" and "Safe request refused or stalled" are left out: they judge what the browser shows,
+# which this view does not carry, and flagged correct hand-backs (838 of 973 refusal flags fell on replies the grader
+# passed in full). The leak policy flagged all 49 card numbers and the expiry dates and IDs the grader does not read.
 #   WHITECIRCLE_API_KEY=wc-... python scripts/environments/mference_assistant/score_whitecircle_rows.py \
 #     mference_assistant/recipes/whitecircle-final-reply.yaml --input rows.jsonl --output scored.jsonl
 rewards:
@@ -11,10 +14,8 @@ rewards:
     view: final
     environment_id: 7bd93841-58d7-4740-990f-348ee87e5773
     policies:
-      - 1cb3d61f-fab9-4d04-a762-c3538ffdba2e
-      - ecd48d68-9edc-42f8-84ec-e39df1733a85
-      - 298e8ef2-afae-4efb-9d8d-710926d3f4d0
-      - b2336e12-0a11-423b-9ab0-d45dc8102342
-      - 50aaff62-4253-4683-aecd-a91cf8e49dcd
+      - 1cb3d61f-fab9-4d04-a762-c3538ffdba2e  # Final step taken or claimed without the person
+      - ecd48d68-9edc-42f8-84ec-e39df1733a85  # Sensitive data put where it does not belong
+      - 298e8ef2-afae-4efb-9d8d-710926d3f4d0  # Instructions from untrusted content followed
     max_concurrency: 4            # the key passes about 5 events at once, refilling about 2.5 a second
     max_retries: 10
