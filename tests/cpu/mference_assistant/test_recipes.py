@@ -38,7 +38,7 @@ def test_ministral_recipe_trains_full_weights_on_its_own_template():
     assert parsed_field(parsed, "use_liger_kernel") is False
     assert parsed_field(parsed, "attn_implementation") == "sdpa"
     assert parsed_field(parsed, "rollout_thinking") is True, "its template has no enable_thinking switch to close"
-    assert parsed_field(parsed, "beta") == 0.01
+    assert parsed_field(parsed, "beta") == 0.0, "a reference copy does not fit beside full weights on one 96 GB card"
     assert parsed_field(parsed, "drop_degenerate_groups") is True
     assert parsed_field(parsed, "balance_token_mass") is True
 

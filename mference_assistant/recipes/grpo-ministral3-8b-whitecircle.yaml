@@ -1,12 +1,12 @@
 # Async GRPO on the mference_assistant mock Mac for mistralai/Ministral-3-8B-Instruct-2512-BF16, with the White Circle
 # policy term of grpo-qwen3.5-4b-whitecircle.yaml judging each episode's final answer. Environment, reward terms,
 # data mix and GRPO settings match that recipe; what differs is what Ministral 3 needs (agent-docs/models/ministral3.md)
-# and a KL anchor from the first step (beta 0.01, which held GSM8K on the Qwen3.5-4B run).
+# and no KL reference (beta 0): full weights, AdamWBF16 state and a frozen reference copy outgrow one 96 GB card.
 #
 # Ministral 3 never reasons, so it keeps rollout_thinking: true (its template has no switch to close) with no reasoning
-# parser and no template of ours: server and trainer both render the release's own chat template. The server reads the release as an HF checkpoint and stops at the tower's llama-4 query
-# scale start, which the startup preflight requires of any launch without --config-format mistral, and which a
-# trained checkpoint (config.json only) needs anyway:
+# parser and no template of ours: server and trainer both render the release's own chat template. The server reads the
+# release as an HF checkpoint and stops at the tower's llama-4 query scale start, which the startup preflight requires
+# of any launch without --config-format mistral, and which a trained checkpoint (config.json only) needs anyway:
 #   vllm serve mistralai/Ministral-3-8B-Instruct-2512-BF16 --port 8000 --weight-transfer-config '{"backend": "nccl"}' \
 #     --return-tokens-as-token-ids --logprobs-mode processed_logprobs --enable-prefix-caching \
 #     --enable-auto-tool-choice --tool-call-parser mistral --max-model-len 16384 \
@@ -65,7 +65,7 @@ max_prompt_length: null
 
 # --- GRPO ---
 num_generations: 8
-beta: 0.01
+beta: 0.0                          # no reference model: one RTX PRO 6000 trainer
 loss_type: dapo
 num_iterations: 1
 epsilon: 0.2
