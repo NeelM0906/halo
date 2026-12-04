@@ -110,10 +110,10 @@ def _profile_script(measures: int, profile_args: str, results: str) -> str:
     return " && ".join(steps)
 
 
-def _compare_script(row: str, repeats: int, results: str) -> str:
+def _compare_script(row: str, repeats: int, base: str, results: str) -> str:
     out = f"{SCRATCH}/compare"
     command = [
-        "python", f"{KIT}/compare.py", "run", row, "--base", _base_commit(),
+        "python", f"{KIT}/compare.py", "run", row, "--base", base,
         "--root", f"{SCRATCH}/reference", "--repeats", str(repeats), "--out", out,
     ]  # fmt: skip
     keep = "\\( -name '*.json' -o -name '*.log' -o -name '*.yaml' -o -name '*.txt' \\) -not -path '*/output/*'"
@@ -149,6 +149,7 @@ def main() -> None:
     parser.add_argument("stage", choices=("profile", "compare", "tests"))
     parser.add_argument("--row", choices=ROWS, default=ROWS[1])
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--base", default="", help="compare: the base commit, by default submission.yaml's")
     parser.add_argument("--measures", type=int, default=2, help="profile: cold measure launches per row")
     parser.add_argument("--profile-args", default="", help="profile: flags for profile_bake.py, e.g. --encode-only")
     parser.add_argument("--tests", default="", help="shell commands separated by ';'")
@@ -171,7 +172,7 @@ def main() -> None:
     elif args.stage == "profile":
         script = _profile_script(args.measures, args.profile_args, results)
     else:
-        script = _compare_script(args.row, args.repeats, results)
+        script = _compare_script(args.row, args.repeats, args.base or _base_commit(), results)
     timeout = args.timeout or ("1h" if args.stage != "compare" else "2h")
     name = f"opt-hf-{args.stage}-{commit[:8]}"
     spec = _job_spec(name, stage, f"{_prologue(commit)} && {script}", timeout, args.bucket, args.flavor, args.dry_run)
