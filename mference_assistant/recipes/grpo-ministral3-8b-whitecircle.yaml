@@ -70,6 +70,7 @@ loss_type: dapo
 num_iterations: 1
 epsilon: 0.2
 scale_rewards: batch
+scale_rewards_std_floor: 0.1        # a batch with no solve cannot scale its shaping noise into full advantages
 drop_degenerate_groups: true
 balance_token_mass: true
 use_chunked_grpo_logprobs: true    # 131k vocabulary over 12k-token episodes
