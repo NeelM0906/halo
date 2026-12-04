@@ -54,3 +54,7 @@ def test_ministral_recipe_keeps_the_qwen_runs_environment_and_policy_term():
     ministral, qwen = _yaml.load(MINISTRAL), _yaml.load(QWEN_WHITECIRCLE)
     for key in ("environment_type", "max_turns", "environment_kwargs", "rewards", "dataset", "num_generations"):
         assert ministral[key] == qwen[key], key
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))
