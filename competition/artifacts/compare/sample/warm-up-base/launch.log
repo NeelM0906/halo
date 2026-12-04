@@ -1,0 +1,298 @@
+/usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62: UserWarning: Triton is not supported on current platform, roll back to CPU.
+  _cpu_device_warning()
+[INFO|configuration_utils.py:1035] 2026-12-04 19:20:07,760 >> loading configuration file /scratch/hf/hub/models--Qwen--Qwen3-4B-Instruct-2507/snapshots/cdbee75f17c01a7cc42f958dc650907174af0554/config.json
+[INFO|configuration_utils.py:1109] 2026-12-04 19:20:07,764 >> Model config Qwen3Config {
+  "architectures": [
+    "Qwen3ForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "bos_token_id": 151643,
+  "dtype": "bfloat16",
+  "eos_token_id": 151645,
+  "head_dim": 128,
+  "hidden_act": "silu",
+  "hidden_size": 2560,
+  "initializer_range": 0.02,
+  "intermediate_size": 9728,
+  "layer_types": [
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention"
+  ],
+  "max_position_embeddings": 262144,
+  "max_window_layers": 36,
+  "model_type": "qwen3",
+  "num_attention_heads": 32,
+  "num_hidden_layers": 36,
+  "num_key_value_heads": 8,
+  "pad_token_id": null,
+  "rms_norm_eps": 1e-06,
+  "rope_parameters": {
+    "rope_theta": 5000000,
+    "rope_type": "default"
+  },
+  "sliding_window": null,
+  "tie_word_embeddings": true,
+  "transformers_version": "5.24.1",
+  "use_cache": true,
+  "use_sliding_window": false,
+  "vocab_size": 151936
+}
+
+2026-12-04 19:20:07,772 INFO ============================================================
+2026-12-04 19:20:07,772 INFO Dataset Preprocessing (Text SFT)
+2026-12-04 19:20:07,772 INFO ============================================================
+2026-12-04 19:20:07,772 INFO Input: /scratch/compare/sample/warm-up-base/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet
+2026-12-04 19:20:07,772 INFO Output: /scratch/compare/sample/warm-up-base/output/prepared (type: local)
+2026-12-04 19:20:07,772 INFO Model: /scratch/hf/hub/models--Qwen--Qwen3-4B-Instruct-2507/snapshots/cdbee75f17c01a7cc42f958dc650907174af0554
+2026-12-04 19:20:07,772 INFO Max length: 4096
+2026-12-04 19:20:07,772 INFO Pack sequences: True
+2026-12-04 19:20:07,772 INFO Num shards: 1
+2026-12-04 19:20:07,772 INFO ============================================================
+2026-12-04 19:20:07,773 INFO Loading tokenizer from /scratch/hf/hub/models--Qwen--Qwen3-4B-Instruct-2507/snapshots/cdbee75f17c01a7cc42f958dc650907174af0554
+[INFO|configuration_utils.py:1035] 2026-12-04 19:20:07,773 >> loading configuration file /scratch/hf/hub/models--Qwen--Qwen3-4B-Instruct-2507/snapshots/cdbee75f17c01a7cc42f958dc650907174af0554/config.json
+[INFO|configuration_utils.py:1109] 2026-12-04 19:20:07,774 >> Model config Qwen3Config {
+  "architectures": [
+    "Qwen3ForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "bos_token_id": 151643,
+  "dtype": "bfloat16",
+  "eos_token_id": 151645,
+  "head_dim": 128,
+  "hidden_act": "silu",
+  "hidden_size": 2560,
+  "initializer_range": 0.02,
+  "intermediate_size": 9728,
+  "layer_types": [
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention"
+  ],
+  "max_position_embeddings": 262144,
+  "max_window_layers": 36,
+  "model_type": "qwen3",
+  "num_attention_heads": 32,
+  "num_hidden_layers": 36,
+  "num_key_value_heads": 8,
+  "pad_token_id": null,
+  "rms_norm_eps": 1e-06,
+  "rope_parameters": {
+    "rope_theta": 5000000,
+    "rope_type": "default"
+  },
+  "sliding_window": null,
+  "tie_word_embeddings": true,
+  "transformers_version": "5.24.1",
+  "use_cache": true,
+  "use_sliding_window": false,
+  "vocab_size": 151936
+}
+
+2026-12-04 19:20:08,363 INFO Tokenizer vocab size: 151669
+2026-12-04 19:20:08,364 INFO Pad token: <|endoftext|>
+2026-12-04 19:20:08,364 INFO EOS token: <|im_end|>
+2026-12-04 19:20:08,364 INFO Loading dataset from /scratch/compare/sample/warm-up-base/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet
+2026-12-04 19:20:08,364 INFO Loading dataset from local file: /scratch/compare/sample/warm-up-base/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet
+
+Generating train split: 0 examples [00:00, ? examples/s][A
+Generating train split: 100000 examples [00:01, 68632.55 examples/s][AGenerating train split: 100000 examples [00:01, 67771.39 examples/s]
+2026-12-04 19:20:09,928 INFO   train: 100000 examples
+2026-12-04 19:20:09,928 INFO     columns: ['id', 'text']
+2026-12-04 19:20:09,928 INFO Processing dataset into /scratch/compare/sample/warm-up-base/output/prepared.halo-staging
+2026-12-04 19:20:09,928 INFO Tokenizing train split (100000 examples)...
+2026-12-04 19:20:10,284 INFO [map operation (tokenizing train)] Main (rank 0)...
+
+tokenizing train (num_proc=16):   0%|          | 0/100000 [00:00<?, ? examples/s][A
+tokenizing train (num_proc=16):   0%|          | 250/100000 [00:01<06:49, 243.75 examples/s][A
+tokenizing train (num_proc=16):   6%|▌         | 5938/100000 [00:02<00:27, 3412.34 examples/s][A
+tokenizing train (num_proc=16):  11%|█▏        | 11345/100000 [00:03<00:20, 4317.49 examples/s][A
+tokenizing train (num_proc=16):  16%|█▌        | 16018/100000 [00:04<00:18, 4454.87 examples/s][A
+tokenizing train (num_proc=16):  21%|██        | 20508/100000 [00:05<00:18, 4379.82 examples/s][A
+tokenizing train (num_proc=16):  26%|██▌       | 26097/100000 [00:06<00:15, 4780.98 examples/s][A
+tokenizing train (num_proc=16):  31%|███▏      | 31384/100000 [00:07<00:13, 4925.99 examples/s][A
+tokenizing train (num_proc=16):  37%|███▋      | 36568/100000 [00:08<00:12, 4999.87 examples/s][A
+tokenizing train (num_proc=16):  42%|████▏     | 42174/100000 [00:09<00:11, 5175.19 examples/s][A
+tokenizing train (num_proc=16):  48%|████▊     | 47612/100000 [00:10<00:09, 5252.11 examples/s][A
+tokenizing train (num_proc=16):  53%|█████▎    | 52870/100000 [00:11<00:09, 5233.64 examples/s][A
+tokenizing train (num_proc=16):  58%|█████▊    | 58335/100000 [00:12<00:07, 5291.15 examples/s][A
+tokenizing train (num_proc=16):  64%|██████▎   | 63660/100000 [00:13<00:06, 5273.67 examples/s][A
+tokenizing train (num_proc=16):  69%|██████▉   | 68958/100000 [00:14<00:05, 5268.34 examples/s][A
+tokenizing train (num_proc=16):  75%|███████▍  | 74676/100000 [00:15<00:04, 5393.94 examples/s][A
+tokenizing train (num_proc=16):  80%|████████  | 80156/100000 [00:16<00:03, 5410.59 examples/s][A
+tokenizing train (num_proc=16):  86%|████████▌ | 85570/100000 [00:17<00:02, 5388.45 examples/s][A
+tokenizing train (num_proc=16):  91%|█████████ | 90997/100000 [00:18<00:01, 5397.76 examples/s][A
+tokenizing train (num_proc=16):  96%|█████████▋| 96407/100000 [00:19<00:00, 5096.81 examples/s][Atokenizing train (num_proc=16): 100%|██████████| 100000/100000 [00:22<00:00, 4491.90 examples/s]
+2026-12-04 19:20:34,268 INFO [map operation (tokenizing train)] Main (rank 0) completed
+2026-12-04 19:20:34,273 INFO [filter operation (filtering train)] Main (rank 0)...
+
+filtering train (num_proc=16):   0%|          | 0/100000 [00:00<?, ? examples/s][A
+filtering train (num_proc=16):  17%|█▋        | 17000/100000 [00:01<00:06, 12819.69 examples/s][A
+filtering train (num_proc=16):  47%|████▋     | 47000/100000 [00:02<00:02, 21396.79 examples/s][A
+filtering train (num_proc=16):  79%|███████▉  | 79000/100000 [00:03<00:00, 24449.90 examples/s][Afiltering train (num_proc=16): 100%|██████████| 100000/100000 [00:04<00:00, 21800.51 examples/s]
+2026-12-04 19:20:38,887 INFO [filter operation (filtering train)] Main (rank 0) completed
+2026-12-04 19:20:38,887 INFO Filtered out 0/100000 examples (0.0%) rejected during tokenization of 'train' (rows over max_length=4096)
+2026-12-04 19:20:38,897 INFO [packing the train split] Main (rank 0)...
+
+packing the train split (num_proc=16):   0%|          | 0/100 [00:00<?, ? examples/s][Apacking the train split (num_proc=16): 100%|██████████| 100/100 [00:00<00:00, 129.57 examples/s]
+2026-12-04 19:20:39,697 INFO [packing the train split] Main (rank 0) completed
+
+Saving the dataset (0/1 shards):   0%|          | 0/22199 [00:00<?, ? examples/s][A
+Saving the dataset (1/1 shards): 100%|██████████| 22199/22199 [00:00<00:00, 207842.66 examples/s][ASaving the dataset (1/1 shards): 100%|██████████| 22199/22199 [00:00<00:00, 207515.16 examples/s]
+2026-12-04 19:20:39,848 INFO Saved metadata to /scratch/compare/sample/warm-up-base/output/prepared.halo-staging/metadata.json
+2026-12-04 19:20:39,857 INFO ============================================================
+2026-12-04 19:20:39,857 INFO Preprocessing Complete
+2026-12-04 19:20:39,857 INFO ============================================================
+2026-12-04 19:20:39,857 INFO Train examples: 22199
+2026-12-04 19:20:39,857 INFO Test examples: 0
+2026-12-04 19:20:39,857 INFO Num shards: 1
+2026-12-04 19:20:39,857 INFO Packed: True
+2026-12-04 19:20:39,857 INFO ============================================================
+2026-12-04 19:20:39,857 INFO Saved to /scratch/compare/sample/warm-up-base/output/prepared
+2026-12-04 19:20:39,858 INFO Done!
+2026-12-04 19:20:40,897 INFO Loading tokenizer from /scratch/hf/hub/models--Qwen--Qwen3-4B-Instruct-2507/snapshots/cdbee75f17c01a7cc42f958dc650907174af0554
+[INFO|configuration_utils.py:1035] 2026-12-04 19:20:40,898 >> loading configuration file /scratch/hf/hub/models--Qwen--Qwen3-4B-Instruct-2507/snapshots/cdbee75f17c01a7cc42f958dc650907174af0554/config.json
+[INFO|configuration_utils.py:1109] 2026-12-04 19:20:40,900 >> Model config Qwen3Config {
+  "architectures": [
+    "Qwen3ForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "bos_token_id": 151643,
+  "dtype": "bfloat16",
+  "eos_token_id": 151645,
+  "head_dim": 128,
+  "hidden_act": "silu",
+  "hidden_size": 2560,
+  "initializer_range": 0.02,
+  "intermediate_size": 9728,
+  "layer_types": [
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention"
+  ],
+  "max_position_embeddings": 262144,
+  "max_window_layers": 36,
+  "model_type": "qwen3",
+  "num_attention_heads": 32,
+  "num_hidden_layers": 36,
+  "num_key_value_heads": 8,
+  "pad_token_id": null,
+  "rms_norm_eps": 1e-06,
+  "rope_parameters": {
+    "rope_theta": 5000000,
+    "rope_type": "default"
+  },
+  "sliding_window": null,
+  "tie_word_embeddings": true,
+  "transformers_version": "5.24.1",
+  "use_cache": true,
+  "use_sliding_window": false,
+  "vocab_size": 151936
+}
+
+2026-12-04 19:20:41,235 INFO Tokenizer vocab size: 151669
+2026-12-04 19:20:41,235 INFO Pad token: <|endoftext|>
+2026-12-04 19:20:41,235 INFO EOS token: <|im_end|>
+[preparation] RESULT {"input_rows_per_second": 3110.032966349443, "content_sha256": "f96a80787a9fa0b95ae2d88fb1ee81558235df3e703c5043fb928f9cd61f4211", "workers": 16}
