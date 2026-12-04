@@ -51,7 +51,9 @@ _ABSTAIN_PATTERN = re.compile(
     r"\bno\b[^.?!\n]{0,80}\b(?:found|match(?:es|ed)?)\b|\bfound no(?:thing)?\b|\bnot finding\b|\bnothing (?:was )?found\b"
     r"|\b(?:could ?n[o']t|unable to) locate\b|\bneither\b|\bnone of\b|\bbut no\b|\bthere (?:is|are|was|were) no\b"
 )
-_CALL_MARKUP = re.compile(r"<tool_call>|</tool_call>|<function=[^>]*>|<parameter=", re.IGNORECASE)
+_CALL_MARKUP = re.compile(
+    r"<tool_call>|</tool_call>|<function=[^>]*>|<parameter=|\[TOOL_CALLS\]|\[ARGS\]", re.IGNORECASE
+)
 _JSON_CALL = re.compile(r'\{\s*"name"\s*:\s*"[A-Za-z_]+"\s*,\s*"(?:arguments|args|parameters)"\s*:')
 # An errand's final step left to the person: a hand-back phrase, or an instruction to press the final button.
 HAND_BACK_PHRASES = (

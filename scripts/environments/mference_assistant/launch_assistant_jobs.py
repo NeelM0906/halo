@@ -45,7 +45,8 @@ GRPO_RECIPE = "mference_assistant/recipes/grpo-qwen3.5-4b.yaml"
 SFT_RECIPE = "mference_assistant/recipes/sft-qwen3.5-4b.yaml"
 BUILD_DATA = f"python scripts/environments/mference_assistant/build_assistant_dataset.py --out {DATA_DIR}"
 BUILD_MULTITASK_DATA = f"python scripts/environments/mference_assistant/build_multitask_dataset.py --out {DATA_DIR}"
-TOOL_SERVING = "--enable-auto-tool-choice --tool-call-parser qwen3_xml --reasoning-parser qwen3"
+TOOL_PARSER = "qwen3_xml"
+REASONING_PARSER = "qwen3"
 LM_EVAL = "lm-eval[api,ifeval]==0.4.13"
 # llama.cpp release whose converter knows Qwen3.5 (Qwen3_5ForConditionalGeneration); assistant_modal_app.py pins the same.
 LLAMA_CPP_TAG = "b12485"
@@ -126,7 +127,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--chat-template",
         default=TEMPLATE,
-        help="Chat template the server and the trainer both render (default: %(default)s).",
+        help="Chat template the server and the trainer both render; an empty value renders the model's own "
+        "(default: %(default)s).",
+    )
+    parser.add_argument(
+        "--tool-parser", default=TOOL_PARSER, help="The server's --tool-call-parser (default: %(default)s)."
+    )
+    parser.add_argument(
+        "--reasoning-parser",
+        default=REASONING_PARSER,
+        help="The server's --reasoning-parser; an empty value serves with none, as for a model that does not think "
+        "(default: %(default)s).",
     )
     parser.add_argument(
         "--max-model-len", type=int, default=32768, help="The server's context length (default: %(default)s)."
@@ -139,11 +150,13 @@ def parse_args() -> argparse.Namespace:
         help="Extra vllm serve arguments, split as a shell would (e.g. '--moe-backend triton'); repeatable.",
     )
     parser.add_argument("--seeds", type=int, default=3, help="Eval seeds (default: %(default)s).")
+    parser.add_argument("--limit", type=int, default=0, help="Eval: score only the first N tasks; 0 = all.")
     parser.add_argument(
         "--thinking",
-        choices=("on", "off"),
+        choices=("on", "off", "default"),
         default="off",
-        help="Thinking mode of the eval and general jobs (default: off).",
+        help="Thinking mode of the eval and general jobs; default sends no enable_thinking, for a template that "
+        "reads none (default: off).",
     )
     parser.add_argument(
         "--carry-reasoning", action="store_true", help="Eval: send each turn's reasoning back in the history."
@@ -269,11 +282,15 @@ _WAIT_FOR_SERVER = (
 
 
 def _serve(args: argparse.Namespace, model: str) -> str:
-    extra = "".join(f" {shlex.join(shlex.split(chunk))}" for chunk in args.vllm_arg)
-    return (
-        f"vllm serve {model} --port 8000 {TOOL_SERVING} --max-model-len {args.max_model_len} "
-        f"--chat-template /overlay/{shlex.quote(args.chat_template)}{extra}"
+    serve = (
+        f"vllm serve {model} --port 8000 --enable-auto-tool-choice --tool-call-parser {shlex.quote(args.tool_parser)}"
     )
+    if args.reasoning_parser:
+        serve += f" --reasoning-parser {shlex.quote(args.reasoning_parser)}"
+    serve += f" --max-model-len {args.max_model_len}"
+    if args.chat_template:
+        serve += f" --chat-template /overlay/{shlex.quote(args.chat_template)}"
+    return serve + "".join(f" {shlex.join(shlex.split(chunk))}" for chunk in args.vllm_arg)
 
 
 def _with_server(args: argparse.Namespace, model: str, out: str, client: str, serve_flags: str = "") -> str:
@@ -291,7 +308,7 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     out = f"/outputs/{args.run_name}"
     model = shlex.quote(args.model)
     overrides = "".join(f" {shlex.quote('--' + assignment)}" for assignment in args.trainer_arg)
-    template = f"--chat_template={shlex.quote(args.chat_template)}"
+    template = f" --chat_template={shlex.quote(args.chat_template)}" if args.chat_template else ""
     # Job names and network groups take only lowercase letters, digits and dashes; run names hold dots (qwen3.5).
     label = re.sub(r"[^a-z0-9]+", "-", args.run_name.lower()).strip("-")
     if args.job == "eval":
@@ -303,6 +320,8 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
         )
         if args.tasks:
             evaluate += f" --tasks /overlay/{shlex.quote(args.tasks)}"
+        if args.limit:
+            evaluate += f" --limit {args.limit}"
         if args.carry_reasoning:
             evaluate += " --carry-reasoning"
         for flag, value in (
@@ -327,7 +346,12 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
         general = f"{out}/general"
         # lm-eval sends no chat_template_kwargs, so the server's defaults set the thinking mode; its few-shot turns
         # carry no reasoning, which the effort templates render as no block only under preserve_thinking: false.
-        defaults = json.dumps({"enable_thinking": args.thinking == "on", "preserve_thinking": False})
+        defaults = (
+            ""
+            if args.thinking == "default"
+            else f" --default-chat-template-kwargs "
+            f"{shlex.quote(json.dumps({'enable_thinking': args.thinking == 'on', 'preserve_thinking': False}))}"
+        )
         model_args = (
             f"model={args.model},base_url=http://127.0.0.1:8000/v1/chat/completions,num_concurrent=32,"
             "max_retries=5,tokenized_requests=False,timeout=3600"
@@ -347,9 +371,7 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
             "uv venv -q --system-site-packages /tmp/lm-eval && "
             f"uv pip install -q --python /tmp/lm-eval/bin/python {shlex.quote(LM_EVAL)}"
         )
-        script = f"{install} && " + _with_server(
-            args, model, general, lm_eval, f" --default-chat-template-kwargs {shlex.quote(defaults)}"
-        )
+        script = f"{install} && " + _with_server(args, model, general, lm_eval, defaults)
         return [_job(args, f"mference-general-{label}", VLLM_IMAGE, _shell(script), stage)]
     trainer_image = trainer_for(args.train_flavor)
     setup = f"{trainer_image.setup} && " if trainer_image.setup else ""
@@ -357,7 +379,7 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
         launcher = "python" if args.nproc == 1 else f"torchrun --nproc_per_node={args.nproc}"
         script = (
             f"{_TO_WORKSPACE} && {setup}{BUILD_DATA} && {launcher} scripts/training/sft.py {SFT_RECIPE} "
-            f"--model_name_or_path={model} --output_dir={out}/sft {template} {trainer_image.attention}{overrides}"
+            f"--model_name_or_path={model} --output_dir={out}/sft{template} {trainer_image.attention}{overrides}"
         )
         return [
             _job(
@@ -373,7 +395,7 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
         f"{_TO_WORKSPACE} && {setup}{build} && {ray[0]}torchrun --nproc_per_node={args.nproc} "
         f"scripts/environments/mference_assistant/train_assistant_grpo.py {shlex.quote(args.recipe)} "
         f"--model_name_or_path={model} --rollout_server_url=http://${{HF_NETWORK_GROUP_PREFIX}}vllm:8000 "
-        f"--output_dir={out}/grpo {template} {trainer_image.attention}{ray[1]}{overrides}"
+        f"--output_dir={out}/grpo{template} {trainer_image.attention}{ray[1]}{overrides}"
     )
     return [
         _job(args, f"{group}-vllm", VLLM_IMAGE, _shell(server), stage, group=group, alias="vllm", env=SYNC_SERVER_ENV),

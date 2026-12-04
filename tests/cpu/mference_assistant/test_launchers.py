@@ -28,6 +28,9 @@ def _args(job: str, **overrides) -> argparse.Namespace:
         "hf_home": "/outputs/hf",
         "nproc": 1,
         "chat_template": launch.TEMPLATE,
+        "tool_parser": launch.TOOL_PARSER,
+        "reasoning_parser": launch.REASONING_PARSER,
+        "limit": 0,
         "max_model_len": 32768,
         "vllm_arg": [],
         "seeds": 3,
@@ -155,6 +158,43 @@ def test_server_and_trainer_render_one_chat_template():
     assert "qwen3.5-reasoning-effort" not in _script(server) + _script(trainer)
     (sft,) = launch.build_jobs(_args("sft", chat_template=QWEN36_TEMPLATE), "/stage")
     assert f"--chat_template={QWEN36_TEMPLATE} " in _script(sft)
+
+
+MINISTRAL = "mistralai/Ministral-3-8B-Instruct-2512-BF16"
+
+
+def test_an_empty_template_serves_and_trains_the_models_own_with_its_parsers():
+    overrides = {"model": MINISTRAL, "chat_template": "", "tool_parser": "mistral", "reasoning_parser": ""}
+    server, trainer = launch.build_jobs(_args("grpo", **overrides), "/stage")
+    serve = shlex.split(_script(server).split(" && ")[0])
+    assert serve[serve.index("--tool-call-parser") + 1] == "mistral"
+    assert "--enable-auto-tool-choice" in serve
+    assert "--chat-template" not in serve and "--reasoning-parser" not in serve
+    assert "--chat_template" not in _script(trainer)
+    assert f"--model_name_or_path={MINISTRAL} " in _script(trainer)
+    for job in ("eval", "general"):
+        (command,) = launch.build_jobs(_args(job, **overrides), "/stage")
+        serve = shlex.split(_script(command).split(" > ")[0].split("(", 1)[1])
+        assert serve[serve.index("--tool-call-parser") + 1] == "mistral"
+        assert "--chat-template" not in serve and "--reasoning-parser" not in serve
+    (sft,) = launch.build_jobs(_args("sft", **overrides), "/stage")
+    assert "--chat_template" not in _script(sft)
+
+
+def test_default_thinking_sends_no_enable_thinking():
+    (general,) = launch.build_jobs(_args("general", thinking="default"), "/stage")
+    assert "--default-chat-template-kwargs" not in _script(general) and "enable_thinking" not in _script(general)
+    (command,) = launch.build_jobs(_args("eval", thinking="default"), "/stage")
+    evaluate = shlex.split(_script(command).split("server=$!; ")[1].split("; kill")[0])
+    assert evaluate[evaluate.index("--thinking") + 1] == "default"
+
+
+def test_eval_limit_reaches_the_evaluator_only_when_set():
+    (command,) = launch.build_jobs(_args("eval", limit=8, seeds=1), "/stage")
+    evaluate = shlex.split(_script(command).split("server=$!; ")[1].split("; kill")[0])
+    assert evaluate[evaluate.index("--limit") + 1] == "8" and evaluate[evaluate.index("--seeds") + 1] == "1"
+    (full,) = launch.build_jobs(_args("eval"), "/stage")
+    assert "--limit" not in _script(full)
 
 
 def test_vllm_args_reach_every_server_and_no_trainer():
