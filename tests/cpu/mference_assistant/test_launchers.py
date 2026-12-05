@@ -264,6 +264,14 @@ def test_ranks_of_one_trainer_share_one_ray_head():
     assert launch.RAY_ADDRESS in script.split("train_assistant_grpo.py", 1)[1]
 
 
+def test_the_ray_head_starts_a_fixed_worker_pool_of_single_threaded_processes():
+    _, trainer = launch.build_jobs(_args("grpo", nproc=2, train_flavor="rtx-pro-6000x2"), "/stage")
+    head = _script(trainer).split("ray start", 1)
+    assert "--num-cpus=16 " in head[1], "a pool sized to the host's cores runs the container out of threads"
+    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        assert f"{var}=1" in head[0], f"{var} reaches the Ray workers only if exported before the head starts"
+
+
 def test_nproc_sets_the_trainer_process_count():
     _, trainer = launch.build_jobs(_args("grpo", nproc=4, train_flavor="rtx-pro-6000x4"), "/stage")
     assert "torchrun --nproc_per_node=4 scripts/environments/mference_assistant/train_assistant_grpo.py" in _script(
