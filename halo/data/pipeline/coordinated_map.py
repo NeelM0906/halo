@@ -16,8 +16,9 @@ import datasets
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
-from datasets import Dataset, DatasetDict, load_from_disk
+from datasets import Dataset, DatasetDict, Features, Value, load_from_disk
 from datasets import fingerprint as hf_fingerprint
+from datasets.table import ConcatenationTable, MemoryMappedTable
 from multiprocess.reduction import ForkingPickler
 from trl.data_utils import _pack_bfd, _pack_wrapped
 
@@ -50,6 +51,9 @@ _scratch_cache_dir: str | None = None
 
 # The rows TRL's ``pack_dataset`` packs as one unit: its batched map leaves ``batch_size`` at the datasets default.
 _PACK_BATCH_ROWS = inspect.signature(Dataset.map).parameters["batch_size"].default
+
+# The most rows one task of a string-column map returns at once: its output is held whole until it is written.
+_MAX_RANGE_ROWS = 10_000
 
 
 def _pack_wrapped_with_document_lengths(examples: pa.Table, seq_length: int) -> pa.Table:
@@ -483,6 +487,102 @@ def coordinated_map_and_filter(
 
     report_rejected_rows(original_size, dataset_total_size(filtered), f"processing (checked via {filter_field})")
     return filtered
+
+
+def supports_string_column_map(dataset: Dataset, column: str) -> bool:
+    """Whether :func:`coordinated_string_column_map` can map ``column``: plain strings, which read back from Arrow as
+    the values a map is handed, in rows read from Arrow files, which its workers each open by path where in-memory
+    rows would be pickled whole into every worker."""
+    feature = dataset.features.get(column)
+    if not isinstance(feature, Value) or feature.dtype not in ("string", "large_string"):
+        return False
+    table = dataset.data
+    blocks = [block for row in table.blocks for block in row] if isinstance(table, ConcatenationTable) else [table]
+    return all(isinstance(block, MemoryMappedTable) for block in blocks)
+
+
+def _balanced_row_ranges(byte_lengths: np.ndarray, parts: int) -> dict[str, list[int]]:
+    """Contiguous ``[start, stop)`` row ranges: ``parts`` runs of about equal total bytes, each cut into the same number
+    of ranges of at most ``_MAX_RANGE_ROWS`` rows, so the even split ``datasets`` makes of the ranges gives each worker
+    one run. Rows of no bytes split by count."""
+    rows = len(byte_lengths)
+    weights = byte_lengths if byte_lengths.sum() else np.ones(rows, dtype=np.int64)
+    cumulative = np.cumsum(weights)
+    targets = cumulative[-1] * np.arange(1, parts) / parts if rows else np.zeros(parts - 1)
+    bounds = np.concatenate(([0], np.searchsorted(cumulative, targets), [rows]))
+    pieces = max(1, -(-int(np.diff(bounds).max()) // _MAX_RANGE_ROWS))
+    edges = [
+        np.linspace(start, stop, pieces + 1).round().astype(np.int64)
+        for start, stop in zip(bounds[:-1], bounds[1:], strict=True)
+    ]
+    return {
+        "start": [int(e) for run in edges for e in run[:-1]],
+        "stop": [int(e) for run in edges for e in run[1:]],
+    }
+
+
+def _map_string_ranges(ranges: pa.Table, rows: Dataset, column: str, map_fn: Callable, schema: pa.Schema) -> pa.Table:
+    """``map_fn`` over each range's rows of ``column``, ``_PACK_BATCH_ROWS`` at a time, as one table."""
+    tables = []
+    for start, stop in zip(ranges.column("start").to_pylist(), ranges.column("stop").to_pylist(), strict=True):
+        for begin in range(start, stop, _PACK_BATCH_ROWS):
+            values = rows[begin : min(begin + _PACK_BATCH_ROWS, stop)].column(column).to_pylist()
+            tables.append(pa.Table.from_pydict(map_fn({column: values}), schema=schema))
+    return pa.concat_tables(tables) if tables else schema.empty_table()
+
+
+def coordinated_string_column_map(
+    dataset: Dataset,
+    map_fn: Callable[[dict[str, list]], dict[str, list]],
+    column: str,
+    features: Features,
+    desc: str,
+    num_proc: int = DATASET_NUM_PROC,
+) -> Dataset:
+    """COLLECTIVE: :func:`coordinated_map` of a batched ``map_fn`` that reads only the string ``column`` and maps each
+    row on its own, the source columns removed, with each worker given one contiguous run of rows of about equal
+    total text bytes: ``datasets`` gives each worker as many rows, and the worker with the longest texts holds the
+    map's end. Writes the rows, in their order, under the cache name of that map. Refuses what
+    :func:`supports_string_column_map` does not accept."""
+    if not supports_string_column_map(dataset, column):
+        raise TypeError(
+            f"{desc}: column {column!r} ({dataset.features.get(column)}) is no string column of rows read from Arrow "
+            f"files; map it with coordinated_map."
+        )
+    operation_name = f"map operation ({desc})"
+    reject_self_capturing_fn(map_fn, num_proc, operation_name)
+    cache_file_name = map_cache_file_name(
+        "map", map_fn, dataset, desc, {"batched": True, "features": features, "remove_columns": dataset.column_names}
+    )
+    texts = dataset.with_format("arrow", columns=[column])[column]
+    byte_lengths = pc.binary_length(texts).fill_null(0).to_numpy().astype(np.int64)
+    ranges = Dataset.from_dict(_balanced_row_ranges(byte_lengths, max(1, num_proc or 1)))
+    mapped = functools.partial(
+        _map_string_ranges,
+        rows=dataset.select_columns([column]).with_format("arrow"),
+        column=column,
+        map_fn=map_fn,
+        schema=features.arrow_schema,
+    )
+    if _maps_in_workers(num_proc):
+        mapped = _PickledOnceCallable(mapped, None, cache_file_name)
+
+    def map_ranges(**operation_kwargs) -> Dataset:
+        return ranges.with_format("arrow").map(
+            mapped,
+            batched=True,
+            batch_size=1,
+            remove_columns=["start", "stop"],
+            features=features,
+            desc=desc,
+            **operation_kwargs,
+        )
+
+    result = coordinated_dataset_operation(
+        map_ranges, dataset=dataset, operation_name=operation_name, num_proc=num_proc, cache_file_name=cache_file_name
+    )
+    # The input's format, as ``datasets``' own map keeps it.
+    return result.with_format(dataset.format["type"], **dataset.format["format_kwargs"])
 
 
 def _pack_batches(batch_starts: pa.Table, rows: Dataset, seq_length: int, strategy: str) -> pa.Table:

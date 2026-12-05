@@ -11,6 +11,7 @@ from datasets import Dataset, load_from_disk
 from huggingface_hub.errors import EntryNotFoundError
 
 from halo.data.chat_render import resolve_final_turn_closers
+from halo.data.pipeline.coordinated_map import supports_string_column_map
 from halo.data.preprocessed import metadata as mod
 from halo.data.preprocessed.metadata import (
     _RENDER_CHECKED_FIELDS,
@@ -111,9 +112,11 @@ def test_tokenize_dataset():
     print("  tokenize_dataset: PASSED")
 
 
-def test_text_bake_gives_each_document_the_ids_of_its_own_call():
+@pytest.mark.parametrize("on_disk", [False, True], ids=["in-memory", "read-from-a-file"])
+def test_text_bake_gives_each_document_the_ids_of_its_own_call(tmp_path, on_disk):
     """The raw-text map encodes a batch's documents in one call, which must give each the ids a call of its own does:
-    no special token, no truncation, its EOS appended and the empty document left out."""
+    no special token, no truncation, its EOS appended and the empty document left out. Rows read from a file take the
+    byte-balanced string-column map, in-memory rows the plain one."""
     texts = [
         "A raw pretraining document.\n\nWith newlines and   runs of spaces.  ",
         "",
@@ -124,7 +127,13 @@ def test_text_bake_gives_each_document_the_ids_of_its_own_call():
     tokenizer = load_cached_tokenizer(QWEN3_0_6B)
     config = PreprocessingConfig(model_name_or_path=QWEN3_0_6B, mode="text", max_length=8192)
 
-    tokenized = tokenize_dataset(Dataset.from_dict({"text": texts}), tokenizer, config)
+    dataset = Dataset.from_dict({"text": texts})
+    if on_disk:
+        dataset.save_to_disk(str(tmp_path / "texts"))
+        dataset = load_from_disk(str(tmp_path / "texts"))
+    assert supports_string_column_map(dataset, "text") == on_disk
+
+    tokenized = tokenize_dataset(dataset, tokenizer, config)
 
     expected = [
         tokenizer(text, add_special_tokens=False)["input_ids"] + [tokenizer.eos_token_id] for text in texts if text

@@ -21,7 +21,13 @@ from halo.data.completion_spans import (
     resolve_span_bounds,
 )
 from halo.data.conversation import TEMPLATE_COLUMN_KNOBS, reject_unsupported_media_parts, resolve_json_value
-from halo.data.pipeline.coordinated_map import coordinated_filter, coordinated_map, resolve_map_num_proc
+from halo.data.pipeline.coordinated_map import (
+    coordinated_filter,
+    coordinated_map,
+    coordinated_string_column_map,
+    resolve_map_num_proc,
+    supports_string_column_map,
+)
 from halo.data.pipeline.rejected_rows import is_valid_example, report_rejected_rows
 from halo.data.pipeline.text_rows import (
     TEXT_ROW_FEATURES,
@@ -244,15 +250,21 @@ def tokenize_dataset(
 
     logger.info(f"Tokenizing {split_name} split ({len(dataset)} examples)...")
     processor, map_kwargs = _row_processor(config, tokenizer, eos_token_ids)
-    tokenized = coordinated_map(
-        dataset,
-        processor,
-        desc=f"tokenizing {split_name}",
-        num_proc=resolve_map_num_proc(config.num_proc),
-        # Every source column goes, as at runtime: a source `labels` column would otherwise be baked as targets.
-        remove_columns=list(dataset.column_names),
-        **map_kwargs,
-    )
+    desc, num_proc = f"tokenizing {split_name}", resolve_map_num_proc(config.num_proc)
+    if config.mode == "text" and supports_string_column_map(dataset, config.text_field):
+        tokenized = coordinated_string_column_map(
+            dataset, processor, config.text_field, map_kwargs["features"], desc, num_proc
+        )
+    else:
+        tokenized = coordinated_map(
+            dataset,
+            processor,
+            desc=desc,
+            num_proc=num_proc,
+            # Every source column goes, as at runtime: a source `labels` column would otherwise be baked as targets.
+            remove_columns=list(dataset.column_names),
+            **map_kwargs,
+        )
     if config.mode == "text":
         cause = f"a text_field ({config.text_field!r}) naming a column of empty documents"
         _reject_emptied_split(len(dataset), len(tokenized), config, split_name, stage="tokenization", cause=cause)
