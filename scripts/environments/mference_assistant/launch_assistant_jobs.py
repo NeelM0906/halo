@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Hugging Face Jobs launches for mference_assistant: the eval of a model (vLLM and the evaluator in one job), the
 general lm-eval check (vLLM and lm-eval in one job), the SFT cold start, Async GRPO (a vLLM job and a trainer job
-in one network group), and the GGUF export of a checkpoint for llama.cpp runtimes (a CPU job).
+in one network group, the server released when the trainer exits), and the GGUF export of a checkpoint for llama.cpp runtimes (a CPU job).
 
 Every job runs this checkout's committed code, not the Halo the image bakes: ``git archive HEAD`` is staged into a
 directory that ``hf jobs run -v`` uploads, and each job copies it over ``/workspace`` (the vLLM job reads it from
@@ -71,6 +71,9 @@ RAY_ADDRESS = "--ray_address=127.0.0.1:6379"
 HF_CLI = "huggingface_hub==2.5.0"
 HF_CLI_INSTALL = f"uv venv -q /tmp/hf-cli && uv pip install -q --python /tmp/hf-cli/bin/python {shlex.quote(HF_CLI)}"
 LOCAL_GRPO_OUTPUT = "/tmp/grpo-output"
+# The GRPO vLLM job serves under hold_server.py, and the trainer job releases it on exit through this port.
+RELEASE_PORT = 8001
+HOLD_SERVER = "/overlay/scripts/environments/mference_assistant/hold_server.py"
 WEIGHT_SYNC_SERVING = (
     '--weight-transfer-config \'{"backend": "nccl"}\' --return-tokens-as-token-ids '
     "--logprobs-mode processed_logprobs --enable-prefix-caching"
@@ -318,6 +321,12 @@ def _upload_last_checkpoint(args: argparse.Namespace) -> str:
     )
 
 
+def _release_on_exit(url: str, attempts: int = 5) -> str:
+    """Shell that, set first in a job's script, releases the hold at ``url`` however the script ends; the job keeps its
+    own exit status even when no hold answers."""
+    return f"trap {shlex.quote(f'python3 {HOLD_SERVER} release {url} --attempts {attempts} || true')} EXIT"
+
+
 def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     """The ``hf jobs run`` command lines of the launch, in submission order."""
     out = f"/outputs/{args.run_name}"
@@ -398,12 +407,13 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
             )
         ]  # fmt: skip
     group = f"mference-grpo-{label}"
-    server = f"{_serve(args, model)} {WEIGHT_SYNC_SERVING}"
+    server = f"python3 {HOLD_SERVER} hold --port {RELEASE_PORT} -- {_serve(args, model)} {WEIGHT_SYNC_SERVING}"
     build = BUILD_DATA if args.data == "assistant" else BUILD_MULTITASK_DATA
     ray = (f"{RAY_HEAD} && ", f" {RAY_ADDRESS}") if args.nproc > 1 else ("", "")
     output_dir = shlex.quote(args.local_output) if args.local_output else f"{out}/grpo"
+    release = _release_on_exit(f"http://${{HF_NETWORK_GROUP_PREFIX}}vllm:{RELEASE_PORT}")
     trainer = (
-        f"{_TO_WORKSPACE} && {setup}{HF_CLI_INSTALL + ' && ' if args.local_output else ''}{build} && "
+        f"{release}; {_TO_WORKSPACE} && {setup}{HF_CLI_INSTALL + ' && ' if args.local_output else ''}{build} && "
         f"{ray[0]}torchrun --nproc_per_node={args.nproc} "
         f"scripts/environments/mference_assistant/train_assistant_grpo.py {shlex.quote(args.recipe)} "
         f"--model_name_or_path={model} --rollout_server_url=http://${{HF_NETWORK_GROUP_PREFIX}}vllm:8000 "

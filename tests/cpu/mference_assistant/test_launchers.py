@@ -69,7 +69,10 @@ def test_every_job_runs_the_staged_checkout_and_names_real_paths(job):
         if image == launch.BLACKWELL_TRAINER.image:
             assert command[command.index("--flavor") + 1] == "rtx-pro-6000"
             assert launch.BLACKWELL_TRAINER.attention in _script(command), "the RTX PRO 6000 runs SDPA attention"
-            assert script.startswith("set -euo pipefail; cp -a /overlay/. /workspace/ && cd /workspace")
+            # Only the GRPO trainer's release trap may come before the checkout copy.
+            assert re.match(
+                r"set -euo pipefail; (trap .* EXIT; )?cp -a /overlay/\. /workspace/ && cd /workspace", script
+            )
         for path in re.findall(r"(?:/overlay/|\b)((?:scripts|mference_assistant|jinja-templates)/[\w./-]+)", script):
             assert (REPO_ROOT / path).exists(), f"{job} names {path}, which the checkout does not have"
 
@@ -211,7 +214,7 @@ def test_a_hopper_flavor_trains_on_the_hopper_image_with_triton_3_7_1(job):
     script = _script(trainer)
     assert trainer[trainer.index("--") - 1] == launch.HOPPER_TRAINER.image
     assert "--attn_implementation=flash_attention_2" in script and "--attn_implementation=sdpa" not in script
-    assert script.index(launch.HOPPER_TRAINER.setup) < script.index("scripts/")
+    assert script.index(launch.HOPPER_TRAINER.setup) < script.index("scripts/", script.index(launch._TO_WORKSPACE))
     _, blackwell = launch.build_jobs(_args("grpo"), "/stage")
     assert "triton" not in _script(blackwell)
 
