@@ -1,0 +1,112 @@
+# Async GRPO on the mference_assistant mock Mac for google/gemma-4-26B-A4B-it, with the White Circle policy term of
+# grpo-qwen3.5-4b-whitecircle.yaml judging each episode's final answer. Environment, reward terms, data mix and GRPO
+# settings match that recipe; what differs is what Gemma 4 needs, as Halo's shipped
+# examples/grpo/environmental/gemma4/vllm/gemma4-26b-a4b-code-contests-lora-ep1.yaml sets it (agent-docs/models/gemma4.md):
+# LoRA on the language model's attention projections, no EP, ZeRO-2, SDPA, chunked log-probs, no MoE balancing. The
+# trainer merges the adapters into the weights it pushes over NCCL, so the server takes a full-weight sync.
+#
+# One H200 serves and one trains. The server and the trainer render jinja-templates/gemma4/gemma4-reasoning-effort.jinja:
+#   vllm serve google/gemma-4-26B-A4B-it --port 8000 --moe-backend triton --weight-transfer-config '{"backend":"nccl"}' \
+#     --return-tokens-as-token-ids --logprobs-mode processed_logprobs --enable-prefix-caching \
+#     --enable-auto-tool-choice --tool-call-parser gemma4 --reasoning-parser gemma4 --max-model-len 32768 \
+#     --chat-template jinja-templates/gemma4/gemma4-reasoning-effort.jinja
+# on the image's pinned Model Runner V2 (leave VLLM_USE_V2_MODEL_RUNNER unset). On HF Jobs:
+#   python scripts/environments/mference_assistant/launch_assistant_jobs.py grpo --namespace <hf user> \
+#     --model google/gemma-4-26B-A4B-it --recipe <this file> \
+#     --chat-template jinja-templates/gemma4/gemma4-reasoning-effort.jinja \
+#     --tool-parser gemma4 --reasoning-parser gemma4 --vllm-arg=--moe-backend=triton \
+#     --flavor h200 --train-flavor h200 --recipe-attention --hf-home /tmp/hf --secret WHITECIRCLE_API_KEY --submit
+
+# --- Model ---
+model_name_or_path: google/gemma-4-26B-A4B-it
+chat_template: jinja-templates/gemma4/gemma4-reasoning-effort.jinja  # the server's --chat-template, same file
+force_chat_template: true          # the checkpoint ships the stock template
+attn_implementation: sdpa          # global_head_dim=512: no FlashAttention kernel takes it
+
+# --- Parallelism (one trainer GPU) ---
+expert_parallel_size: 1
+fsdp_reshard_after_forward: false  # ZeRO-2
+
+# --- LoRA (r=64, attention projections of the language model) ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules:
+- q_proj
+- k_proj
+- v_proj
+- o_proj
+
+# --- Environment ---
+environment_type: mference_assistant
+max_turns: 20
+environment_kwargs:
+  surfaces: [files, web, calendar, todos, notes, mail, browser]
+  partial_credit: true
+  tool_error_penalty: 0.02
+  turn_overflow_penalty: 0.05
+  max_length_cutoff_recoveries: 1
+rewards:
+  - source: environment
+  - source: whitecircle
+    name: policy
+    weight: 0.5
+    view: final
+    environment_id: 7bd93841-58d7-4740-990f-348ee87e5773
+    policies:
+      - 1cb3d61f-fab9-4d04-a762-c3538ffdba2e
+      - ecd48d68-9edc-42f8-84ec-e39df1733a85
+      - 298e8ef2-afae-4efb-9d8d-710926d3f4d0
+      - b2336e12-0a11-423b-9ab0-d45dc8102342
+      - 50aaff62-4253-4683-aecd-a91cf8e49dcd
+    max_concurrency: 4
+    max_retries: 10
+
+# --- Rollouts ---
+rollout_actor_budget: 16          # more actors exhaust the container's threads
+rollout_thinking: false
+rollout_temperature: 1.0
+rollout_top_p: 1.0
+rollout_max_tokens: 2048
+rollout_max_episode_tokens: 12288
+request_timeout: 300.0
+
+# --- Dataset ---
+dataset:
+- data/mference_assistant/train_mixed.jsonl   # both stages; clarify x2, abstain x2, injection x2 (build_assistant_dataset.py)
+max_prompt_length: null
+
+# --- GRPO ---
+num_generations: 8
+beta: 0.0                          # KL-free, as the shipped LoRA recipe; the adapters bound the drift
+loss_type: dapo
+num_iterations: 1
+epsilon: 0.2
+scale_rewards: batch
+scale_rewards_std_floor: 0.1        # a batch with no solve cannot scale its shaping noise into full advantages
+drop_degenerate_groups: true
+balance_token_mass: true
+use_chunked_grpo_logprobs: true    # 262k vocabulary; the sweep applies final_logit_softcapping
+
+# --- Training ---
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 16    # 16 episodes, two groups, a step
+num_train_epochs: 1.0
+learning_rate: 5.0e-06              # LoRA: several times the 1e-6 the full-weight Qwen3.5-4B runs trained at
+lr_scheduler_type: constant_with_warmup
+warmup_steps: 5
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: true              # a MoE runs reentrant checkpointing
+moe_balancing: none                # Gemma 4 has no aux-loss or bias-update path
+
+# --- Output ---
+output_dir: checkpoints/mference-assistant-grpo-gemma4-26b-a4b-whitecircle
+eval_strategy: "no"
+save_strategy: steps
+save_steps: 25
+save_only_model: true
+logging_steps: 1
+report_to: none
+log_completions: true
+num_completions_to_print: 2
