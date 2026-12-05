@@ -275,6 +275,14 @@ A map's callable is pickled once per map, not per worker task (`_PickledOnceCall
 `halo/data/pipeline/coordinated_map.py`), so a 190-worker bake of `HuggingFaceH4/ultrachat_200k` takes 69 s as chat
 rows and 50 s as packed text.
 
+The `--mode text` map pickles the Rust tokenizer alone when encoding on it gives the tokenizer call's ids
+(`find_direct_encoder`, `halo/model_loading/tokenizer_backend.py`): a `TokenizersBackend` whose class keeps the stock
+encode path, with no backend truncation or padding and `split_special_tokens` matching the backend; any other tokenizer
+is called as before. A text column read from Arrow files maps over row ranges cut to equal text bytes per worker
+(`coordinated_string_column_map`), since the stock map's equal row counts leave the worker holding the longest
+documents last to finish; rows, order and the cache key match the stock map's. An in-memory dataset takes the stock map,
+which would otherwise pickle its rows into every worker.
+
 The pack runs on the `--num_proc` workers too. TRL packs each 1000-row batch on its own, so every worker
 packs whole batches and the artifact holds the same rows at any worker count. Packed rows store no
 `attention_mask` (the packing collator builds its own and drops it), so a packed full-sequence text artifact
