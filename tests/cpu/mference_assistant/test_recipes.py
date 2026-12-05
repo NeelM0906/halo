@@ -41,7 +41,12 @@ def test_ministral_recipe_trains_full_weights_on_the_rl_template():
     assert parsed_field(parsed, "use_liger_kernel") is False
     assert parsed_field(parsed, "attn_implementation") == "sdpa"
     assert parsed_field(parsed, "rollout_thinking") is True, "its template has no enable_thinking switch to close"
-    assert parsed_field(parsed, "beta") == 0.0
+    assert parsed_field(parsed, "beta") == 0.01, "unanchored at 1e-6 the warm-up collapsed by step 9"
+    assert parsed_field(parsed, "learning_rate") == 5.0e-07
+    assert parsed_field(parsed, "max_grad_norm") == 1.0
+    assert parsed_field(parsed, "gradient_accumulation_steps") == 8, "a group of eight never straddles ranks"
+    assert parsed_field(parsed, "rollout_temperature") <= 0.8, "at 1.0 the base model drew too few Errands solves"
+    assert parsed_field(parsed, "max_steps") % parsed_field(parsed, "save_steps") == 0
     assert parsed_field(parsed, "drop_degenerate_groups") is True
     assert parsed_field(parsed, "balance_token_mass") is True
     assert parsed_field(parsed, "rollout_actor_budget") <= 16, "more actors exhaust the container's threads"
@@ -56,8 +61,12 @@ def test_ministral_episode_fits_the_served_window():
 
 def test_ministral_recipe_keeps_the_qwen_runs_environment_and_policy_term():
     ministral, qwen = _yaml.load(MINISTRAL), _yaml.load(QWEN_WHITECIRCLE)
-    for key in ("environment_type", "max_turns", "environment_kwargs", "rewards", "dataset", "num_generations"):
+    for key in ("environment_type", "max_turns", "rewards", "dataset", "num_generations"):
         assert ministral[key] == qwen[key], key
+    shaping = {"tool_error_penalty", "length_cutoff_penalty"}
+    ministral_env = {k: v for k, v in ministral["environment_kwargs"].items() if k not in shaping}
+    assert ministral_env == {k: v for k, v in qwen["environment_kwargs"].items() if k not in shaping}
+    assert ministral["environment_kwargs"]["tool_error_penalty"] == 0.05, "an answer wrapped in an unknown tool call"
 
 
 def test_ministral_stage1_warmup_anchors_and_charges_cut_turns_and_rejected_calls():
@@ -81,6 +90,11 @@ def test_ministral_stage1_warmup_anchors_and_charges_cut_turns_and_rejected_call
     for key in (
         "model_name_or_path",
         "chat_template",
+        "beta",
+        "learning_rate",
+        "max_grad_norm",
+        "gradient_accumulation_steps",
+        "scale_rewards_std_floor",
         "rollout_thinking",
         "use_peft",
         "num_generations",

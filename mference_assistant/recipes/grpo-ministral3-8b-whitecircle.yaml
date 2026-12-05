@@ -1,8 +1,10 @@
-# Async GRPO on the mference_assistant mock Mac for mistralai/Ministral-3-8B-Instruct-2512-BF16, with the White Circle
-# policy term of grpo-qwen3.5-4b-whitecircle.yaml judging each episode's final answer. Environment, reward terms,
-# data mix and GRPO settings match that recipe; what differs is what Ministral 3 needs (agent-docs/models/ministral3.md)
-# and no KL reference (beta 0). Full weights train on two RTX PRO 6000s under FSDP2: on one, weights, gradients and
-# AdamWBF16 state hold 66 GiB of its 95, and a 12k-token episode's backward ran out of memory.
+# Phase 2 of Async GRPO on mistralai/Ministral-3-8B-Instruct-2512-BF16: the full Stage 1 + Errands mix with the White
+# Circle policy term of grpo-qwen3.5-4b-whitecircle.yaml judging each episode's final answer, continuing from
+# checkpoint-25 of grpo-ministral3-8b-stage1.yaml. Surfaces, reward terms and data mix match the Qwen recipe; what
+# differs is what Ministral 3 needs (agent-docs/models/ministral3.md) and what held the warm-up: a KL anchor at 5e-7,
+# rollouts at 0.7, a charge on each engine-cut turn, and 0.05 a rejected call, where the warm-up began wrapping its
+# answer in a tool call that does not exist. The KL reference is a whole copy on every rank, so full weights train on
+# four RTX PRO 6000s under FSDP2, each rank holding a whole group of eight a step.
 #
 # Ministral 3 never reasons, so it keeps rollout_thinking: true (its template has no switch to close) with no reasoning
 # parser. Server and trainer render jinja-templates/ministral3/ministral3-rl.jinja, the release's template except that
@@ -15,13 +17,13 @@
 #     --enable-auto-tool-choice --tool-call-parser mistral --max-model-len 16384 \
 #     --tokenizer-mode hf --config-format hf --load-format hf \
 #     --chat-template jinja-templates/ministral3/ministral3-rl.jinja
-# On HF Jobs (one RTX PRO 6000 serving, two training):
+# On HF Jobs (one RTX PRO 6000 serving, four training):
 #   python scripts/environments/mference_assistant/launch_assistant_jobs.py grpo --namespace <hf user> \
-#     --model mistralai/Ministral-3-8B-Instruct-2512-BF16 --recipe <this file> \
+#     --model /outputs/<warm-up run>/grpo/checkpoint-25 --recipe <this file> \
 #     --chat-template jinja-templates/ministral3/ministral3-rl.jinja \
 #     --tool-parser mistral --reasoning-parser '' --max-model-len 16384 \
 #     --vllm-arg '--tokenizer-mode hf --config-format hf --load-format hf' \
-#     --flavor rtx-pro-6000 --train-flavor rtx-pro-6000x2 --nproc 2 --secret WHITECIRCLE_API_KEY --submit
+#     --flavor rtx-pro-6000 --train-flavor rtx-pro-6000x4 --nproc 4 --secret WHITECIRCLE_API_KEY --submit
 
 # --- Model ---
 model_name_or_path: mistralai/Ministral-3-8B-Instruct-2512-BF16
@@ -37,8 +39,9 @@ max_turns: 20
 environment_kwargs:
   surfaces: [files, web, calendar, todos, notes, mail, browser]
   partial_credit: true
-  tool_error_penalty: 0.02
-  turn_overflow_penalty: 0.05
+  tool_error_penalty: 0.05         # a call to a tool that does not exist, or one that fails
+  turn_overflow_penalty: 0.05      # 0.2 cost hand-backs and abstains late in the Qwen3.5-4B run
+  length_cutoff_penalty: 0.1       # each engine-cut turn it recovers from
   max_length_cutoff_recoveries: 1
 rewards:
   - source: environment
@@ -57,9 +60,9 @@ rewards:
     max_retries: 10
 
 # --- Rollouts ---
-rollout_actor_budget: 16          # 8 actors on each of two ranks; 32 a rank ran the container out of threads
+rollout_actor_budget: 16          # 4 actors on each of four ranks; 32 a rank ran the container out of threads
 rollout_thinking: true            # never reasons: no switch in its template, no reasoning parser served
-rollout_temperature: 1.0
+rollout_temperature: 0.7          # at 1.0 the base model drew too few Errands solves to learn from
 rollout_top_p: 1.0
 rollout_max_tokens: 2048
 rollout_max_episode_tokens: 12288  # with 2,048 a turn, stays inside the server's 16,384-token window
@@ -72,7 +75,7 @@ max_prompt_length: null
 
 # --- GRPO ---
 num_generations: 8
-beta: 0.0                          # no KL reference
+beta: 0.01                         # a whole reference copy on each rank: about 17 GB of 95
 loss_type: dapo
 num_iterations: 1
 epsilon: 0.2
@@ -84,9 +87,11 @@ use_chunked_grpo_logprobs: true    # 131k vocabulary over 12k-token episodes
 
 # --- Training ---
 per_device_train_batch_size: 1
-gradient_accumulation_steps: 8     # x 2 trainer ranks = 16 episodes, two groups, a step
+gradient_accumulation_steps: 8     # x 4 trainer ranks = 32 episodes, four groups, a step
 num_train_epochs: 1.0
-learning_rate: 1.0e-06
+max_steps: 50
+learning_rate: 5.0e-07
+max_grad_norm: 1.0
 lr_scheduler_type: constant_with_warmup
 warmup_steps: 5
 gradient_checkpointing: true
