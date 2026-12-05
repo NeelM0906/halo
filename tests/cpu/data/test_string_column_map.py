@@ -70,7 +70,8 @@ def test_each_run_holds_about_equal_bytes(parts):
     assert starts[0] == 0 and stops[-1] == len(byte_lengths)
     assert starts[1:] == stops[:-1], "the ranges must cover every row once, in order"
     runs = [byte_lengths[start:stop].sum() for start, stop in zip(starts, stops, strict=True)]
-    assert max(runs) - min(runs) <= byte_lengths.max(), runs
+    share = byte_lengths.sum() / parts
+    assert all(abs(run - share) < byte_lengths.max() for run in runs), (runs, share)
     by_rows = [chunk.sum() for chunk in np.array_split(byte_lengths, parts)]
     assert parts == 1 or max(by_rows) > 2 * max(runs), "equal row counts would have balanced this input already"
 
