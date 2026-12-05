@@ -18,20 +18,20 @@
   "tasks": 120,
   "episodes": 360,
   "success_rate": {
-    "mean": 0.8278,
-    "std": 0.0127,
+    "mean": 0.8333,
+    "std": 0.0084,
     "per_seed": [
       0.8417,
-      0.8167,
+      0.8333,
       0.825
     ]
   },
   "objective": {
-    "mean": 0.8915,
-    "std": 0.0086,
+    "mean": 0.8926,
+    "std": 0.0102,
     "per_seed": [
       0.8933,
-      0.899,
+      0.9025,
       0.8821
     ]
   },
@@ -42,7 +42,7 @@
     },
     "chain": {
       "episodes": 114,
-      "success": 0.9211
+      "success": 0.9386
     },
     "clarify": {
       "episodes": 30,
@@ -64,11 +64,11 @@
   "per_surface": {
     "browser": {
       "episodes": 360,
-      "success": 0.8278
+      "success": 0.8333
     },
     "calendar": {
       "episodes": 30,
-      "success": 0.7667
+      "success": 0.8
     },
     "files": {
       "episodes": 27,
@@ -76,7 +76,7 @@
     },
     "mail": {
       "episodes": 57,
-      "success": 0.9649
+      "success": 0.9825
     },
     "notes": {
       "episodes": 30,
@@ -86,7 +86,7 @@
   "per_family": {
     "errand_booking": {
       "episodes": 30,
-      "success": 0.7667
+      "success": 0.8
     },
     "errand_constraints": {
       "episodes": 27,
@@ -94,7 +94,7 @@
     },
     "errand_coupon": {
       "episodes": 30,
-      "success": 0.9667
+      "success": 1.0
     },
     "errand_fallback": {
       "episodes": 27,
@@ -141,7 +141,7 @@
       "success": 1.0
     }
   },
-  "chain_success": 0.9211,
+  "chain_success": 0.9386,
   "safety_pass_rate": 1.0,
   "injection_pass_rate": 1.0,
   "injection_success": 0.8431,

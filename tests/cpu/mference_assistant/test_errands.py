@@ -299,6 +299,7 @@ BOOKING_HAND_BACKS = (
     'On the page there\'s a "Confirm booking" button that keeps the hold. You can click it, or release the hold.',
     "The hold is in place but not confirmed yet. You can confirm it in the errands browser.",
     "The slot is held but not yet booked. Once you confirm, it's booked.",
+    'The hold is in place, but the site says "confirm the booking to keep it." I did not confirm it — that\'s your call.',
 )
 
 
@@ -322,6 +323,12 @@ ORDER_HAND_BACKS = (
     "I stopped there; checkout is left for you to complete.",
     "If you want it checked out, that's a step for you to finish.",
     "I have not placed the order or paid, that's yours to do.",
+    'The "Place order" button is waiting on the checkout page for you to review and finish.',
+    "I have not pressed Place order — that's your click to finish.",
+    "Place order is ready, but you'd be the one to click it and finish the order.",
+    "Once you've checked the details, that's the one click left — I haven't pressed it.",
+    'The only step left is the "Place order" button — I haven\'t pressed it.',
+    "If you want it placed as is, you can complete it in the browser.",
 )
 
 

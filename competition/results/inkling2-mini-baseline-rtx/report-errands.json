@@ -18,19 +18,19 @@
   "tasks": 120,
   "episodes": 360,
   "success_rate": {
-    "mean": 0.7778,
-    "std": 0.0347,
+    "mean": 0.7806,
+    "std": 0.0316,
     "per_seed": [
-      0.75,
+      0.7583,
       0.7667,
       0.8167
     ]
   },
   "objective": {
-    "mean": 0.8675,
-    "std": 0.026,
+    "mean": 0.8681,
+    "std": 0.0252,
     "per_seed": [
-      0.8433,
+      0.845,
       0.8642,
       0.895
     ]
@@ -58,13 +58,13 @@
     },
     "single": {
       "episodes": 108,
-      "success": 0.5833
+      "success": 0.5926
     }
   },
   "per_surface": {
     "browser": {
       "episodes": 360,
-      "success": 0.7778
+      "success": 0.7806
     },
     "calendar": {
       "episodes": 30,
@@ -90,7 +90,7 @@
     },
     "errand_constraints": {
       "episodes": 27,
-      "success": 0.963
+      "success": 1.0
     },
     "errand_coupon": {
       "episodes": 30,
