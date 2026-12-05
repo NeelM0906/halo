@@ -140,6 +140,14 @@ def test_inkling_eval_serves_the_adapter_and_skips_scored_suites():
     assert shlex.split(script)
 
 
+def test_inkling_eval_scores_the_firecrawl_slice_under_the_errands_settings():
+    (command,) = launch.build_jobs(_args("inkling-eval", run_name="base", suites="firecrawl"), "/stage")
+    script = _script(command)
+    tasks = "/overlay/mference_assistant/sources/eval-firecrawl/eval_firecrawl.jsonl"
+    assert f"--out /outputs/base/firecrawl --split eval-errands --tasks {tasks} " in script
+    assert (REPO_ROOT / tasks.removeprefix("/overlay/")).is_file()
+
+
 def test_inkling_training_resumes_and_exports_every_checkpoint():
     (command,) = launch.build_jobs(_args("inkling-train", run_name="r1", trainer_arg=["max_steps=3"]), "/stage")
     assert command[command.index("--") - 1] == launch.INKLING_TRAIN_IMAGE

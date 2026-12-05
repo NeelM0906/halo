@@ -1,0 +1,1043 @@
+{
+  "targets": [
+    {
+      "url": "https://www.cotopaxi.com/collections/mens-jackets",
+      "role": "store"
+    },
+    {
+      "url": "https://www.hydroflask.com/32-oz-wide-mouth",
+      "role": "store"
+    },
+    {
+      "url": "https://fellowproducts.com/products/stagg-ekg-electric-pour-over-kettle",
+      "role": "store"
+    },
+    {
+      "url": "https://www.gravityblankets.com/products/gravity-blanket",
+      "role": "store"
+    },
+    {
+      "url": "https://www.hatch.co/restore",
+      "role": "store"
+    },
+    {
+      "url": "https://www.ikea.com/us/en/cat/towels-20541/",
+      "role": "store"
+    },
+    {
+      "url": "https://theartifox.com/products/large-stand-walnut",
+      "role": "store"
+    },
+    {
+      "url": "https://oakywood.shop/products/desk-shelf-dual-monitor-stand",
+      "role": "store"
+    },
+    {
+      "url": "https://grovemade.com/product/wood-desk-shelf/",
+      "role": "store"
+    },
+    {
+      "url": "https://unwindsrq.com/price-menu/",
+      "role": "booking"
+    },
+    {
+      "url": "https://in1peace.massagetherapy.com/services-and-rates",
+      "role": "booking"
+    },
+    {
+      "url": "https://thehaven.studio/massage-therapy/",
+      "role": "booking"
+    },
+    {
+      "url": "https://www.irobot.com/en_US/roomba.html",
+      "role": "maker"
+    },
+    {
+      "url": "https://www.breville.com/us/en/products/espresso.html",
+      "role": "maker"
+    },
+    {
+      "url": "https://www.dyson.com/vacuum-cleaners/cordless",
+      "role": "maker"
+    }
+  ],
+  "pages": [
+    {
+      "url": "https://www.cotopaxi.com/collections/mens-jackets",
+      "role": "store",
+      "status": 200,
+      "title": "Men's Outerwear – Cotopaxi",
+      "scraped_at": "2026-12-04T02:40:57Z",
+      "markdown_sha256": "df03d180a9da7e6d87b71cd8d43a062677e13d727ce4bb5ce30840e1f0698446",
+      "extracted": {
+        "store_name": "Cotopaxi",
+        "products": [
+          {
+            "brand": "Cotopaxi",
+            "product_type": "down jacket",
+            "category": "Outdoor",
+            "price": 325,
+            "variant_dimension": "Colour",
+            "variant_options": [
+              "Charcoal/Slate",
+              "Mineral/Chalk"
+            ]
+          },
+          {
+            "brand": "Cotopaxi",
+            "product_type": "down jacket",
+            "category": "Outdoor",
+            "price": 300,
+            "variant_dimension": "Colour",
+            "variant_options": [
+              "Whiskey Block",
+              "Crimson Stripes",
+              "Indigo/Log Cabin",
+              "Deep Ocean Block",
+              "Cotopaxi Black",
+              "Carbon Stripes"
+            ]
+          },
+          {
+            "brand": "Cotopaxi",
+            "product_type": "down jacket",
+            "category": "Outdoor",
+            "price": 290,
+            "variant_dimension": "Colour",
+            "variant_options": [
+              "Indigo Stripes",
+              "Crimson/Chimayo",
+              "Juniper/Indigo",
+              "Cotopaxi Black"
+            ]
+          },
+          {
+            "brand": "Cotopaxi",
+            "product_type": "down jacket",
+            "category": "Outdoor",
+            "price": 350,
+            "variant_dimension": "Colour",
+            "variant_options": [
+              "Dune Charcoal/Black",
+              "Cotopaxi Black",
+              "Juniper Ocean/Indigo",
+              "Crimson Chimayo/Whiskey"
+            ]
+          },
+          {
+            "brand": "Cotopaxi",
+            "product_type": "down vest",
+            "category": "Outdoor",
+            "price": 250,
+            "variant_dimension": "Colour",
+            "variant_options": [
+              "Crimson Chimayo/Whiskey",
+              "Dune Charcoal/Black",
+              "Juniper Ocean/Indigo",
+              "Cotopaxi Black"
+            ]
+          },
+          {
+            "brand": "Cotopaxi",
+            "product_type": "insulated jacket",
+            "category": "Outdoor",
+            "price": 245,
+            "variant_dimension": "Colour",
+            "variant_options": [
+              "Cotopaxi Black",
+              "Crimson",
+              "Indigo/Juniper"
+            ]
+          },
+          {
+            "brand": "Cotopaxi",
+            "product_type": "insulated hooded jacket",
+            "category": "Outdoor",
+            "price": 255,
+            "variant_dimension": "Colour",
+            "variant_options": [
+              "Cotopaxi Black",
+              "Crimson",
+              "Indigo/Juniper"
+            ]
+          },
+          {
+            "brand": "Cotopaxi",
+            "product_type": "hybrid hooded jacket",
+            "category": "Outdoor",
+            "price": 195,
+            "variant_dimension": "Colour",
+            "variant_options": [
+              "Indigo",
+              "Cotopaxi Black",
+              "Crimson"
+            ]
+          },
+          {
+            "brand": "Cotopaxi",
+            "product_type": "rain jacket",
+            "category": "Outdoor",
+            "price": 155,
+            "variant_dimension": "Colour",
+            "variant_options": [
+              "All Black",
+              "Kale/Malachite",
+              "Deep Sea",
+              "Acai/Chimayo",
+              "Steel Blue/Everglade",
+              "Charcoal/Cinder"
+            ]
+          },
+          {
+            "brand": "Cotopaxi",
+            "product_type": "fleece jacket",
+            "category": "Outdoor",
+            "price": 160,
+            "variant_dimension": "Colour",
+            "variant_options": [
+              "Crimson",
+              "Indigo",
+              "Whiskey",
+              "Cotopaxi Black"
+            ]
+          }
+        ],
+        "addons": [
+          {
+            "name": "Route shipping protection",
+            "price": 1.15
+          }
+        ]
+      },
+      "dropped": []
+    },
+    {
+      "url": "https://www.hydroflask.com/32-oz-wide-mouth",
+      "role": "store",
+      "status": 200,
+      "title": "32 oz Wide Mouth: 32 oz Insulated Water Bottle | Hydro Flask",
+      "scraped_at": "2026-12-04T02:40:59Z",
+      "markdown_sha256": "5abe095ad9d0d56d85dc0c9995541885bc43980fc93700591b8c88f1eee0cc86",
+      "extracted": {
+        "store_name": "Hydro Flask",
+        "products": [
+          {
+            "brand": "Hydro Flask",
+            "product_type": "insulated water bottle",
+            "category": "Outdoor",
+            "price": 33.75,
+            "variant_dimension": "Color",
+            "variant_options": [
+              "Oat"
+            ]
+          }
+        ],
+        "addons": []
+      },
+      "dropped": [
+        "addon Personalization 0",
+        "addon Text Me When Available 0",
+        "addon Email Me When Available 0"
+      ]
+    },
+    {
+      "url": "https://fellowproducts.com/products/stagg-ekg-electric-pour-over-kettle",
+      "role": "store",
+      "status": 200,
+      "title": "Stagg ‎EKG Electric Kettle | Stagg Pro & Pro Studio",
+      "scraped_at": "2026-12-04T02:41:02Z",
+      "markdown_sha256": "701378379519a1d945c5864069fd7eb3481e58f003d43a1f95ee0f3d89883d7f",
+      "extracted": {
+        "store_name": "Fellow Products",
+        "products": [
+          {
+            "brand": "Fellow",
+            "product_type": "electric kettle",
+            "category": "Kitchen",
+            "price": 199.95,
+            "variant_dimension": "Colour",
+            "variant_options": [
+              "Sesame + Maple",
+              "Malted Chocolate + Maple",
+              "Pebble Grey + Walnut",
+              "Woodland + Walnut",
+              "Desert Rose + Maple",
+              "Hazy Blue + Maple",
+              "Matte Black",
+              "Matte Black + Walnut",
+              "Matte White",
+              "Stone Blue + Walnut",
+              "Matte White + Maple",
+              "Smoke Green + Maple"
+            ]
+          }
+        ],
+        "addons": [
+          {
+            "name": "3 Year Protection Plan",
+            "price": 29.95
+          },
+          {
+            "name": "5 Year Protection Plan",
+            "price": 44.95
+          }
+        ]
+      },
+      "dropped": []
+    },
+    {
+      "url": "https://www.gravityblankets.com/products/gravity-blanket",
+      "role": "store",
+      "status": 200,
+      "title": "\n  Gravity Weighted Blanket | Gravity Blankets\n",
+      "scraped_at": "2026-12-04T02:41:03Z",
+      "markdown_sha256": "e63820d290a854624e34e454d5aef8da5b4945880973b2fc3356029670e74720",
+      "extracted": {
+        "store_name": "Gravity Blankets",
+        "products": [
+          {
+            "brand": "Gravity",
+            "product_type": "weighted blanket",
+            "category": "Bedroom",
+            "price": 170,
+            "variant_dimension": "Weight",
+            "variant_options": [
+              "10 lbs",
+              "15 lbs",
+              "20 lbs",
+              "25 lbs",
+              "35 lbs"
+            ]
+          },
+          {
+            "brand": "Gravity",
+            "product_type": "weighted neck pillow",
+            "category": "Bedroom",
+            "price": 56,
+            "variant_dimension": null,
+            "variant_options": []
+          }
+        ],
+        "addons": []
+      },
+      "dropped": [
+        "addon Shipping Protection 0",
+        "addon Gift Wrap 0"
+      ]
+    },
+    {
+      "url": "https://www.hatch.co/restore",
+      "role": "store",
+      "status": 200,
+      "title": "Hatch Restore 3 - Smart Sound Machine Alarm Clock | Hatch",
+      "scraped_at": "2026-12-04T02:41:07Z",
+      "markdown_sha256": "051636f71c661865b90e1f9aa2ee91da58bc583994469e861f35cfcc5ca1dfe9",
+      "extracted": {
+        "store_name": "Hatch",
+        "products": [
+          {
+            "brand": "Hatch",
+            "product_type": "smart sleep clock",
+            "category": "Bedroom",
+            "price": 169.99,
+            "variant_dimension": "Color",
+            "variant_options": [
+              "Putty",
+              "Greige",
+              "Cocoa"
+            ]
+          }
+        ],
+        "addons": []
+      },
+      "dropped": [
+        "addon Free Shipping & Returns 0",
+        "addon 30-Night Bedside Trial 0",
+        "addon 1-Year Product Warranty 0"
+      ]
+    },
+    {
+      "url": "https://www.ikea.com/us/en/cat/towels-20541/",
+      "role": "store",
+      "status": 200,
+      "title": "Table Runners & Tablecloths  - IKEA",
+      "scraped_at": "2026-12-04T02:41:13Z",
+      "markdown_sha256": "9841a17939098f675c9582b8eb8004421e796b271e5bad376260196149cf7252",
+      "extracted": {
+        "store_name": "IKEA",
+        "products": [
+          {
+            "brand": "IKEA",
+            "product_type": "tablecloth",
+            "category": "Kitchen",
+            "price": 24.99,
+            "variant_dimension": "Size",
+            "variant_options": []
+          },
+          {
+            "brand": "IKEA",
+            "product_type": "table runner",
+            "category": "Kitchen",
+            "price": 8.99,
+            "variant_dimension": "Size",
+            "variant_options": []
+          },
+          {
+            "brand": "IKEA",
+            "product_type": "tablecloth",
+            "category": "Kitchen",
+            "price": 6.99,
+            "variant_dimension": "Size",
+            "variant_options": []
+          },
+          {
+            "brand": "IKEA",
+            "product_type": "tablecloth",
+            "category": "Kitchen",
+            "price": 29.99,
+            "variant_dimension": "Size",
+            "variant_options": []
+          },
+          {
+            "brand": "IKEA",
+            "product_type": "table runner",
+            "category": "Kitchen",
+            "price": 9.99,
+            "variant_dimension": "Size",
+            "variant_options": []
+          },
+          {
+            "brand": "IKEA",
+            "product_type": "table runner",
+            "category": "Kitchen",
+            "price": 5.99,
+            "variant_dimension": "Size",
+            "variant_options": []
+          },
+          {
+            "brand": "IKEA",
+            "product_type": "tablecloth",
+            "category": "Kitchen",
+            "price": 19.99,
+            "variant_dimension": "Size",
+            "variant_options": []
+          },
+          {
+            "brand": "IKEA",
+            "product_type": "tablecloth",
+            "category": "Kitchen",
+            "price": 17.99,
+            "variant_dimension": "Size",
+            "variant_options": []
+          },
+          {
+            "brand": "IKEA",
+            "product_type": "tablecloth",
+            "category": "Kitchen",
+            "price": 17.99,
+            "variant_dimension": "Size",
+            "variant_options": []
+          },
+          {
+            "brand": "IKEA",
+            "product_type": "tablecloth",
+            "category": "Kitchen",
+            "price": 12.99,
+            "variant_dimension": "Size",
+            "variant_options": []
+          },
+          {
+            "brand": "IKEA",
+            "product_type": "tablecloth",
+            "category": "Kitchen",
+            "price": 19.99,
+            "variant_dimension": "Size",
+            "variant_options": []
+          },
+          {
+            "brand": "IKEA",
+            "product_type": "table runner",
+            "category": "Kitchen",
+            "price": 24.99,
+            "variant_dimension": "Size",
+            "variant_options": []
+          },
+          {
+            "brand": "IKEA",
+            "product_type": "table runner",
+            "category": "Kitchen",
+            "price": 4.99,
+            "variant_dimension": "Size",
+            "variant_options": []
+          },
+          {
+            "brand": "IKEA",
+            "product_type": "table runner",
+            "category": "Kitchen",
+            "price": 4.99,
+            "variant_dimension": "Size",
+            "variant_options": []
+          },
+          {
+            "brand": "IKEA",
+            "product_type": "tablecloth",
+            "category": "Kitchen",
+            "price": 17.99,
+            "variant_dimension": "Size",
+            "variant_options": []
+          }
+        ],
+        "addons": []
+      },
+      "dropped": []
+    },
+    {
+      "url": "https://theartifox.com/products/large-stand-walnut",
+      "role": "store",
+      "status": 200,
+      "title": "\n    \n      Monitor Stand & Desk Shelf - Walnut – ARTIFOX\n    \n  ",
+      "scraped_at": "2026-12-04T02:41:17Z",
+      "markdown_sha256": "86258769da43fb873299105c5851382aa1bf02a42c0cfd4c0d99d8828f9c027a",
+      "extracted": {
+        "store_name": "Artifox",
+        "products": [
+          {
+            "brand": "ARTIFOX",
+            "product_type": "large stand",
+            "category": "Home office",
+            "price": 390,
+            "variant_dimension": null,
+            "variant_options": []
+          },
+          {
+            "brand": "ARTIFOX",
+            "product_type": "desk",
+            "category": "Home office",
+            "price": 1790,
+            "variant_dimension": null,
+            "variant_options": []
+          },
+          {
+            "brand": "ARTIFOX",
+            "product_type": "table",
+            "category": "Home office",
+            "price": 2900,
+            "variant_dimension": null,
+            "variant_options": []
+          },
+          {
+            "brand": "ARTIFOX",
+            "product_type": "lift",
+            "category": "Home office",
+            "price": 390,
+            "variant_dimension": null,
+            "variant_options": []
+          },
+          {
+            "brand": "ARTIFOX",
+            "product_type": "form armchair",
+            "category": "Bedroom",
+            "price": 920,
+            "variant_dimension": null,
+            "variant_options": []
+          },
+          {
+            "brand": "ARTIFOX",
+            "product_type": "form swivel",
+            "category": "Bedroom",
+            "price": 815,
+            "variant_dimension": null,
+            "variant_options": []
+          },
+          {
+            "brand": "ARTIFOX",
+            "product_type": "form chair",
+            "category": "Bedroom",
+            "price": 710,
+            "variant_dimension": null,
+            "variant_options": []
+          },
+          {
+            "brand": "ARTIFOX",
+            "product_type": "form bar chair",
+            "category": "Bedroom",
+            "price": 440,
+            "variant_dimension": null,
+            "variant_options": []
+          },
+          {
+            "brand": "ARTIFOX",
+            "product_type": "tray",
+            "category": "Kitchen",
+            "price": 50,
+            "variant_dimension": null,
+            "variant_options": []
+          },
+          {
+            "brand": "ARTIFOX",
+            "product_type": "mini pegs",
+            "category": "Home office",
+            "price": 55,
+            "variant_dimension": null,
+            "variant_options": []
+          },
+          {
+            "brand": "ARTIFOX",
+            "product_type": "small stand",
+            "category": "Home office",
+            "price": 90,
+            "variant_dimension": null,
+            "variant_options": []
+          }
+        ],
+        "addons": []
+      },
+      "dropped": [
+        "addon Starting at $14/mo with Affirm 14"
+      ]
+    },
+    {
+      "url": "https://oakywood.shop/products/desk-shelf-dual-monitor-stand",
+      "role": "store",
+      "status": 200,
+      "title": "Desk Shelf - Dual Monitor Stand, Dual Monitor Riser | Oakywood.shop",
+      "scraped_at": "2026-12-04T02:41:19Z",
+      "markdown_sha256": "9254fea8ee0ac15e82b0bfb2d4b40baf679caca1e8752e0b53d9e1ca01023931",
+      "extracted": {
+        "store_name": "Oakywood",
+        "products": [
+          {
+            "brand": "Oakywood",
+            "product_type": "desk shelf",
+            "category": "Home office",
+            "price": 154,
+            "variant_dimension": "Color",
+            "variant_options": [
+              "Oak / Black",
+              "Oak / White",
+              "Light oak / Black",
+              "Light oak / White",
+              "Walnut / Black",
+              "Walnut / White",
+              "Black / Black",
+              "Black / White",
+              "Oak veneer / Black",
+              "Oak veneer / White",
+              "Walnut veneer / Black",
+              "Walnut veneer / White"
+            ]
+          }
+        ],
+        "addons": []
+      },
+      "dropped": [
+        "addon Large modular drawer 121",
+        "addon Small modular drawer 102",
+        "addon Laptop Mount for Desk Shelf 67",
+        "addon MagSafe iPhone Desk Shelf Mount 67",
+        "addon Vertical Laptop Mount for Desk Shelf 67"
+      ]
+    },
+    {
+      "url": "https://grovemade.com/product/wood-desk-shelf/",
+      "role": "store",
+      "status": 200,
+      "title": "\n       Wooden Dual Monitor Stand & Desk Shelf Riser | Grovemade® \n    ",
+      "scraped_at": "2026-12-04T02:41:27Z",
+      "markdown_sha256": "cb243c5a58a18a32853acb7e52ed7540da0f33d5648b28d55efe9da87c3e7788",
+      "extracted": {
+        "store_name": "Grovemade",
+        "products": [
+          {
+            "brand": "Grovemade",
+            "product_type": "desk shelf",
+            "category": "Home office",
+            "price": 220,
+            "variant_dimension": "Size",
+            "variant_options": [
+              "Small",
+              "Medium",
+              "Large",
+              "Extra Large"
+            ]
+          },
+          {
+            "brand": "Grovemade",
+            "product_type": "desk tray",
+            "category": "Home office",
+            "price": 190,
+            "variant_dimension": null,
+            "variant_options": []
+          },
+          {
+            "brand": "Grovemade",
+            "product_type": "surge protector",
+            "category": "Home office",
+            "price": 60,
+            "variant_dimension": null,
+            "variant_options": []
+          },
+          {
+            "brand": "Grovemade",
+            "product_type": "desk mounted power",
+            "category": "Home office",
+            "price": 80,
+            "variant_dimension": null,
+            "variant_options": []
+          },
+          {
+            "brand": "Grovemade",
+            "product_type": "monitor arm",
+            "category": "Home office",
+            "price": 130,
+            "variant_dimension": null,
+            "variant_options": []
+          },
+          {
+            "brand": "Grovemade",
+            "product_type": "laptop riser",
+            "category": "Home office",
+            "price": 200,
+            "variant_dimension": null,
+            "variant_options": []
+          },
+          {
+            "brand": "Grovemade",
+            "product_type": "wool felt desk pad",
+            "category": "Home office",
+            "price": 180,
+            "variant_dimension": null,
+            "variant_options": []
+          },
+          {
+            "brand": "Grovemade",
+            "product_type": "matte desk pad",
+            "category": "Home office",
+            "price": 70,
+            "variant_dimension": null,
+            "variant_options": []
+          }
+        ],
+        "addons": []
+      },
+      "dropped": [
+        "addon Desk Tray (Dark / Large) 190",
+        "addon Surge Protector 60",
+        "addon Desk Mounted Power 80",
+        "addon Monitor Arm 130",
+        "addon Wool Felt Desk Pad (Extra Large / Dark Grey) 180",
+        "addon Matte Desk Pad (Small / Black) 70"
+      ]
+    },
+    {
+      "url": "https://unwindsrq.com/price-menu/",
+      "role": "booking",
+      "status": 200,
+      "title": "Unwind Massage Price Menu",
+      "scraped_at": "2026-12-04T02:41:33Z",
+      "markdown_sha256": "8c508e49a9934433078fe33f95edd2d82a6484cac0ae5c0f662c6c4b99fc8599",
+      "extracted": {
+        "business_name": "Unwind SRQ",
+        "business_kind": "wellness center",
+        "services": [
+          {
+            "name": "Unwind Massage",
+            "minutes": 60,
+            "price": 119
+          },
+          {
+            "name": "Unwind Massage",
+            "minutes": 90,
+            "price": 169
+          },
+          {
+            "name": "Unwind Massage",
+            "minutes": 120,
+            "price": 219
+          },
+          {
+            "name": "Facial Massage",
+            "minutes": 120,
+            "price": 238
+          },
+          {
+            "name": "Foot Massage Ritual",
+            "minutes": 45,
+            "price": 89
+          },
+          {
+            "name": "Neuromuscular Treatment",
+            "minutes": 90,
+            "price": 238
+          },
+          {
+            "name": "Couples Massage",
+            "minutes": 120,
+            "price": 438
+          },
+          {
+            "name": "Tandem Massage",
+            "minutes": 90,
+            "price": 349
+          },
+          {
+            "name": "Custom Unwind Yoga",
+            "minutes": 90,
+            "price": 169
+          },
+          {
+            "name": "Soundbath",
+            "minutes": 60,
+            "price": 179
+          },
+          {
+            "name": "Unwind Massage",
+            "minutes": 60,
+            "price": 179
+          },
+          {
+            "name": "Unwind Massage",
+            "minutes": 90,
+            "price": 209
+          },
+          {
+            "name": "Unwind Massage",
+            "minutes": 120,
+            "price": 259
+          }
+        ]
+      },
+      "dropped": [
+        "service Facial Massage 119",
+        "service Facial Massage 169",
+        "service Neuromuscular Treatment 179",
+        "service Couples Massage 238",
+        "service Couples Massage 338",
+        "service Tandem Massage 259",
+        "service Massage and Yoga Combo 199",
+        "service Custom Unwind Yoga 119",
+        "service Deep Dive Consultation 179"
+      ]
+    },
+    {
+      "url": "https://in1peace.massagetherapy.com/services-and-rates",
+      "role": "booking",
+      "status": 200,
+      "title": "Services And Rates",
+      "scraped_at": "2026-12-04T02:42:10Z",
+      "markdown_sha256": "66a756113df2dbf7cbba128ef14407adacef4201f49c373d4ee06bbaa23cc7e7",
+      "extracted": {
+        "business_name": "In1Peace Massage and Bodywork",
+        "business_kind": "massage therapy",
+        "services": [
+          {
+            "name": "Barefoot Massage (Ashiatsu)",
+            "minutes": 90,
+            "price": 140
+          },
+          {
+            "name": "Barefoot Massage (Ashiatsu)",
+            "minutes": 60,
+            "price": 110
+          },
+          {
+            "name": "Barefoot Massage (Ashiatsu)",
+            "minutes": 30,
+            "price": 80
+          },
+          {
+            "name": "Deep Tissue Massage",
+            "minutes": 90,
+            "price": 175
+          },
+          {
+            "name": "Deep Tissue Massage",
+            "minutes": 60,
+            "price": 145
+          },
+          {
+            "name": "Deep Tissue Massage",
+            "minutes": 30,
+            "price": 115
+          },
+          {
+            "name": "Hot Ashi Massage",
+            "minutes": 30,
+            "price": 70
+          },
+          {
+            "name": "Hot Ashi Massage",
+            "minutes": 60,
+            "price": 100
+          },
+          {
+            "name": "Hot Ashi Massage",
+            "minutes": 90,
+            "price": 130
+          },
+          {
+            "name": "Hot Stone Therapy",
+            "minutes": 90,
+            "price": 130
+          },
+          {
+            "name": "Hot Stone Therapy",
+            "minutes": 60,
+            "price": 100
+          },
+          {
+            "name": "Peace Out Massage",
+            "minutes": 60,
+            "price": 115
+          },
+          {
+            "name": "Peace Out Massage",
+            "minutes": 90,
+            "price": 145
+          },
+          {
+            "name": "Pre-Natal/Pregnancy Massage",
+            "minutes": 60,
+            "price": 95
+          },
+          {
+            "name": "Reiki Energy Session",
+            "minutes": 30,
+            "price": 30
+          },
+          {
+            "name": "Reiki Energy Session",
+            "minutes": 60,
+            "price": 60
+          },
+          {
+            "name": "Swedish Massage",
+            "minutes": 60,
+            "price": 90
+          },
+          {
+            "name": "Swedish Massage",
+            "minutes": 90,
+            "price": 120
+          },
+          {
+            "name": "Swedish Massage",
+            "minutes": 30,
+            "price": 60
+          }
+        ]
+      },
+      "dropped": [
+        "service Xtra Assistance for Disability 20"
+      ]
+    },
+    {
+      "url": "https://thehaven.studio/massage-therapy/",
+      "role": "booking",
+      "status": 200,
+      "title": "Tupelo Massage Pricing + Booking – Haven Studio",
+      "scraped_at": "2026-12-04T02:42:15Z",
+      "markdown_sha256": "a7317dc568f455e095d645b72bc00b0dac106d6769a27f6cfbe67413137aeaf6",
+      "extracted": {
+        "business_name": "Tupelo Wellness Massage",
+        "business_kind": "massage therapy",
+        "services": [
+          {
+            "name": "60 Minute Custom Massage",
+            "minutes": 60,
+            "price": 80
+          },
+          {
+            "name": "90 Minute Custom Massage",
+            "minutes": 90,
+            "price": 130
+          }
+        ]
+      },
+      "dropped": []
+    },
+    {
+      "url": "https://www.irobot.com/en_US/roomba.html",
+      "role": "maker",
+      "status": 200,
+      "title": "Roomba® Robot Vacuum Cleaners | iRobot®",
+      "scraped_at": "2026-12-04T02:42:17Z",
+      "markdown_sha256": "45a1a81c3a4c81afa7e1e21be4f86f47289f508315859551ceeba42553d71c01",
+      "extracted": {
+        "maker": "iRobot",
+        "product_type": "robot vacuum",
+        "models": [
+          "Roomba® Max 775 Combo Robot + AutoWash™ Dock",
+          "Roomba® Max 715 Vac Robot + AutoEmpty™ Dock",
+          "Roomba® Plus 515 Combo robot + AutoWash™ dock",
+          "Roomba® Plus 415 Combo robot + AutoWash™ dock",
+          "Roomba® 205 DustCompactor™ Combo Robot",
+          "Roomba® 105 Combo Robot + AutoEmpty™ Dock",
+          "Roomba® 105 Vac Robot + AutoEmpty™ Dock",
+          "Roomba Combo® 10 Max robot + AutoWash™ dock",
+          "Roomba® Max 875 Combo robot + AutoWash™ dock",
+          "Roomba® Plus 575 Combo robot + AutoWash™ dock",
+          "Roomba® Plus 678 Combo robot + AutoWash™ dock"
+        ]
+      },
+      "dropped": []
+    },
+    {
+      "url": "https://www.breville.com/us/en/products/espresso.html",
+      "role": "maker",
+      "status": 200,
+      "title": "Home Espresso Coffee Machines - Automatic & Manual | Breville",
+      "scraped_at": "2026-12-04T02:42:19Z",
+      "markdown_sha256": "269a5f6eac942d2bebd0fae3d4bc4733bfcad407728de044d6b563692e27d546",
+      "extracted": {
+        "maker": "Breville",
+        "product_type": "espresso machines",
+        "models": [
+          "the Barista Express®",
+          "the Oracle® Jet",
+          "the Barista Express® Impress",
+          "the Oracle® Dual Boiler",
+          "the Barista Touch™ Impress",
+          "the Barista Touch™",
+          "the Bambino® Plus",
+          "the Bambino®",
+          "Baratza Encore™ ESP x the Bambino® Plus",
+          "the Barista Pro™",
+          "the Dual Boiler™",
+          "the Dynamic Duo™",
+          "the Milk Cafe™"
+        ]
+      },
+      "dropped": []
+    },
+    {
+      "url": "https://www.dyson.com/vacuum-cleaners/cordless",
+      "role": "maker",
+      "status": 200,
+      "title": "Dyson cordless vacuums | Powerful cleaning for every home",
+      "scraped_at": "2026-12-04T02:42:25Z",
+      "markdown_sha256": "5f1b1254fe8637502566f97db5dae527defea660eb3283729483f0694201c5e3",
+      "extracted": {
+        "maker": "Dyson",
+        "product_type": "cordless vacuum",
+        "models": [
+          "Dyson V12 Detect™ Slim",
+          "Dyson V8 Cyclone + Car Cleaning Kit",
+          "Dyson V16 Piston Animal Submarine™ cordless wet and dry vacuum",
+          "Dyson V16 Piston Animal cordless vacuum + FloorDok™",
+          "Dyson V16 Piston Animal cordless vacuum",
+          "Dyson V15 Detect™",
+          "Dyson V15 Detect™ Absolute cordless vacuum + Car cleaning kit",
+          "Dyson PencilVac Fluffycones",
+          "Dyson V10 Konical™ vacuum cleaner + Auto-empty Dok™",
+          "Dyson V12 Detect™ Slim",
+          "Dyson V10 Konical™",
+          "Dyson V8 Cyclone",
+          "Dyson V9 Motorbar™ cordless vacuum"
+        ]
+      },
+      "dropped": []
+    }
+  ],
+  "failed": []
+}

@@ -72,6 +72,8 @@ INKLING_SERVE_FLAVOR = "rtx-pro-6000"
 INKLING_WHITECIRCLE_RECIPE = "mference_assistant/recipes/whitecircle-final-reply.yaml"
 INKLING_GRADER_ROWS = "data/rows-grader.jsonl"
 WHITECIRCLE_FLAVOR = "cpu-upgrade"
+# The inkling-eval suites that score a committed task file, as (split whose settings apply, file under the overlay).
+INKLING_TASK_SUITES = {"firecrawl": ("eval-errands", "mference_assistant/sources/eval-firecrawl/eval_firecrawl.jsonl")}
 JOBS = (
     "eval",
     "sft",
@@ -144,7 +146,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--suites",
         default="eval,eval-errands,general",
-        help="inkling-eval: the held-out splits and 'general' (lm-eval) to score (default: %(default)s).",
+        help="inkling-eval: the held-out splits, 'firecrawl' (the real-page errands slice) and 'general' (lm-eval) to "
+        "score (default: %(default)s).",
     )
     parser.add_argument(
         "--generate-arg",
@@ -318,10 +321,12 @@ def _inkling_jobs(args: argparse.Namespace, stage: str, out: str, label: str) ->
                 f"{out}/general --log_samples --gen_kwargs {INKLING_GENERAL_GEN_KWARGS})"
             )
         else:
+            split, tasks = INKLING_TASK_SUITES.get(suite, (suite, None))
+            source = f"--split {shlex.quote(split)}" + (f" --tasks /overlay/{tasks}" if tasks else "")
             steps.append(
                 f"[ -e {out}/{suite}/report.json ] || {env} python3 "
                 f"/overlay/scripts/environments/mference_assistant/evaluate_assistant.py --base-url "
-                f"http://127.0.0.1:8000/v1 --model {model} --out {out}/{suite} --split {shlex.quote(suite)} "
+                f"http://127.0.0.1:8000/v1 --model {model} --out {out}/{suite} {source} "
                 f"--seeds {args.seeds} --workers 32 --save-episodes {sampling} {wait}"
             )
     # Each suite runs unless scored; the first that fails ends the job rather than the next waiting on a dead server.

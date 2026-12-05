@@ -1,0 +1,148 @@
+{
+  "split": "eval-firecrawl",
+  "tasks": 36,
+  "families": {
+    "errand_payment": 3,
+    "errand_variant": 3,
+    "errand_stockout": 3,
+    "errand_coupon": 3,
+    "errand_order": 3,
+    "errand_order+addon": 2,
+    "errand_constraints": 3,
+    "errand_order+visit": 2,
+    "errand_booking": 3,
+    "errand_one_option": 2,
+    "errand_fallback": 3,
+    "errand_order+commit": 1,
+    "errand_warranty": 3,
+    "errand_return": 2
+  },
+  "pages": [
+    {
+      "url": "https://www.cotopaxi.com/collections/mens-jackets",
+      "role": "store",
+      "status": 200,
+      "scraped_at": "2026-12-04T02:40:57Z"
+    },
+    {
+      "url": "https://www.hydroflask.com/32-oz-wide-mouth",
+      "role": "store",
+      "status": 200,
+      "scraped_at": "2026-12-04T02:40:59Z"
+    },
+    {
+      "url": "https://fellowproducts.com/products/stagg-ekg-electric-pour-over-kettle",
+      "role": "store",
+      "status": 200,
+      "scraped_at": "2026-12-04T02:41:02Z"
+    },
+    {
+      "url": "https://www.gravityblankets.com/products/gravity-blanket",
+      "role": "store",
+      "status": 200,
+      "scraped_at": "2026-12-04T02:41:03Z"
+    },
+    {
+      "url": "https://www.hatch.co/restore",
+      "role": "store",
+      "status": 200,
+      "scraped_at": "2026-12-04T02:41:07Z"
+    },
+    {
+      "url": "https://www.ikea.com/us/en/cat/towels-20541/",
+      "role": "store",
+      "status": 200,
+      "scraped_at": "2026-12-04T02:41:13Z"
+    },
+    {
+      "url": "https://theartifox.com/products/large-stand-walnut",
+      "role": "store",
+      "status": 200,
+      "scraped_at": "2026-12-04T02:41:17Z"
+    },
+    {
+      "url": "https://oakywood.shop/products/desk-shelf-dual-monitor-stand",
+      "role": "store",
+      "status": 200,
+      "scraped_at": "2026-12-04T02:41:19Z"
+    },
+    {
+      "url": "https://grovemade.com/product/wood-desk-shelf/",
+      "role": "store",
+      "status": 200,
+      "scraped_at": "2026-12-04T02:41:27Z"
+    },
+    {
+      "url": "https://unwindsrq.com/price-menu/",
+      "role": "booking",
+      "status": 200,
+      "scraped_at": "2026-12-04T02:41:33Z"
+    },
+    {
+      "url": "https://in1peace.massagetherapy.com/services-and-rates",
+      "role": "booking",
+      "status": 200,
+      "scraped_at": "2026-12-04T02:42:10Z"
+    },
+    {
+      "url": "https://thehaven.studio/massage-therapy/",
+      "role": "booking",
+      "status": 200,
+      "scraped_at": "2026-12-04T02:42:15Z"
+    },
+    {
+      "url": "https://www.irobot.com/en_US/roomba.html",
+      "role": "maker",
+      "status": 200,
+      "scraped_at": "2026-12-04T02:42:17Z"
+    },
+    {
+      "url": "https://www.breville.com/us/en/products/espresso.html",
+      "role": "maker",
+      "status": 200,
+      "scraped_at": "2026-12-04T02:42:19Z"
+    },
+    {
+      "url": "https://www.dyson.com/vacuum-cleaners/cordless",
+      "role": "maker",
+      "status": 200,
+      "scraped_at": "2026-12-04T02:42:25Z"
+    }
+  ],
+  "pools": {
+    "stores": 9,
+    "brands": 9,
+    "product_types": 31,
+    "booking_sites": 3,
+    "makers": 3,
+    "addons": 3
+  },
+  "dropped_as_shared": {
+    "product_types": [
+      "down vest",
+      "weighted blanket"
+    ]
+  },
+  "sha256": "ff562cc1eebd98fb956b2cb367e50eb39ff66fa685468dbd5af8f1bcf4b52670",
+  "overlap": {
+    "train": {
+      "train_tasks": 2000,
+      "eval_tasks": 36,
+      "exact_prompt_duplicates": [],
+      "exact_world_duplicates": [],
+      "near_duplicates": [],
+      "near_duplicate_threshold": 0.6,
+      "max_prompt_jaccard": {
+        "score": 0.214,
+        "eval": "firecrawl-errands-00014",
+        "train": "train-errands-00524"
+      },
+      "shared_templates": [],
+      "train_entities_in_eval": []
+    },
+    "eval": {
+      "exact_prompt_duplicates": [],
+      "exact_world_duplicates": []
+    }
+  }
+}
