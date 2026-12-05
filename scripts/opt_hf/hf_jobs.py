@@ -78,10 +78,11 @@ def _tests_script(commands: list[str], results: str) -> str:
     return f"mkdir -p {results}; " + "; ".join(steps)
 
 
-def _profile_script(measures: int, profile_args: str, results: str) -> str:
+def _profile_script(measures: int, profile_args: str, timeline: bool, results: str) -> str:
     """Per row, ``measures`` cold ``compare.py measure`` launches (the first one warms the host), then one in-process
-    profile of the bake's stages (profile_bake.py) on the rows' shared tokenizer."""
-    steps = [f"mkdir -p {results}"]
+    profile of the bake's stages (profile_bake.py) on the rows' shared tokenizer, and with ``timeline`` the 16-worker
+    tokenize map's timeline."""
+    steps = [f"mkdir -p {results}", f"lscpu -e > {results}/lscpu.txt"]
     for row in ROWS:
         for repeat in range(1, measures + 1):
             out = f"{SCRATCH}/measure/{row}/{repeat}"
@@ -107,6 +108,12 @@ def _profile_script(measures: int, profile_args: str, results: str) -> str:
         f"> {results}/profile.log 2>&1; "
         f"tail -40 {results}/profile.log )",
     ]
+    if timeline:
+        steps.append(
+            f"( TOKENIZERS_PARALLELISM=false python scripts/opt_hf/profile_bake.py --timeline --sample "
+            f'{SCRATCH}/sample.parquet --model-dir "$MODEL_DIR" --out {results}/timeline '
+            f"> {results}/timeline.log 2>&1; tail -30 {results}/timeline.log )"
+        )
     return " && ".join(steps)
 
 
@@ -152,6 +159,7 @@ def main() -> None:
     parser.add_argument("--base", default="", help="compare: the base commit, by default submission.yaml's")
     parser.add_argument("--measures", type=int, default=2, help="profile: cold measure launches per row")
     parser.add_argument("--profile-args", default="", help="profile: flags for profile_bake.py, e.g. --encode-only")
+    parser.add_argument("--timeline", action="store_true", help="profile: also the 16-worker map's timeline")
     parser.add_argument("--tests", default="", help="shell commands separated by ';'")
     parser.add_argument("--timeout", default="")
     parser.add_argument("--bucket", default="LordNeel/halo-runs")
@@ -170,7 +178,7 @@ def main() -> None:
     if args.stage == "tests":
         script = _tests_script([c.strip() for c in args.tests.split(";") if c.strip()], results)
     elif args.stage == "profile":
-        script = _profile_script(args.measures, args.profile_args, results)
+        script = _profile_script(args.measures, args.profile_args, args.timeline, results)
     else:
         script = _compare_script(args.row, args.repeats, args.base or _base_commit(), results)
     timeout = args.timeout or ("1h" if args.stage != "compare" else "2h")

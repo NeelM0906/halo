@@ -1,7 +1,8 @@
 """Where the packed raw-text bake of the CPU reference rows spends its time, in one process over the first rows of the
-pinned sample: a cProfile of each stage (tokenize map, rejected-row filter, pack, write), and the encode rate of the
-row map's per-row tokenizer call beside batched calls of the same tokenizer, whose ids it checks are identical. Writes
-``profile.json`` and one ``<stage>.txt`` per stage to ``--out``.
+pinned sample: a cProfile of each stage (tokenize map, pack, write), and the encode rate of the row map's tokenizer
+call beside other calls of the same tokenizer, whose ids it checks are identical. ``--timeline`` instead runs the whole
+sample's tokenize map on the row's 16 pinned workers and records every batch each worker maps, with a cProfile of the
+main process. Writes ``profile.json`` (or ``timeline.json``) and one ``<stage>.txt`` per stage to ``--out``.
 
     python scripts/opt_hf/profile_bake.py --sample <sample.parquet> --model-dir <tokenizer snapshot> --out <dir>
 """
@@ -24,6 +25,7 @@ import tokenizers
 from tokenizers import Tokenizer
 from tokenizers.models import BPE
 
+import halo.data.preprocessed.tokenization as tokenization
 from halo.configs.parser import HaloArgumentParser
 from halo.data.pipeline.coordinated_map import coordinated_pack, scratch_dataset_maps
 from halo.data.preprocessed.metadata import PreprocessingConfig
@@ -32,9 +34,12 @@ from halo.data.preprocessed.tokenization import tokenize_dataset
 
 CONFIG = "scripts/benchmarks/reference/configs/preparation-fineweb-edu.yaml"
 STAT_LINES = 45
+WORKERS = 16
 
 
-def _parse(sample: str, model_dir: str, output: str) -> tuple[PrepareDatasetArguments, PreprocessingConfig]:
+def _parse(
+    sample: str, model_dir: str, output: str, num_proc: int = 1
+) -> tuple[PrepareDatasetArguments, PreprocessingConfig]:
     text = Path(CONFIG).read_text()
     for name, value in {"REF_DATA": sample, "REF_MODEL_DIR": model_dir, "REF_OUTPUT_DIR": output}.items():
         text = text.replace(f"${{{name}}}", value)
@@ -42,7 +47,7 @@ def _parse(sample: str, model_dir: str, output: str) -> tuple[PrepareDatasetArgu
     rendered.parent.mkdir(parents=True, exist_ok=True)
     rendered.write_text(text)
     parser = HaloArgumentParser((PrepareDatasetArguments, PreprocessingConfig))
-    return parser.parse_dict(parser.load_values([str(rendered)]) | {"num_proc": 1})
+    return parser.parse_dict(parser.load_values([str(rendered)]) | {"num_proc": num_proc})
 
 
 def _profiled(name: str, out: Path, work):
@@ -83,50 +88,129 @@ def _with_bpe_cache(backend: Tokenizer, capacity: int) -> Tokenizer:
     return copy
 
 
-def _encode_rates(tokenizer, texts: list[str]) -> dict:
-    """Tokens per second of the row map's own call and of batched calls over ``texts``, one thread each and each on a
-    cold copy of the tokenizer; every way must give the row map's ids."""
+def _encode_rates(tokenizer, texts: list[str], rounds: int) -> dict:
+    """Seconds of each way to encode ``texts`` on one thread, each on a cold copy of the tokenizer, in ``rounds``
+    interleaved rounds; every way must give the row map's ids. Then what turning the ids into the map's output costs."""
+    eos = tokenizer.eos_token_id
+    # Each way: what it encodes with, built from a cold copy outside the clock, and the call that is timed.
     ways = {
-        "per_row_call": lambda t: [t(x, add_special_tokens=False, truncation=False)["input_ids"] for x in texts],
-        "batched_call": lambda t: t(texts, add_special_tokens=False, truncation=False)["input_ids"],
-        "backend_encode_batch": lambda t: [
-            e.ids for e in t.backend_tokenizer.encode_batch(texts, add_special_tokens=False)
-        ],
-        "backend_encode_batch_fast": lambda t: [
-            e.ids for e in t.backend_tokenizer.encode_batch_fast(texts, add_special_tokens=False)
-        ],
-        "backend_encode_per_row": lambda t: [
-            t.backend_tokenizer.encode(x, add_special_tokens=False).ids for x in texts
-        ],
+        "hf_batched_call": (
+            lambda t: t,
+            lambda t: t(texts, add_special_tokens=False, truncation=False)["input_ids"],
+        ),
+        "backend_encode_batch": (
+            lambda t: t.backend_tokenizer,
+            lambda b: [e.ids for e in b.encode_batch(texts, add_special_tokens=False)],
+        ),
+        "backend_encode_batch_fast": (
+            lambda t: t.backend_tokenizer,
+            lambda b: [e.ids for e in b.encode_batch_fast(texts, add_special_tokens=False)],
+        ),
+        "cache_100k_encode_batch_fast": (
+            lambda t: _with_bpe_cache(t.backend_tokenizer, 100_000),
+            lambda b: [e.ids for e in b.encode_batch_fast(texts, add_special_tokens=False)],
+        ),
     }
-    rates, reference = {"tokenizers": tokenizers.__version__}, None
-    for name, way in ways.items():
-        copy = _fresh(tokenizer)
-        began = time.perf_counter()
-        ids = way(copy)
-        seconds = time.perf_counter() - began
-        reference = ids if reference is None else reference
-        tokens = sum(map(len, ids))
-        rates[name] = {
-            "seconds": round(seconds, 3),
-            "tokens_per_second": round(tokens / seconds),
-            "same_ids": ids == reference,
-        }
-    for capacity in (100_000, 1_000_000):
-        backend = _with_bpe_cache(_fresh(tokenizer).backend_tokenizer, capacity)
-        began = time.perf_counter()
-        ids = [e.ids for e in backend.encode_batch_fast(texts, add_special_tokens=False)]
-        seconds = time.perf_counter() - began
-        rates[f"encode_batch_fast_cache_{capacity}"] = {
-            "seconds": round(seconds, 3),
-            "tokens_per_second": round(sum(map(len, ids)) / seconds),
-            "same_ids": ids == reference,
-        }
-    # What the map's Arrow writer pays to turn the row map's Python lists into a column.
+    seconds, reference = {name: [] for name in ways}, None
+    same = dict.fromkeys(ways, True)
+    for _ in range(rounds):
+        for name, (prepare, way) in ways.items():
+            encoder = prepare(_fresh(tokenizer))
+            began = time.perf_counter()
+            ids = way(encoder)
+            seconds[name].append(round(time.perf_counter() - began, 3))
+            reference = ids if reference is None else reference
+            same[name] &= ids == reference
+    tokens = sum(map(len, reference))
+    rates = {
+        "tokenizers": tokenizers.__version__,
+        "documents": len(texts),
+        "tokens": tokens,
+        "ways": {
+            name: {"seconds": times, "best_tokens_per_second": round(tokens / min(times)), "same_ids": same[name]}
+            for name, times in seconds.items()
+        },
+    }
     began = time.perf_counter()
-    pa.array(reference, type=pa.list_(pa.int32()))
-    rates["arrow_from_lists_s"] = round(time.perf_counter() - began, 3)
+    with_eos = [ids + [eos] for ids in reference]
+    rates["append_eos_s"] = round(time.perf_counter() - began, 3)
+    began = time.perf_counter()
+    masks = [[1] * len(ids) for ids in with_eos]
+    rates["attention_mask_lists_s"] = round(time.perf_counter() - began, 3)
+    began = time.perf_counter()
+    pa.array(with_eos, type=pa.list_(pa.int32()))
+    rates["arrow_input_ids_s"] = round(time.perf_counter() - began, 3)
+    began = time.perf_counter()
+    pa.array(masks, type=pa.list_(pa.int8()))
+    rates["arrow_attention_mask_s"] = round(time.perf_counter() - began, 3)
     return rates
+
+
+def _timed_processor(build, log_dir: str):
+    """``build`` with its batch map wrapped to append each batch's pid, start, end, rows and output tokens to
+    ``log_dir/<pid>.jsonl``."""
+
+    def build_timed(*args, **kwargs):
+        process_batch = build(*args, **kwargs)
+
+        def timed_batch(batch):
+            began = time.time()
+            out = process_batch(batch)
+            ended = time.time()
+            rows = len(next(iter(batch.values())))
+            with open(os.path.join(log_dir, f"{os.getpid()}.jsonl"), "a") as log:
+                log.write(json.dumps([began, ended, rows, sum(map(len, out["input_ids"]))]) + "\n")
+            return out
+
+        return timed_batch
+
+    return build_timed
+
+
+def _timeline(prepare_args, config: PreprocessingConfig, work: Path, out: Path) -> dict:
+    """The whole sample's tokenize map on ``WORKERS`` workers pinned to the first ``WORKERS`` CPUs, as the row runs
+    it: per worker, when its first batch began and its last ended relative to the map's start, the seconds inside the
+    batch map and between batches, and its tokens; with a cProfile of the main process."""
+    cpus = sorted(os.sched_getaffinity(0))[:WORKERS]
+    for thread in os.listdir("/proc/self/task"):
+        os.sched_setaffinity(int(thread), cpus)
+    log_dir = work / "timeline"
+    log_dir.mkdir()
+    tokenizer = load_tokenizer(config)
+    began = time.time()
+    dataset = load_input_dataset(prepare_args)["train"]
+    loaded = time.time()
+    tokenization.build_text_row_processor = _timed_processor(tokenization.build_text_row_processor, str(log_dir))
+    with scratch_dataset_maps(str(work / "maps")):
+        map_began = time.time()
+        tokenized, map_seconds = _profiled("timeline_main", out, lambda: tokenize_dataset(dataset, tokenizer, config))
+        map_ended = time.time()
+    workers = []
+    for path in sorted(log_dir.iterdir()):
+        batches = sorted(json.loads(line) for line in path.read_text().splitlines())
+        inside = sum(end - start for start, end, _, _ in batches)
+        span = batches[-1][1] - batches[0][0]
+        workers.append(
+            {
+                "pid": int(path.stem),
+                "batches": len(batches),
+                "rows": sum(b[2] for b in batches),
+                "tokens": sum(b[3] for b in batches),
+                "first_batch_start_s": round(batches[0][0] - map_began, 3),
+                "last_batch_end_s": round(batches[-1][1] - map_began, 3),
+                "inside_map_fn_s": round(inside, 3),
+                "between_batches_s": round(span - inside, 3),
+                "batch_seconds": [round(end - start, 3) for start, end, _, _ in batches],
+            }
+        )
+    return {
+        "cpus": cpus,
+        "load_dataset_s": round(loaded - began, 3),
+        "map_s": map_seconds,
+        "map_wall_s": round(map_ended - map_began, 3),
+        "rows_out": len(tokenized),
+        "workers": workers,
+    }
 
 
 def _profile_stages(dataset, tokenizer, config: PreprocessingConfig, work: Path, out: Path) -> dict:
@@ -159,12 +243,22 @@ def main() -> None:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--rows", type=int, default=20_000)
     parser.add_argument("--encode-rows", type=int, default=5_000)
+    parser.add_argument("--encode-rounds", type=int, default=3)
     parser.add_argument("--encode-only", action="store_true", help="skip the stage profiles")
+    parser.add_argument("--timeline", action="store_true", help="only the 16-worker map's timeline")
     args = parser.parse_args()
     if os.environ.get("TOKENIZERS_PARALLELISM") != "false":
         raise SystemExit("set TOKENIZERS_PARALLELISM=false: the rates compare one thread each")
     args.out.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="profile-bake-"))
+    if args.timeline:
+        prepare_args, config = _parse(args.sample, args.model_dir, str(work), num_proc=WORKERS)
+        result = _timeline(prepare_args, config, work, args.out)
+        (args.out / "timeline.json").write_text(json.dumps(result, indent=1) + "\n")
+        print(json.dumps({k: v for k, v in result.items() if k != "workers"}, indent=1))
+        for worker in result["workers"]:
+            print(json.dumps({k: v for k, v in worker.items() if k != "batch_seconds"}))
+        return
     prepare_args, config = _parse(args.sample, args.model_dir, str(work))
 
     tokenizer, load_s = _profiled("load_tokenizer", args.out, lambda: load_tokenizer(config))
@@ -174,7 +268,8 @@ def main() -> None:
         result |= _profile_stages(
             dataset.select(range(min(args.rows, len(dataset)))), tokenizer, config, work, args.out
         )
-    result["encode"] = _encode_rates(tokenizer, list(dataset.select(range(args.encode_rows))["text"]))
+    texts = list(dataset.select(range(args.encode_rows))["text"])
+    result["encode"] = _encode_rates(tokenizer, texts, args.encode_rounds)
     (args.out / "profile.json").write_text(json.dumps(result, indent=1) + "\n")
     print(json.dumps(result, indent=1))
 
