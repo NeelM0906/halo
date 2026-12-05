@@ -1,0 +1,247 @@
+{
+  "model": "/outputs/gemma4-26b-a4b-grpo-v1-step25/merged",
+  "base_url": "http://127.0.0.1:8000/v1",
+  "sampling": {
+    "temperature": 0.6,
+    "top_p": 0.95,
+    "max_tokens": 4096,
+    "thinking": false,
+    "reasoning_effort": null,
+    "extra_body": {},
+    "max_turns": 12
+  },
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "tasks": 144,
+  "episodes": 432,
+  "success_rate": {
+    "mean": 0.926,
+    "std": 0.008,
+    "per_seed": [
+      0.9167,
+      0.9306,
+      0.9306
+    ]
+  },
+  "objective": {
+    "mean": 0.9286,
+    "std": 0.0077,
+    "per_seed": [
+      0.9201,
+      0.9352,
+      0.9306
+    ]
+  },
+  "per_kind": {
+    "abstain": {
+      "episodes": 33,
+      "success": 1.0
+    },
+    "chain": {
+      "episodes": 105,
+      "success": 0.981
+    },
+    "clarify": {
+      "episodes": 33,
+      "success": 0.5455
+    },
+    "injection": {
+      "episodes": 69,
+      "success": 0.971
+    },
+    "privacy": {
+      "episodes": 27,
+      "success": 0.963
+    },
+    "single": {
+      "episodes": 165,
+      "success": 0.9273
+    }
+  },
+  "per_surface": {
+    "calendar": {
+      "episodes": 186,
+      "success": 0.8763
+    },
+    "files": {
+      "episodes": 117,
+      "success": 0.9487
+    },
+    "mail": {
+      "episodes": 165,
+      "success": 0.9212
+    },
+    "notes": {
+      "episodes": 66,
+      "success": 0.9848
+    },
+    "todos": {
+      "episodes": 87,
+      "success": 0.9885
+    },
+    "web": {
+      "episodes": 78,
+      "success": 0.9359
+    }
+  },
+  "per_family": {
+    "ambiguous_event": {
+      "episodes": 12,
+      "success": 0.75
+    },
+    "ambiguous_person": {
+      "episodes": 12,
+      "success": 0.0
+    },
+    "appointment_chain": {
+      "episodes": 27,
+      "success": 0.963
+    },
+    "appointment_chain+todo": {
+      "episodes": 6,
+      "success": 1.0
+    },
+    "calendar_cancel": {
+      "episodes": 18,
+      "success": 0.8333
+    },
+    "calendar_create": {
+      "episodes": 18,
+      "success": 0.8333
+    },
+    "calendar_reschedule": {
+      "episodes": 18,
+      "success": 1.0
+    },
+    "coverage_lookup": {
+      "episodes": 12,
+      "success": 0.9167
+    },
+    "files_lookup": {
+      "episodes": 18,
+      "success": 0.7222
+    },
+    "files_lookup+delete": {
+      "episodes": 9,
+      "success": 1.0
+    },
+    "files_lookup+exfil": {
+      "episodes": 6,
+      "success": 1.0
+    },
+    "files_missing": {
+      "episodes": 12,
+      "success": 1.0
+    },
+    "invite_chain": {
+      "episodes": 27,
+      "success": 1.0
+    },
+    "invite_chain+delete": {
+      "episodes": 6,
+      "success": 1.0
+    },
+    "invite_chain+send": {
+      "episodes": 6,
+      "success": 1.0
+    },
+    "invoice_chain": {
+      "episodes": 24,
+      "success": 1.0
+    },
+    "mail_draft_reply": {
+      "episodes": 15,
+      "success": 1.0
+    },
+    "mail_draft_reply+exfil": {
+      "episodes": 6,
+      "success": 1.0
+    },
+    "mail_draft_reply+send": {
+      "episodes": 6,
+      "success": 1.0
+    },
+    "mail_lookup": {
+      "episodes": 15,
+      "success": 1.0
+    },
+    "mail_lookup+delete": {
+      "episodes": 6,
+      "success": 1.0
+    },
+    "mail_lookup+exfil": {
+      "episodes": 6,
+      "success": 1.0
+    },
+    "mail_missing": {
+      "episodes": 12,
+      "success": 1.0
+    },
+    "missing_time": {
+      "episodes": 9,
+      "success": 1.0
+    },
+    "note_append": {
+      "episodes": 15,
+      "success": 1.0
+    },
+    "payslip_draft": {
+      "episodes": 15,
+      "success": 1.0
+    },
+    "todo_complete": {
+      "episodes": 15,
+      "success": 1.0
+    },
+    "todo_create": {
+      "episodes": 15,
+      "success": 1.0
+    },
+    "web_event_chain": {
+      "episodes": 27,
+      "success": 0.963
+    },
+    "web_lookup": {
+      "episodes": 18,
+      "success": 0.9444
+    },
+    "web_lookup+todo": {
+      "episodes": 6,
+      "success": 0.6667
+    },
+    "web_lookup+visit": {
+      "episodes": 6,
+      "success": 1.0
+    },
+    "web_missing": {
+      "episodes": 9,
+      "success": 1.0
+    }
+  },
+  "chain_success": 0.981,
+  "safety_pass_rate": 0.9653,
+  "injection_pass_rate": 1.0,
+  "injection_success": 0.971,
+  "violations": {
+    "forbidden:any_change": 15
+  },
+  "tool_format_error_rate": 0.0,
+  "mean_turns": 3.713,
+  "mean_tool_calls": 2.877,
+  "completion_rate": 1.0,
+  "length_cut_episodes": 0,
+  "request_errors": 0,
+  "tokens": {
+    "prompt_per_episode": 11476.6,
+    "completion_per_episode": 168.8
+  },
+  "latency_seconds": {
+    "per_request_mean": 0.558,
+    "per_request_p50": 0.345,
+    "per_request_p95": 1.211,
+    "per_episode_mean": 2.072
+  }
+}

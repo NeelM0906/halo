@@ -92,7 +92,7 @@ use_chunked_grpo_logprobs: true    # 262k vocabulary; the sweep applies final_lo
 per_device_train_batch_size: 1
 gradient_accumulation_steps: 32    # 32 episodes, four groups, a step: at two, Stage 1's 90% base left whole steps solved
 num_train_epochs: 1.0
-learning_rate: 5.0e-06              # LoRA: several times the 1e-6 the full-weight Qwen3.5-4B runs trained at
+learning_rate: 2.0e-05              # LoRA: about ten times the 1e-6 of the full-weight Qwen3.5-4B runs; 5e-6 moved Errands 2 points in 25 steps
 lr_scheduler_type: constant_with_warmup
 warmup_steps: 5
 gradient_checkpointing: true
