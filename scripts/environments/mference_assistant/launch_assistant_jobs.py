@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """Hugging Face Jobs launches for mference_assistant: the eval of a model (vLLM and the evaluator in one job), the
 general lm-eval check (vLLM and lm-eval in one job), the SFT cold start, Async GRPO (a vLLM job and a trainer job
-in one network group), the merge of a LoRA checkpoint into a servable model (a CPU job), and the GGUF export of a
-checkpoint for llama.cpp runtimes (a CPU job).
+in one network group, the server released when the trainer exits), the merge of a LoRA checkpoint into a servable
+model (a CPU job), and the GGUF export of a checkpoint for llama.cpp runtimes (a CPU job).
 
 Every job runs this checkout's committed code, not the Halo the image bakes: ``git archive HEAD`` is staged into a
 directory that ``hf jobs run -v`` uploads, and each job copies it over ``/workspace`` (the vLLM job reads it from
@@ -81,6 +81,9 @@ PULLED_MODEL = "/tmp/start-ckpt"
 LOCAL_OUTPUT = "/tmp/run-out"
 # A model-only save still writes scheduler and prefetch state, which serving and resuming the weights never read.
 CHECKPOINT_EXCLUDES = ("*.pt", ".tmp*")
+# The GRPO vLLM job serves under hold_server.py, and the trainer job releases it on exit through this port.
+RELEASE_PORT = 8001
+HOLD_SERVER = "/overlay/scripts/environments/mference_assistant/hold_server.py"
 WEIGHT_SYNC_SERVING = (
     '--weight-transfer-config \'{"backend": "nccl"}\' --return-tokens-as-token-ids '
     "--logprobs-mode processed_logprobs --enable-prefix-caching"
@@ -435,6 +438,12 @@ def _train(args: argparse.Namespace, method: str, recipe: str, model: str, comma
     )
 
 
+def _release_on_exit(url: str, attempts: int = 5) -> str:
+    """Shell that, set first in a job's script, releases the hold at ``url`` however the script ends; the job keeps its
+    own exit status even when no hold answers."""
+    return f"trap {shlex.quote(f'python3 {HOLD_SERVER} release {url} --attempts {attempts} || true')} EXIT"
+
+
 def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     """The ``hf jobs run`` command lines of the launch, in submission order."""
     out = f"/outputs/{args.run_name}"
@@ -547,15 +556,16 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
             )
         ]  # fmt: skip
     group = f"mference-grpo-{label}"
-    server = f"{pull}{_serve(args, model)} {WEIGHT_SYNC_SERVING}"
+    server = f"{pull}python3 {HOLD_SERVER} hold --port {RELEASE_PORT} -- {_serve(args, model)} {WEIGHT_SYNC_SERVING}"
     build = BUILD_DATA if args.data == "assistant" else BUILD_MULTITASK_DATA
+    release = _release_on_exit(f"http://${{HF_NETWORK_GROUP_PREFIX}}vllm:{RELEASE_PORT}")
     grpo = (
         f"torchrun --nproc_per_node={args.nproc} "
         f"scripts/environments/mference_assistant/train_assistant_grpo.py {shlex.quote(args.recipe)} "
         f"--model_name_or_path={model} --rollout_server_url=http://${{HF_NETWORK_GROUP_PREFIX}}vllm:8000 "
         f"--output_dir={trained}/grpo{template}{attention} {RAY_ADDRESS}{overrides}"
     )
-    trainer = f"{_TO_WORKSPACE} && {pull}{setup}{build} && {RAY_HEAD} && {_train(args, 'grpo', args.recipe, model, grpo)}"
+    trainer = f"{release}; {_TO_WORKSPACE} && {pull}{setup}{build} && {RAY_HEAD} && {_train(args, 'grpo', args.recipe, model, grpo)}"
     return [
         _job(
             args,
