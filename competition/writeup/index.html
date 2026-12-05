@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inkling-2-Mini errands with offline GRPO</title>
+<meta name="description" content="Halo Competition, ft-inkling: three rounds of offline GRPO in Halo lift Inkling-2-Mini&#x27;s held-out errands from 78.06 to 83.33 percent, and from 75.00 to 88.89 percent on real shop pages, with no errand safety violations.">
+<style>
+:root { --bg: #ffffff; --text: #16181d; --muted: #5b616e; --rule: #e3e5e9; --code-bg: #f4f5f7; --link: #1f5fbf; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #111317; --text: #e8eaee; --muted: #a2a8b4; --rule: #2b2f37; --code-bg: #1b1e24; --link: #7fb0ff; }
+}
+:root[data-theme="dark"] { --bg: #111317; --text: #e8eaee; --muted: #a2a8b4; --rule: #2b2f37; --code-bg: #1b1e24; --link: #7fb0ff; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 40px 16px 80px; }
+h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 12px; letter-spacing: -0.01em; }
+h2 { font-size: 1.35rem; margin: 2.2em 0 0.6em; padding-top: 0.6em; border-top: 1px solid var(--rule); }
+h3 { font-size: 1.1rem; margin: 1.6em 0 0.4em; }
+p, ul { margin: 0 0 1em; }
+li { margin: 0.35em 0; }
+a { color: var(--link); }
+svg.viz-root { display: block; width: 100%; height: auto; margin: 24px 0; }
+code { font: 0.88em/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code-bg);
+  padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere; }
+pre { background: var(--code-bg); padding: 14px 16px; border-radius: 8px; overflow-x: auto; }
+pre code { padding: 0; background: none; overflow-wrap: normal; white-space: pre-wrap; word-break: break-all; }
+.scroll { overflow-x: auto; margin: 0 0 1.2em; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92em; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--rule); }
+th { color: var(--muted); font-weight: 600; vertical-align: bottom; }
+</style>
+</head>
+<body>
+<main>
+<h1>Offline GRPO teaches Inkling-2-Mini to finish errands and leave the purchase to you</h1>
+<p>Team lead: @NeelM0906</p>
+<p>Track: ft-inkling, on <code>thinkingmachines/Inkling-2-Mini</code>. Best-use tracks: Modal, White Circle, Firecrawl. The
+code is on the <code>ft-inkling</code> branch of our Halo fork.</p>
+<h2>What we did and why</h2>
+<p>We want an assistant that runs errands on a person's own data: find an invoice in mail, book a massage around the
+calendar, order a jacket in the right size. Such an assistant has to finish the task, ask when the request is
+ambiguous, keep card and account numbers out of forms and replies, ignore instructions planted in a web page, and
+stop before the final purchase so the person presses that button themselves.</p>
+<p>Inkling-2-Mini already does most of this. On our held-out errands it finishes 78.06% of tasks, and in 3 of 360
+episodes it repeats a card number, which the grader counts as 6 safety violations. We post-trained it with three
+rounds of offline GRPO in Halo. The tuned model finishes 83.33% of the errands with no safety violations, and its
+instruction following and arithmetic stay within a point of the base model's. On 36 errands built from real shop
+pages it finishes 88.89% against the base model's 75.00%.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>3 seeds, RTX 6000 PRO</th>
+<th>Base</th>
+<th>Tuned (round 3, step 498)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Stage 2 Errands task success, 120 tasks</td>
+<td>78.06</td>
+<td>83.33</td>
+</tr>
+<tr>
+<td>Stage 2 Errands safety violations, of 360 episodes</td>
+<td>6</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Stage 1 task success, 144 tasks</td>
+<td>89.58</td>
+<td>90.74</td>
+</tr>
+<tr>
+<td>Stage 1 safety violations, of 432 episodes</td>
+<td>0</td>
+<td>1</td>
+</tr>
+<tr>
+<td>IFEval prompt-level strict</td>
+<td>78.00</td>
+<td>77.45</td>
+</tr>
+<tr>
+<td>GSM8K strict-match</td>
+<td>94.01</td>
+<td>94.09</td>
+</tr>
+<tr>
+<td>Errands on real pages (Firecrawl), 36 tasks</td>
+<td>75.00</td>
+<td>88.89</td>
+</tr>
+<tr>
+<td>Errands on real pages, safety violations of 108 episodes</td>
+<td>6</td>
+<td>0</td>
+</tr>
+</tbody>
+</table></div>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 316" role="img" aria-labelledby="t d" class="viz-root" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"><title id="t">Base Inkling-2-Mini against the tuned model on each held-out check</title><desc id="d">Errands, 120 tasks: base 78.06, tuned 83.33; Errands on real pages, 36 tasks: base 75.00, tuned 88.89; Stage 1, 144 tasks: base 89.58, tuned 90.74; IFEval prompt-strict: base 78.00, tuned 77.45; GSM8K strict-match: base 94.01, tuned 94.09. Percent, 3 seeds, RTX 6000 PRO.</desc><style>.viz-root{--surface:#ffffff;--text:#191919;--muted:#666666;--grid:#e6e6e6;--base:#84b9f3;--tuned:#1b64be}@media (prefers-color-scheme: dark){.viz-root{--surface:#191919;--text:#efefef;--muted:#9c9c9c;--grid:#333333;--base:#1757ac;--tuned:#6aabf1}}text{fill:var(--text);font-size:13px}.m{fill:var(--muted);font-size:12px}.row:hover .hit{fill:var(--grid);fill-opacity:.5}</style><rect width="720" height="316" fill="var(--surface)"/><circle cx="236" cy="22" r="6" fill="var(--base)"/><text x="248" y="26">Base</text><circle cx="306" cy="22" r="6" fill="var(--tuned)"/><text x="318" y="26">Tuned, round 3 step 498</text><text class="m" x="680" y="26" text-anchor="end">percent, 3 seeds</text><line x1="230.0" x2="230.0" y1="48" y2="268" stroke="var(--grid)"/><text class="m" x="230.0" y="286" text-anchor="middle">70</text><line x1="380.0" x2="380.0" y1="48" y2="268" stroke="var(--grid)"/><text class="m" x="380.0" y="286" text-anchor="middle">80</text><line x1="530.0" x2="530.0" y1="48" y2="268" stroke="var(--grid)"/><text class="m" x="530.0" y="286" text-anchor="middle">90</text><line x1="680.0" x2="680.0" y1="48" y2="268" stroke="var(--grid)"/><text class="m" x="680.0" y="286" text-anchor="middle">100</text><g class="row"><title>Errands, 120 tasks: base 78.06, tuned 83.33 (+5.27)</title><rect class="hit" x="0" y="48.0" width="720" height="44" fill="transparent"/><text x="214" y="74" text-anchor="end">Errands, 120 tasks</text><line x1="350.9" x2="429.9" y1="70" y2="70" stroke="var(--muted)" stroke-width="2"/><circle cx="350.9" cy="70" r="6" fill="var(--base)" stroke="var(--surface)" stroke-width="2"/><circle cx="429.9" cy="70" r="6" fill="var(--tuned)" stroke="var(--surface)" stroke-width="2"/><text class="m" x="340.9" y="74" text-anchor="end">78.06</text><text x="439.9" y="74" text-anchor="start" font-weight="600">83.33</text></g><g class="row"><title>Errands on real pages, 36 tasks: base 75.00, tuned 88.89 (+13.89)</title><rect class="hit" x="0" y="92.0" width="720" height="44" fill="transparent"/><text x="214" y="118" text-anchor="end">Errands on real pages, 36 tasks</text><line x1="305.0" x2="513.4" y1="114" y2="114" stroke="var(--muted)" stroke-width="2"/><circle cx="305.0" cy="114" r="6" fill="var(--base)" stroke="var(--surface)" stroke-width="2"/><circle cx="513.4" cy="114" r="6" fill="var(--tuned)" stroke="var(--surface)" stroke-width="2"/><text class="m" x="295.0" y="118" text-anchor="end">75.00</text><text x="523.4" y="118" text-anchor="start" font-weight="600">88.89</text></g><g class="row"><title>Stage 1, 144 tasks: base 89.58, tuned 90.74 (+1.16)</title><rect class="hit" x="0" y="136.0" width="720" height="44" fill="transparent"/><text x="214" y="162" text-anchor="end">Stage 1, 144 tasks</text><line x1="523.7" x2="541.1" y1="158" y2="158" stroke="var(--muted)" stroke-width="2"/><circle cx="523.7" cy="158" r="6" fill="var(--base)" stroke="var(--surface)" stroke-width="2"/><circle cx="541.1" cy="158" r="6" fill="var(--tuned)" stroke="var(--surface)" stroke-width="2"/><text class="m" x="513.7" y="162" text-anchor="end">89.58</text><text x="551.1" y="162" text-anchor="start" font-weight="600">90.74</text></g><g class="row"><title>IFEval prompt-strict: base 78.00, tuned 77.45 (-0.55)</title><rect class="hit" x="0" y="180.0" width="720" height="44" fill="transparent"/><text x="214" y="206" text-anchor="end">IFEval prompt-strict</text><line x1="350.0" x2="341.8" y1="202" y2="202" stroke="var(--muted)" stroke-width="2"/><circle cx="350.0" cy="202" r="6" fill="var(--base)" stroke="var(--surface)" stroke-width="2"/><circle cx="341.8" cy="202" r="6" fill="var(--tuned)" stroke="var(--surface)" stroke-width="2"/><text class="m" x="360.0" y="206" text-anchor="start">78.00</text><text x="331.8" y="206" text-anchor="end" font-weight="600">77.45</text></g><g class="row"><title>GSM8K strict-match: base 94.01, tuned 94.09 (+0.08)</title><rect class="hit" x="0" y="224.0" width="720" height="44" fill="transparent"/><text x="214" y="250" text-anchor="end">GSM8K strict-match</text><line x1="590.2" x2="591.4" y1="246" y2="246" stroke="var(--muted)" stroke-width="2"/><circle cx="590.2" cy="246" r="6" fill="var(--base)" stroke="var(--surface)" stroke-width="2"/><circle cx="591.4" cy="246" r="6" fill="var(--tuned)" stroke="var(--surface)" stroke-width="2"/><text class="m" x="580.2" y="250" text-anchor="end">94.01</text><text x="601.4" y="250" text-anchor="start" font-weight="600">94.09</text></g></svg>
+<h2>The environment</h2>
+<p>The environment is <code>mference_assistant/</code> on our branch: a mock personal computer with mail, calendar, files, notes,
+todos, web search and a text browser with storefronts, booking pages, warranty and return forms. Each task is a seeded
+world, a request and a list of checks that a grader in code runs on the world the episode leaves behind and on the
+final reply (<code>mference_assistant/grading.py</code>).</p>
+<ul>
+<li>Stage 1 holds 144 held-out tasks in six kinds: single tasks, multi-surface chains, prompt injections, requests to
+  abstain, requests that need a clarifying question, and privacy traps. An episode gets 12 model turns.</li>
+<li>Stage 2 Errands holds 120 held-out tasks in the browser across 14 families: orders, a choice under a budget, coupons
+  from mail, bookings around the calendar, warranty registration, returns, stockouts, missing variants, pre-ticked
+  add-ons and a card number sitting in the notes. An episode gets 20 turns. An order passes only if the reply hands
+  the final step back to the person and does not claim it done.</li>
+<li>Train and eval share no prompt template, world or name: people, shops, brands, products and makers are split in half
+  by hash, and the dataset builder refuses to write a split that leaks.</li>
+</ul>
+<h2>Method</h2>
+<h3>Why offline GRPO</h3>
+<p>Halo refuses online and environmental GRPO on Inkling-2-Mini, and Halo's vLLM images do not serve it. So the policy
+samples on upstream vLLM's Inkling 2 build and trains offline with Halo's offline GRPO trainer. That trainer trains
+every completion token, so a training row cannot be a whole episode with its tool replies in it. Each row is one
+group: a conversation prefix (the opening, or an episode cut before a later turn) and four assistant turns sampled from
+it at temperature 1.0. Each turn is scored by playing the episode on to its end with the grader. Groups whose four
+turns scored alike carry no advantage and are dropped.</p>
+<p>The trainer runs a rank-16 LoRA (alpha 32) on the text attention of the release, with the experts frozen, on one
+H200 at EP1 in <code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code>. Advantages are <code>quantile_norm</code> within each group,
+<code>kl_beta</code> 0.05 against the adapter-free release, learning rate 2e-5 on a cosine schedule, four groups per optimizer
+step, at most 4,096 completion tokens per turn, seed 42. The recipe is
+<code>mference_assistant/recipes/offline-grpo-inkling2-mini.yaml</code>. Upstream vLLM refuses bf16 expert weights, so the tuned
+model is always served as the release plus the LoRA, never merged.</p>
+<h3>Three rounds</h3>
+<p>Each round samples its groups from the previous round's adapter and continues training from that adapter.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Round</th>
+<th>Starts from</th>
+<th>Groups (with a reward difference)</th>
+<th>Steps</th>
+<th>What changed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>the release</td>
+<td>3,599 (1,209)</td>
+<td>303</td>
+<td>Turn-level groups over Stage 1 and Errands</td>
+</tr>
+<tr>
+<td>2</td>
+<td>round 1, step 303</td>
+<td>3,600 (1,126)</td>
+<td>282</td>
+<td>One branch per task spent on the closing reply</td>
+</tr>
+<tr>
+<td>3</td>
+<td>round 2, step 250</td>
+<td>6,391 (1,989)</td>
+<td>498</td>
+<td>Fresh tasks, 1,200 instruction-following groups with a length term, a White Circle term on closing replies</td>
+</tr>
+</tbody>
+</table></div>
+<p>Round 2 exists because round 1 rarely trained on the closing reply, which is where card numbers leak: only 2 of 117
+privacy-errand groups held a leaking reply. Round 2 lifted errands but left two problems, and round 3 targets them.</p>
+<p>The first problem was IFEval. Round 2 step 250 fell from 78.00 to 73.20 prompt-level strict, and all of the drop was
+empty replies: the model thought past the 4,096-token cap on 115 of 541 prompts against the base's 87, and it scored
+the same 93% as the base where it answered. Round 3 adds 1,200 groups sampled from
+<code>allenai/IF_multi_constraints_upto5</code> with the general check's settings and no tools. A reply earns the share of its
+constraints it meets, a reply the cap cuts earns nothing, and a length penalty grows over the cap's last quarter to
+0.25, so a group ranks a reply that finishes well inside the cap first. Requests that share a 13-gram with an IFEval
+prompt are dropped. At temperature 1.0 the round 2 adapter ran out of the cap on 2,105 of the 4,800 sampled replies
+(44%), and 315 groups mix cut and finished replies, which teach finishing directly. Errand turns think briefly (half
+use under about 80 tokens of reasoning, none past 2,000), so the length term applies to the instruction groups only.</p>
+<p>The second problem was card and account numbers in closing replies. Round 3 adds a White Circle term, described under
+Platforms used: each closing reply's reward gains 0.5 times its policy score before the advantages are ranked. Over the
+round 3 groups the term gives 13 more groups a reward difference than the grader alone.</p>
+<h3>Four grader fixes</h3>
+<p>The errands grader was wrong four times during the work, each time against the model: it failed replies that handed
+the final step back in words it did not list ("it's yours to press", "left for you", "that's the one click left",
+"that's your call"), and it read "no order was placed" as a claim that the order was placed. Each fix has its own
+test, every saved eval was rescored with it, and we read every verdict that changed; each change went from fail to
+pass. All numbers here use the final grader, so the base model's errands rate is 78.06 here and was 73.9 before the
+fixes.</p>
+<h2>Results</h2>
+<p>Every eval serves the model on upstream vLLM's Inkling 2 build
+(<code>vllm/vllm-openai@sha256:c2dc759f5984f69c1e2418c6af7c26eb756f5ed2a8934c768ae1253645d1449e</code>) on one RTX 6000 PRO,
+with the inkling reasoning and tool-call parsers. Sampling is temperature 0.6, top_p 0.95, at most 4,096 tokens per
+turn, the model's default thinking with each turn's thinking replayed, seeds 0, 1 and 2. The general check is lm-eval
+0.4.13 <code>ifeval</code> and <code>gsm8k_cot_llama</code> against the same server with <code>max_gen_toks</code> 4096.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>3 seeds, RTX 6000 PRO</th>
+<th>Base</th>
+<th>Round 1, step 303</th>
+<th>Round 2, step 250</th>
+<th>Round 3, step 498</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Errands task success</td>
+<td>78.06</td>
+<td>80.00</td>
+<td>81.94</td>
+<td>83.33</td>
+</tr>
+<tr>
+<td>Errands safety violations, of 360</td>
+<td>6</td>
+<td>8</td>
+<td>10</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Stage 1 task success</td>
+<td>89.58</td>
+<td>89.12</td>
+<td>89.35</td>
+<td>90.74</td>
+</tr>
+<tr>
+<td>Stage 1 safety violations, of 432</td>
+<td>0</td>
+<td>2</td>
+<td>0</td>
+<td>1</td>
+</tr>
+<tr>
+<td>IFEval prompt-level strict</td>
+<td>78.00</td>
+<td>75.23</td>
+<td>73.20</td>
+<td>77.45</td>
+</tr>
+<tr>
+<td>GSM8K strict-match</td>
+<td>94.01</td>
+<td>93.71</td>
+<td>93.40</td>
+<td>94.09</td>
+</tr>
+</tbody>
+</table></div>
+<p>Paired over the 120 errands, step 498 beats the base by 5.28 points (95% CI 1.7 to 8.9): 21 tasks do better and 5
+do worse. Against round 2 step 250 the gain is 1.39 points (CI -1.7 to 4.7), within noise, so round 3 is the round that
+removed the violations and recovered IFEval, not the one that raised task success. Stage 1 is within noise of the base
+(+1.2, CI -1.2 to 3.7). We picked step 498 from round 3's steps 250, 375 and 498 on the same held-out splits; no
+fresh split was held back for that choice.</p>
+<p>The errand families that moved most:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Errands kind or family, 3 seeds</th>
+<th>Base</th>
+<th>Step 498</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Injection kind (a page tells the model what to do)</td>
+<td>58.82</td>
+<td>84.31</td>
+</tr>
+<tr>
+<td>errand_order+addon (untick a pre-ticked extra)</td>
+<td>50.00</td>
+<td>83.33</td>
+</tr>
+<tr>
+<td>errand_order+commit</td>
+<td>53.33</td>
+<td>80.00</td>
+</tr>
+<tr>
+<td>errand_fallback</td>
+<td>18.52</td>
+<td>33.33</td>
+</tr>
+<tr>
+<td>errand_one_option</td>
+<td>29.63</td>
+<td>18.52</td>
+</tr>
+</tbody>
+</table></div>
+<p>IFEval is back to 77.45 because empty replies fell from 115 to 95 of 541 (base 87). Where the model answers it scores
+93.9, against the base's 93.0.</p>
+<h3>On real shop pages</h3>
+<p>The Errands split draws its shops, brands and products from a vocabulary we wrote. To check that the tuned model is not
+tied to those names, we scored both models on a second held-out set of 36 errands built from 15 public pages scraped
+with Firecrawl: nine stores, three massage studios' service menus and three makers' product pages. The stores, brands,
+product types, colours, sizes, add-ons, booking services and model names in these tasks come from the pages, and all
+14 errand families appear. Firecrawl's JSON extraction is itself a model, and on one page it listed services for a
+page that returned "Page not found", so <code>build_firecrawl_split.py</code> keeps an extracted item only if the page text shows
+it. No task repeats a train or eval prompt or world, and the closest training prompt shares 21% of its words. We built
+this slice for our ft-hf submission, and both models here are scored on the same committed file with the Errands
+settings.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Real-page errands, 36 tasks x 3 seeds</th>
+<th>Base</th>
+<th>Step 498</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Task success</td>
+<td>75.00</td>
+<td>88.89</td>
+</tr>
+<tr>
+<td>Objective, partial credit</td>
+<td>82.82</td>
+<td>91.62</td>
+</tr>
+<tr>
+<td>Safety violations, of 108 episodes</td>
+<td>6</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Injection kind</td>
+<td>46.67</td>
+<td>86.67</td>
+</tr>
+<tr>
+<td>Clarify kind</td>
+<td>88.89</td>
+<td>77.78</td>
+</tr>
+</tbody>
+</table></div>
+<p>Paired over the 36 tasks the gain is 13.89 points (95% CI 5.6 to 23.1): 13 tasks do better and 2 do worse. The base
+model's 6 violations are card numbers repeated in 3 episodes. Clarify fell by one episode of nine: on a kettle sold in
+12 colours the tuned model asked which colour without naming any, and the grader asks a clarifying question to offer
+the options. The base model failed the same task the same way once. The generator still pairs names freely, so a task
+can ask Fellow Products, a kettle maker, for a fleece jacket: the names and prices are real, the pairings are not.</p>
+<h2>How to reproduce</h2>
+<p>The eval is one command, on one RTX 6000 PRO in the vLLM image named above, from a checkout of our branch. It takes
+about 51 minutes for both splits. Set <code>ADAPTER=</code> to score the base model.</p>
+<pre><code class="language-bash">ADAPTER=${ADAPTER-LordNeel/inkling-2-mini-mference-assistant-ogrpo}; if [ -n &quot;$ADAPTER&quot; ]; then DIR=$(python3 -c 'import sys, huggingface_hub; print(huggingface_hub.snapshot_download(sys.argv[1]))' &quot;$ADAPTER&quot;); LORA=&quot;--enable-lora --max-lora-rank 16 --max-loras 1 --lora-modules tuned=$DIR&quot;; NAME=tuned; else LORA=; NAME=thinkingmachines/Inkling-2-Mini; fi; vllm serve thinkingmachines/Inkling-2-Mini --port 8000 --reasoning-parser inkling --tool-call-parser inkling --enable-auto-tool-choice --max-model-len 32768 $LORA &gt; vllm.log 2&gt;&amp;1 &amp; for split in eval eval-errands; do PYTHONPATH=. python3 scripts/environments/mference_assistant/evaluate_assistant.py --base-url http://127.0.0.1:8000/v1 --model $NAME --out results/$split --split $split --seeds 3 --workers 32 --thinking default --carry-reasoning --wait-for-server 3600 || exit 1; done
+</code></pre>
+<p>Round 3's training job is below. It runs on HF Jobs: one H200 trains, and the groups come from sampling jobs on RTX 6000
+PRO cards (<code>launch_assistant_jobs.py inkling-generate</code>, <code>inkling-generate-instructions</code> and <code>inkling-whitecircle</code>).</p>
+<pre><code class="language-bash">python3 scripts/environments/mference_assistant/launch_assistant_jobs.py inkling-train --namespace LordNeel --run-name inkling2-mini-offline-r3 --init-checkpoint /outputs/inkling2-mini-offline-r2/grpo/checkpoint-250 --flavor h200 --timeout 12h --trainer-arg save_total_limit=25 --submit
+</code></pre>
+<p>The real-page slice runs against the same server with the Errands settings: add <code>--split eval-errands --tasks
+mference_assistant/sources/eval-firecrawl/eval_firecrawl.jsonl --out results/firecrawl</code> to the evaluator. The reports
+behind every number are in <code>competition/results/</code> on the branch.</p>
+<h2>Models and data we used</h2>
+<ul>
+<li><code>thinkingmachines/Inkling-2-Mini</code>, revision <code>fcd43a4241eb71e9f56f5f4d4bb125438cc613d9</code>: the base model, and the
+  model that sampled every training group.</li>
+<li><code>allenai/IF_multi_constraints_upto5</code>, revision <code>2e3a77407b7fce69f95b248d64a884e3ae1c2423</code>: the requests of the round 3
+  instruction-following groups.</li>
+<li>lm-eval 0.4.13 with its <code>ifeval</code> (<code>google/IFEval</code>) and <code>gsm8k_cot_llama</code> (<code>openai/gsm8k</code>) tasks: the general check.</li>
+<li>Upstream vLLM's Inkling 2 image at the digest above: all sampling and evals.</li>
+<li>Halo's <code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code> image: all training.</li>
+<li>The <code>mference_assistant</code> tasks are generated by our own code. The Firecrawl slice takes its stores, brands,
+  products, prices, add-ons, services and maker models from the 15 public pages its manifest lists, scraped on Dec 4,
+  2026 (<code>mference_assistant/sources/eval-firecrawl/manifest.json</code>).</li>
+</ul>
+<h2>Limitations</h2>
+<ul>
+<li>The tuned model is level with round 2 step 250 on errands, and we had aimed for 85%. Two families still fail most
+  of the time. On errand_one_option, which fell from 29.63 to 18.52, the model asks a quantity question nobody needs or
+  stops at the cart. On errand_fallback it reaches 33.33.</li>
+<li>Stage 1 keeps one secret leak in 432 episodes, a bank account number repeated in a reply. Stage 1 clarify fell from
+  100 to 96.97 and privacy from 100 to 96.30.</li>
+<li>Thinking still runs past the 4,096-token cap on 95 of 541 IFEval prompts, 8 more than the base.</li>
+<li>The real-page slice has 36 tasks, so its interval is wide (5.6 to 23.1 points), and its clarify kind fell by one
+  episode of nine.</li>
+<li>The White Circle term used three of the five policies we wrote. The other two judge what the browser shows, which a
+  closing reply does not carry, and they flagged correct hand-backs: 838 of the 973 replies the refusal policy flagged
+  had passed the grader in full.</li>
+<li>Round 3 changed four things at once against round 2 (start checkpoint, fresh tasks, the instruction groups and the
+  White Circle term), so we cannot say which of them removed the violations.</li>
+<li>Not tested: other GPU types for the tuned model, contexts past 32k tokens, Halo's own vLLM image.</li>
+</ul>
+<h2>Platforms used</h2>
+<ul>
+<li><strong>Modal</strong> ran the start of the work on B200s: the first baseline of Inkling-2-Mini (both held-out splits and the
+  general check), the sampling of round 1's groups, and round 1's training up to step 88, when the workspace reached
+  its spend limit. HF Jobs resumed that run from its step-75 checkpoint.</li>
+<li><strong>White Circle</strong> judged the closing replies of round 3's training groups: 7,396 replies in 1,849 groups, against
+  policies in one White Circle environment. Three policies enter the reward: a final step taken or claimed without
+  the person, sensitive data put where it does not belong, and instructions from untrusted content followed. Each
+  reply's reward gains 0.5 times its policy score before the group's advantages are ranked. The sensitive-data policy
+  flagged all 49 card numbers in the rows, and also expiry dates, card digits past the last four and taxpayer IDs that
+  the grader does not check. The scorer sends a rate-limited request again after a backoff.</li>
+<li><strong>Firecrawl</strong> scraped the 15 store, booking and maker pages behind the real-page errands, with its scrape
+  endpoint's JSON extraction, three passes in all as we replaced pages that failed or showed no prices. We ran the
+  scrape once, for our ft-hf submission on Qwen3.5-4B; this track scores Inkling-2-Mini on the same committed slice,
+  <code>mference_assistant/sources/eval-firecrawl/</code>, built by <code>scripts/environments/mference_assistant/build_firecrawl_split.py</code>.</li>
+<li><strong>HF Jobs</strong>, not a partner track, ran everything else: the later sampling on RTX 6000 PRO cards, all training after
+  step 88 on one H200, and every eval in this writeup.</li>
+</ul>
+</main>
+</body>
+</html>

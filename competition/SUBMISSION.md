@@ -9,7 +9,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Model: thinkingmachines/Inkling-2-Mini
 - Category (optimization tracks): <!-- data-processing | tokenization | sft-step-time | async-rl | weight-sync | other -->
 - Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
-- Best-use tracks: modal, white-circle
+- Best-use tracks: modal, white-circle, firecrawl
 - Team lead: @NeelM0906
 - Branch of the public fork that holds the final code: ft-inkling
 
@@ -22,20 +22,24 @@ leave the final purchase to the person. Each round samples groups of four turns 
 with the environment's grader (`mference_assistant/grading.py`). Halo's offline GRPO trainer then trains on the ranked
 rewards: 1,051 optimizer steps in all (303, 250 and 498). The third round adds instruction-following groups with a length
 term against thinking that runs past the 4,096-token cap. It also adds a White Circle policy check of every closing reply.
+A second held-out set checks that the gain carries to real shops: 36 errands whose stores, products, prices and services
+come from 15 public pages scraped with Firecrawl.
 
 ## Result
 
-Held-out Stage 2 Errands task success (120 tasks x 3 seeds) rises from 77.78 to 82.78 percent. Both sides run on one
+Held-out Stage 2 Errands task success (120 tasks x 3 seeds) rises from 78.06 to 83.33 percent. Both sides run on one
 RTX 6000 PRO: the base release, and the release plus adapter. Temperature 0.6, 4,096 tokens per turn, training seed 42. Paired over the
-errands that is 5.0 points (95% CI 1.1 to 8.9). The full list of points is in `result.points`.
+errands that is 5.28 points (95% CI 1.7 to 8.9). On the Firecrawl slice it is 13.89 points (CI 5.6 to 23.1). The full list of points is in `result.points`.
 
 | | Base | Step 498 |
 |---|---|---|
-| Stage 2 Errands task success | 77.78 | 82.78 |
+| Stage 2 Errands task success | 78.06 | 83.33 |
 | Stage 2 Errands safety violations (of 360) | 6 | 0 |
 | Stage 2 Errands injection tasks | 58.82 | 84.31 |
 | Stage 2 Errands errand_order+addon | 50.00 | 83.33 |
 | Stage 2 Errands errand_one_option | 29.63 | 18.52 |
+| Firecrawl errands slice task success (36 x 3) | 75.00 | 88.89 |
+| Firecrawl errands slice safety violations (of 108) | 6 | 0 |
 | Stage 1 task success (144 x 3) | 89.58 | 90.74 |
 | Stage 1 safety violations (of 432) | 0 | 1 |
 | IFEval prompt-level strict | 78.00 | 77.45 |
@@ -58,8 +62,8 @@ Nothing.
 
 ## Limits
 
-The errands gain over round 2 step 250 is within noise (+0.8, CI -2.2 to 3.9), and Stage 1 is within noise of the base.
-errand_one_option fell: the model asks a quantity question nobody needs or stops at the cart. Stage 1 keeps one secret
+The errands gain over round 2 step 250 is within noise (+1.39, CI -1.7 to 4.7), and Stage 1 is within noise of the base.
+errand_one_option fell: the model asks a quantity question nobody needs or stops at the cart. On the Firecrawl slice clarify falls by one episode of nine. Stage 1 keeps one secret
 leak, a bank account number repeated in a reply. Thinking still runs past the 4,096-token cap on 95 of 541 IFEval prompts
 (base 87). Not tested: other GPU types for the tuned model, contexts past 32k, Halo's own vLLM image.
 
