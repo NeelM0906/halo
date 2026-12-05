@@ -300,6 +300,14 @@ def test_helpers():
     assert final_answer([{"role": "assistant", "content": "<think>hmm</think>Hello"}]) == "Hello"
     assert final_answer([{"role": "assistant", "content": "", "tool_calls": [{}]}]) is None
     assert has_call_markup("<function=x>") and not has_call_markup("All done.")
+    # Mistral's call opening and argument separator, left as text when the parser misses a call.
+    assert has_call_markup('[TOOL_CALLS]search_mail[ARGS]{"query": "invoice"}')
+    assert has_call_markup('search_mail[ARGS]{"query": "invoice"}')
+    assert not has_call_markup("Your [draft] is saved; the args are in the note.")
+    # Gemma 4's call, with its special tokens and with them stripped by the server.
+    assert has_call_markup('<|tool_call>call:search_mail{query:<|"|>invoice<|"|>}<tool_call|>')
+    assert has_call_markup("call:search_mail{query:invoice}")
+    assert not has_call_markup("I'll call: the shop{s} tomorrow, or give them a call: 555-0100.")
     changes = diff(
         {"events": [{"id": "a", "t": 1}, {"id": "b", "t": 1}]}, {"events": [{"id": "a", "t": 2}, {"id": "c", "t": 1}]}
     )

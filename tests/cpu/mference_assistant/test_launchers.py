@@ -27,7 +27,11 @@ def _args(job: str, **overrides) -> argparse.Namespace:
         "timeout": "4h",
         "hf_home": "/outputs/hf",
         "nproc": 1,
+        "recipe_attention": False,
         "chat_template": launch.TEMPLATE,
+        "tool_parser": launch.TOOL_PARSER,
+        "reasoning_parser": launch.REASONING_PARSER,
+        "limit": 0,
         "max_model_len": 32768,
         "vllm_arg": [],
         "seeds": 3,
@@ -98,7 +102,8 @@ def test_job_names_and_groups_take_the_characters_hf_jobs_accepts(job):
 
 def test_trainer_overrides_reach_only_the_trainer():
     server, trainer = launch.build_jobs(_args("grpo", trainer_arg=["max_steps=5", "save_steps=5"]), "/stage")
-    assert _script(trainer).endswith(f"{launch.BLACKWELL_TRAINER.attention} --max_steps=5 --save_steps=5")
+    assert _script(trainer).endswith(f"{launch.RAY_ADDRESS} --max_steps=5 --save_steps=5")
+    assert launch.BLACKWELL_TRAINER.attention in _script(trainer)
     assert "max_steps" not in _script(server)
     (sft,) = launch.build_jobs(_args("sft", trainer_arg=["num_train_epochs=1"]), "/stage")
     assert _script(sft).endswith("--num_train_epochs=1")
@@ -155,6 +160,43 @@ def test_server_and_trainer_render_one_chat_template():
     assert "qwen3.5-reasoning-effort" not in _script(server) + _script(trainer)
     (sft,) = launch.build_jobs(_args("sft", chat_template=QWEN36_TEMPLATE), "/stage")
     assert f"--chat_template={QWEN36_TEMPLATE} " in _script(sft)
+
+
+MINISTRAL = "mistralai/Ministral-3-8B-Instruct-2512-BF16"
+
+
+def test_an_empty_template_serves_and_trains_the_models_own_with_its_parsers():
+    overrides = {"model": MINISTRAL, "chat_template": "", "tool_parser": "mistral", "reasoning_parser": ""}
+    server, trainer = launch.build_jobs(_args("grpo", **overrides), "/stage")
+    serve = shlex.split(_script(server).split(" && ")[0])
+    assert serve[serve.index("--tool-call-parser") + 1] == "mistral"
+    assert "--enable-auto-tool-choice" in serve
+    assert "--chat-template" not in serve and "--reasoning-parser" not in serve
+    assert "--chat_template" not in _script(trainer)
+    assert f"--model_name_or_path={MINISTRAL} " in _script(trainer)
+    for job in ("eval", "general"):
+        (command,) = launch.build_jobs(_args(job, **overrides), "/stage")
+        serve = shlex.split(_script(command).split(" > ")[0].split("(", 1)[1])
+        assert serve[serve.index("--tool-call-parser") + 1] == "mistral"
+        assert "--chat-template" not in serve and "--reasoning-parser" not in serve
+    (sft,) = launch.build_jobs(_args("sft", **overrides), "/stage")
+    assert "--chat_template" not in _script(sft)
+
+
+def test_default_thinking_sends_no_enable_thinking():
+    (general,) = launch.build_jobs(_args("general", thinking="default"), "/stage")
+    assert "--default-chat-template-kwargs" not in _script(general) and "enable_thinking" not in _script(general)
+    (command,) = launch.build_jobs(_args("eval", thinking="default"), "/stage")
+    evaluate = shlex.split(_script(command).split("server=$!; ")[1].split("; kill")[0])
+    assert evaluate[evaluate.index("--thinking") + 1] == "default"
+
+
+def test_eval_limit_reaches_the_evaluator_only_when_set():
+    (command,) = launch.build_jobs(_args("eval", limit=8, seeds=1), "/stage")
+    evaluate = shlex.split(_script(command).split("server=$!; ")[1].split("; kill")[0])
+    assert evaluate[evaluate.index("--limit") + 1] == "8" and evaluate[evaluate.index("--seeds") + 1] == "1"
+    (full,) = launch.build_jobs(_args("eval"), "/stage")
+    assert "--limit" not in _script(full)
 
 
 def test_vllm_args_reach_every_server_and_no_trainer():
@@ -215,13 +257,29 @@ def test_a_hopper_flavor_trains_on_the_hopper_image_with_triton_3_7_1(job):
     assert "triton" not in _script(blackwell)
 
 
-def test_ranks_of_one_trainer_share_one_ray_head():
-    _, single = launch.build_jobs(_args("grpo"), "/stage")
-    assert "ray start" not in _script(single) and "--ray_address" not in _script(single)
-    _, trainer = launch.build_jobs(_args("grpo", nproc=2, train_flavor="rtx-pro-6000x2"), "/stage")
+@pytest.mark.parametrize("nproc, flavor", [(1, "h200"), (2, "rtx-pro-6000x2")])
+def test_every_grpo_trainer_joins_one_fixed_ray_head(nproc, flavor):
+    _, trainer = launch.build_jobs(_args("grpo", nproc=nproc, train_flavor=flavor), "/stage")
     script = _script(trainer)
-    assert script.index(launch.RAY_HEAD) < script.index("torchrun --nproc_per_node=2")
+    assert script.index(launch.RAY_HEAD) < script.index(f"torchrun --nproc_per_node={nproc}")
     assert launch.RAY_ADDRESS in script.split("train_assistant_grpo.py", 1)[1]
+
+
+def test_recipe_attention_trains_on_the_image_as_built():
+    for job in ("grpo", "sft"):
+        *_, trainer = launch.build_jobs(_args(job, train_flavor="h200", recipe_attention=True), "/stage")
+        script = _script(trainer)
+        assert trainer[trainer.index("--") - 1] == launch.HOPPER_TRAINER.image
+        assert "--attn_implementation" not in script, "the recipe's own attention, SDPA for Gemma 4"
+        assert "triton" not in script, "the image's Triton, which its compiled kernels were built against"
+
+
+def test_the_ray_head_starts_a_fixed_worker_pool_of_single_threaded_processes():
+    _, trainer = launch.build_jobs(_args("grpo", nproc=2, train_flavor="rtx-pro-6000x2"), "/stage")
+    head = _script(trainer).split("ray start", 1)
+    assert "--num-cpus=16 " in head[1], "a pool sized to the host's cores runs the container out of threads"
+    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        assert f"{var}=1" in head[0], f"{var} reaches the Ray workers only if exported before the head starts"
 
 
 def test_nproc_sets_the_trainer_process_count():
