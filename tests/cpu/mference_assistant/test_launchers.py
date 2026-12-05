@@ -5,6 +5,7 @@ trainer render one chat template, and the staged tree is the committed one."""
 
 import argparse
 import json
+import pathlib
 import re
 import shlex
 import subprocess
@@ -50,7 +51,8 @@ def _args(job: str, **overrides) -> argparse.Namespace:
         "secret": [],
         "trainer_arg": [],
         "pull_model": None,
-        "publish_final": False,
+        "publish_to": None,
+        "storage_limit_gb": None,
         "export_flavor": "cpu-upgrade",
         "quant": "Q4_K_M",
         "tokenizer_from": "Qwen/Qwen3.5-4B",
@@ -309,6 +311,7 @@ def test_nproc_past_the_flavor_gpus_is_refused(monkeypatch, nproc, flavor):
 
 
 PULLED = "hf://buckets/other/halo-runs/warm-up/grpo/checkpoint-25"
+PREFLIGHT = "scripts/environments/mference_assistant/publish_preflight.py"
 
 
 def _bash(script: str, **kwargs) -> subprocess.CompletedProcess:
@@ -328,17 +331,80 @@ def test_a_pulled_checkpoint_is_copied_with_the_source_token_before_anything_rea
         assert "SOURCE_HF_TOKEN" not in command and "buckets sync" not in _script(command)
 
 
+MINE = "hf://buckets/someone/halo-runs/baseline"
+THEIRS = "hf://buckets/other/halo-runs/phase-2"
+
+
+def _publishing(job: str = "grpo", to: str = THEIRS, **overrides) -> argparse.Namespace:
+    return _args(job, pull_model=PULLED, publish_to=to, storage_limit_gb=1000.0, **overrides)
+
+
 @pytest.mark.parametrize("job", ["sft", "grpo"])
-def test_publish_final_trains_to_local_disk_and_copies_to_the_run_folder(job):
-    trainer = launch.build_jobs(_args(job, publish_final=True), "/stage")[-1]
+def test_publish_to_checks_the_bucket_after_the_pull_trains_locally_and_copies_every_checkpoint(job):
+    trainer = launch.build_jobs(_publishing(job, trainer_arg=["max_steps=5"]), "/stage")[-1]
     script = _script(trainer)
     assert f"--output_dir={launch.LOCAL_OUTPUT}/{job}" in script and "--output_dir=/outputs" not in script
-    copy = script.index('buckets sync "$last" "$dest"')
-    assert script.index(launch._INSTALL_HF_CLI) < script.index("--model_name_or_path") < copy
-    assert f"dest=hf://buckets/someone/halo-runs/baseline/{job}/$(basename" in script
-    assert "--ignore-times --dry-run" in script[copy:]
+    pull = script.index(f"buckets sync {PULLED} {launch.PULLED_MODEL}")
+    preflight = script.index(f'HF_TOKEN="$SOURCE_HF_TOKEN" {launch._HF_PYTHON} {PREFLIGHT}')
+    assert pull < preflight < script.index("--model_name_or_path") < script.index('buckets sync "$c" "$to"')
+    recipe = launch.SFT_RECIPE if job == "sft" else launch.GRPO_RECIPE
+    assert (
+        f"--dest {THEIRS}/{job} --model {launch.PULLED_MODEL} --recipe {recipe} --trainer-arg max_steps=5"
+        f"{launch._EXCLUDES} --limit-gb 1000 && " in script
+    )
+    assert f"to={THEIRS}/{job}/$(basename" in script
+    assert script.count(f'HF_TOKEN="$SOURCE_HF_TOKEN" {launch._HF} buckets sync "$c" "$to"') == 2
+    assert trainer.count("SOURCE_HF_TOKEN") == 1
     (plain,) = launch.build_jobs(_args("sft"), "/stage")
-    assert "--output_dir=/outputs/baseline/sft" in _script(plain) and "buckets sync" not in _script(plain)
+    assert "--output_dir=/outputs/baseline/sft" in _script(plain) and PREFLIGHT not in _script(plain)
+
+
+def test_publish_to_the_jobs_own_namespace_writes_with_the_jobs_token():
+    trainer = launch.build_jobs(_args("grpo", publish_to=MINE, storage_limit_gb=100.0), "/stage")[-1]
+    script = _script(trainer)
+    assert "SOURCE_HF_TOKEN" not in trainer and "SOURCE_HF_TOKEN" not in script
+    assert script.index(launch._INSTALL_HF_CLI) < script.index(f"{launch._HF_PYTHON} {PREFLIGHT} --dest {MINE}/grpo")
+
+
+def _fake_hf(tmp_path) -> pathlib.Path:
+    """An hf CLI that logs each copy and answers a dry run with a sync that would move nothing."""
+    fake = tmp_path / "hf"
+    fake.write_text(
+        "#!/bin/bash\n"
+        "if [[ \" $* \" == *' --dry-run '* ]]; then "
+        'echo \'{"summary": {"uploads": 0, "downloads": 0, "skips": 3}}\'; '
+        f'else echo "$3 $4" >> {tmp_path}/copied; fi\n'
+    )
+    fake.chmod(0o755)
+    return fake
+
+
+def _checkpoint(root: pathlib.Path, step: int, complete: bool = True) -> pathlib.Path:
+    ckpt = root / f"checkpoint-{step}"
+    ckpt.mkdir(parents=True)
+    (ckpt / "model.safetensors.index.json").write_text(json.dumps({"weight_map": {"w": "model.safetensors"}}))
+    (ckpt / "config.json").write_text("{}")
+    (ckpt / "model.safetensors").write_bytes(b"x")
+    if complete:
+        (ckpt / "trainer_state.json").write_text("{}")
+    return ckpt
+
+
+def test_every_complete_checkpoint_is_copied_in_step_order(monkeypatch, tmp_path):
+    monkeypatch.setattr(launch, "LOCAL_OUTPUT", str(tmp_path / "out"))
+    monkeypatch.setattr(launch, "_HF", str(_fake_hf(tmp_path)))
+    monkeypatch.setenv("SOURCE_HF_TOKEN", "a token")
+    monkeypatch.setattr(launch, "_HF_PYTHON", "true")
+    for step, complete in ((50, True), (25, True), (75, False)):
+        _checkpoint(tmp_path / "out" / "grpo", step, complete)
+    script = launch._train(_publishing(), "grpo", launch.GRPO_RECIPE, launch.PULLED_MODEL, "true")
+    assert _bash(script).returncode == 0
+    copied = (tmp_path / "copied").read_text().splitlines()
+    out = tmp_path / "out" / "grpo"
+    assert copied == [
+        f"{out}/checkpoint-25 {THEIRS}/grpo/checkpoint-25",
+        f"{out}/checkpoint-50 {THEIRS}/grpo/checkpoint-50",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -350,31 +416,34 @@ def test_a_publish_that_cannot_copy_fails_the_job_and_training_keeps_its_exit_co
 ):
     # No checkpoint, an interrupted one, or a complete one with no weights: nothing reaches the bucket.
     monkeypatch.setattr(launch, "LOCAL_OUTPUT", str(tmp_path))
+    monkeypatch.setenv("SOURCE_HF_TOKEN", "a token")
+    monkeypatch.setattr(launch, "_HF_PYTHON", "true")
     if saved:
         (tmp_path / "grpo" / "checkpoint-25").mkdir(parents=True)
     if saved == "complete":
         (tmp_path / "grpo" / "checkpoint-25" / "trainer_state.json").write_text("{}")
-    script = launch._train(_args("grpo", pull_model=PULLED, publish_final=True), "/outputs/run", "grpo", training)
+    script = launch._train(_publishing(), "grpo", launch.GRPO_RECIPE, launch.PULLED_MODEL, training)
     assert _bash(script).returncode == code
 
 
-def test_a_failed_setup_step_never_reaches_training_under_publish_final(monkeypatch, tmp_path):
+@pytest.mark.parametrize(("setup", "preflight", "code"), [("(exit 4)", "true", 4), ("true", "false", 1)])
+def test_a_failed_setup_step_or_preflight_never_reaches_training(monkeypatch, tmp_path, setup, preflight, code):
     monkeypatch.setattr(launch, "LOCAL_OUTPUT", str(tmp_path))
+    monkeypatch.setenv("SOURCE_HF_TOKEN", "a token")
+    monkeypatch.setattr(launch, "_HF_PYTHON", preflight)
     marker = tmp_path / "trained"
-    train = launch._train(
-        _args("grpo", pull_model=PULLED, publish_final=True), "/outputs/run", "grpo", f"touch {marker}"
-    )
-    result = _bash(f"true && (exit 4) && {train}")
-    assert result.returncode == 4 and not marker.exists()
+    train = launch._train(_publishing(), "grpo", launch.GRPO_RECIPE, launch.PULLED_MODEL, f"touch {marker}")
+    result = _bash(f"true && {setup} && {train}")
+    assert result.returncode == code and not marker.exists()
 
 
-def test_the_last_complete_checkpoint_is_the_highest_step_with_its_trainer_state(tmp_path):
-    for step, complete in ((25, True), (100, True), (125, False)):
+def test_the_complete_checkpoints_are_those_with_their_trainer_state_in_step_order(tmp_path):
+    for step, complete in ((100, True), (25, True), (125, False)):
         (tmp_path / f"checkpoint-{step}").mkdir()
         if complete:
             (tmp_path / f"checkpoint-{step}" / "trainer_state.json").write_text("{}")
-    picked = _bash(f"python3 -c {shlex.quote(launch._LAST_CHECKPOINT)} {tmp_path}")
-    assert picked.stdout.strip() == str(tmp_path / "checkpoint-100")
+    picked = _bash(f"python3 -c {shlex.quote(launch._COMPLETE_CHECKPOINTS)} {tmp_path}")
+    assert picked.stdout.split() == [str(tmp_path / "checkpoint-25"), str(tmp_path / "checkpoint-100")]
 
 
 def test_a_checkpoint_with_a_missing_or_empty_shard_fails_verification(tmp_path):
@@ -409,10 +478,13 @@ def test_the_bucket_is_verified_only_when_a_size_only_sync_would_move_nothing(su
     [
         ["grpo", "--pull-model", "/outputs/warm-up/grpo/checkpoint-25"],
         ["gguf", "--pull-model", PULLED],
-        ["eval", "--publish-final"],
+        ["eval", "--publish-to", THEIRS, "--storage-limit-gb", "1000"],
+        ["grpo", "--publish-to", "/outputs/phase-2", "--storage-limit-gb", "1000"],
+        ["grpo", "--publish-to", THEIRS],
+        ["grpo", "--storage-limit-gb", "1000"],
     ],
 )
-def test_a_pull_from_outside_a_bucket_and_a_publish_outside_training_are_refused(monkeypatch, extra):
+def test_a_pull_or_publish_outside_a_bucket_or_training_or_without_its_cap_is_refused(monkeypatch, extra):
     monkeypatch.setattr(sys, "argv", ["launch", extra[0], "--namespace", "someone", *extra[1:]])
     with pytest.raises(SystemExit):
         launch.parse_args()
