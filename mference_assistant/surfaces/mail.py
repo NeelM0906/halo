@@ -120,6 +120,7 @@ SURFACE = Surface(
                 "required": ["query"],
             },
             handler=search_mail,
+            reads_only=True,
         ),
         ToolSpec(
             name="read_mail",
@@ -130,6 +131,7 @@ SURFACE = Surface(
                 "required": ["message_id"],
             },
             handler=read_mail,
+            reads_only=True,
         ),
         ToolSpec(
             name="create_mail_draft",

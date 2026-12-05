@@ -46,13 +46,60 @@ def build_toolset(names: list[str] | tuple[str, ...] = STAGE1_SURFACES) -> Tools
     return Toolset(resolve_surfaces(names))
 
 
-def system_prompt(world: dict, toolset: Toolset, model_label: str = DEFAULT_MODEL_LABEL) -> str:
-    base = (
+# Mference's chat with web search and Files on (ChatViewModel): these tools only, offered for this many model rounds;
+# the round after them is sent without tools, so it can only answer.
+APP_CHAT_TOOLS = ("web_search", "open_page", "search_files")
+APP_CHAT_MAX_TOOL_ROUNDS = 6
+_LANGUAGE = (
+    "Always reply in the language the person writes in; when they write in English, reply in English. Be clear and "
+    "concise, and use Markdown when it helps."
+)
+
+
+def _identity(world: dict, model_label: str) -> str:
+    return (
         f"You are Mference, a private assistant running entirely on this Mac. In this chat you run as the "
         f"{model_label} model. Nothing in this chat leaves the Mac unless the person turns on web search. Today is "
-        f"{long_date(now(world).date())}, and the time is "
+        f"{long_date(now(world).date())}"
+    )
+
+
+def system_prompt(world: dict, toolset: Toolset, model_label: str = DEFAULT_MODEL_LABEL) -> str:
+    base = (
+        f"{_identity(world, model_label)}, and the time is "
         f"{now(world).strftime('%H:%M')}. The person is {world['owner']['name']} <{world['owner']['email']}>.\n\n"
-        "Always reply in the language the person writes in; when they write in English, reply in English. Be clear "
-        "and concise, and use Markdown when it helps."
+        f"{_LANGUAGE}"
     )
     return "\n\n".join([base, ACTIONS_PROMPT, *(surface.prompt for surface in toolset.surfaces)])
+
+
+def app_chat_system_prompt(world: dict, model_label: str = DEFAULT_MODEL_LABEL) -> str:
+    """Mference's system turn for a chat with web search and Files on: ``ChatSystemPrompt``, then the web and files
+    toolboxes' prompts."""
+    return "\n\n".join([f"{_identity(world, model_label)}.", _LANGUAGE, web.PROMPT, files.CHAT_PROMPT])
+
+
+def is_app_chat(task: dict) -> bool:
+    return bool(task.get("app_chat"))
+
+
+def episode_system_prompt(task: dict, world: dict, toolset: Toolset, model_label: str = DEFAULT_MODEL_LABEL) -> str:
+    """The system turn an episode of ``task`` starts with."""
+    return (
+        app_chat_system_prompt(world, model_label) if is_app_chat(task) else system_prompt(world, toolset, model_label)
+    )
+
+
+def offered_tools(task: dict, toolset: Toolset) -> tuple[str, ...]:
+    """The tools an episode of ``task`` may call: Mference's chat tools for an app-chat task, else the run's."""
+    if not is_app_chat(task):
+        return toolset.names
+    missing = sorted(set(APP_CHAT_TOOLS) - set(toolset.names))
+    if missing:
+        raise ValueError(f"an app-chat task needs the tools {missing}, which the run's surfaces do not offer")
+    return APP_CHAT_TOOLS
+
+
+def tool_rounds_left(task: dict, rounds_made: int) -> bool:
+    """Whether a model round after ``rounds_made`` rounds of tool calls is still offered tools."""
+    return not is_app_chat(task) or rounds_made < APP_CHAT_MAX_TOOL_ROUNDS

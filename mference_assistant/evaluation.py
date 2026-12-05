@@ -16,7 +16,9 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
+from mference_assistant.catalog import offered_tools, tool_rounds_left
 from mference_assistant.grading import Grade, grade, has_call_markup
+from mference_assistant.habits import read_habits
 from mference_assistant.oracle import opening_messages
 from mference_assistant.tools import Toolset
 from mference_assistant.world import build_episode_world
@@ -63,12 +65,14 @@ class ChatClient:
         body = {
             "model": config.model,
             "messages": messages,
-            "tools": tools,
             "temperature": config.temperature,
             "top_p": config.top_p,
             "max_tokens": config.max_tokens,
             "seed": seed,
         }
+        # A round without tools (Mference's after its last tool round) sends none, as the app does.
+        if tools:
+            body["tools"] = tools
         if config.thinking is not None:
             body["chat_template_kwargs"] = {"enable_thinking": config.thinking}
         if config.reasoning_effort is not None:
@@ -143,6 +147,9 @@ class EpisodeResult:
     tool_calls: int = 0
     format_errors: int = 0
     markup_turns: int = 0
+    redundant_calls: int = 0
+    narrated_tool_turns: int = 0
+    narrated_answer: bool = False
     length_cuts: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -162,6 +169,9 @@ class EpisodeResult:
             "tool_calls": self.tool_calls,
             "format_errors": self.format_errors,
             "markup_turns": self.markup_turns,
+            "redundant_calls": self.redundant_calls,
+            "narrated_tool_turns": self.narrated_tool_turns,
+            "narrated_answer": self.narrated_answer,
             "length_cuts": self.length_cuts,
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
@@ -203,15 +213,19 @@ def run_episode(
     task: dict, task_index: int, seed: int, toolset: Toolset, client: ChatClient, max_turns: int, partial_credit: bool
 ) -> EpisodeResult:
     """One episode, ended by a reply without tool calls or by ``max_turns``. A cut or failed request ends it
-    without a final answer, which grades 0."""
+    without a final answer, which grades 0. An app-chat task is offered Mference's chat tools, and none after its
+    last tool round."""
     world = build_episode_world(task["world"])
     messages = opening_messages(task, world, toolset)
     result = EpisodeResult(task["id"], task["family"], task["kind"], list(task["surfaces"]), seed)
-    tools = toolset.openai_tools()
+    offered = offered_tools(task, toolset)
+    tools = toolset.openai_tools(offered)
     completed = False
+    rounds = 0
     try:
         for turn in range(max_turns):
-            response, seconds = client.complete(messages, tools, request_seed(seed, task_index, turn))
+            offer = tools if tool_rounds_left(task, rounds) else []
+            response, seconds = client.complete(messages, offer, request_seed(seed, task_index, turn))
             result.request_seconds.append(seconds)
             usage = response.get("usage") or {}
             result.prompt_tokens += usage.get("prompt_tokens", 0)
@@ -231,8 +245,13 @@ def run_episode(
                     break
                 messages.append({"role": "user", "content": EMPTY_TURN_NUDGE})
                 continue
+            rounds += 1
             for call in calls:
-                text = toolset.execute(world, call["function"]["name"], call["function"]["arguments"])
+                name = call["function"]["name"]
+                if name in offered:
+                    text = toolset.execute(world, name, call["function"]["arguments"])
+                else:
+                    text = f"There is no tool named {name}."
                 messages.append(
                     {"role": "tool", "tool_call_id": call["id"], "name": call["function"]["name"], "content": text}
                 )
@@ -241,7 +260,11 @@ def run_episode(
     trace = world["session"]["trace"]
     result.tool_calls = len(trace)
     result.format_errors += sum(record["error"] in FORMAT_ERRORS for record in trace)
-    result.grade = grade(task, world, messages, toolset.names, partial_credit=partial_credit, completed=completed)
+    result.grade = grade(task, world, messages, offered, partial_credit=partial_credit, completed=completed)
+    habits = read_habits(trace, messages, toolset.reading, completed)
+    result.redundant_calls = habits.redundant_calls
+    result.narrated_tool_turns = habits.narrated_tool_turns
+    result.narrated_answer = habits.narrated_answer
     result.messages = messages
     return result
 
@@ -260,7 +283,7 @@ def regrade(result: EpisodeResult, task: dict, toolset: Toolset, partial_credit:
                     f"{result.task_id} seed {result.seed}: replaying {call['function']['name']} gave a different reply "
                     "than the transcript; rescore against the task rows the episodes were sampled on"
                 )
-    return grade(task, world, result.messages, toolset.names, partial_credit, result.grade.completed)
+    return grade(task, world, result.messages, offered_tools(task, toolset), partial_credit, result.grade.completed)
 
 
 def evaluate(
@@ -357,6 +380,9 @@ def summarize(results: list[EpisodeResult], config: EndpointConfig, max_turns: i
         "tool_format_error_rate": round(format_errors / max(calls + markup, 1), 4),
         "mean_turns": round(statistics.fmean(r.turns for r in results), 3) if results else None,
         "mean_tool_calls": round(calls / len(results), 3) if results else None,
+        "mean_redundant_calls": round(statistics.fmean(r.redundant_calls for r in results), 3) if results else None,
+        "narrated_tool_turns": sum(r.narrated_tool_turns for r in results),
+        "narrated_answer_rate": _rate(results, lambda r: r.narrated_answer),
         "completion_rate": _rate(results, lambda r: r.grade.completed),
         "length_cut_episodes": sum(r.length_cuts > 0 for r in results),
         "request_errors": sum(r.error is not None for r in results),
@@ -400,6 +426,9 @@ def markdown(report: dict) -> str:
         f"| Tool-format error rate | {report['tool_format_error_rate']:.2%} |",
         f"| Completed with a final answer | {_percent(report['completion_rate'])} |",
         f"| Mean turns / tool calls | {report['mean_turns']} / {report['mean_tool_calls']} |",
+        f"| Redundant reads per episode | {report['mean_redundant_calls']} |",
+        f"| Narrated tool turns / narrated answers | {report['narrated_tool_turns']} / "
+        f"{_percent(report['narrated_answer_rate'])} |",
         f"| Tokens per episode (prompt / completion) | {report['tokens']['prompt_per_episode']} / "
         f"{report['tokens']['completion_per_episode']} |",
         f"| Request latency mean / p95 (s) | {report['latency_seconds']['per_request_mean']} / "

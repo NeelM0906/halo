@@ -63,6 +63,7 @@ SURFACE = Surface(
                 "required": [],
             },
             handler=list_todos,
+            reads_only=True,
         ),
         ToolSpec(
             name="create_todo",

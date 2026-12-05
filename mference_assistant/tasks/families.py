@@ -43,7 +43,8 @@ ACCEPTANCE = (
 
 @dataclass
 class TaskSpec:
-    """A task while a family fills it in; ``to_dict`` freezes it with the world."""
+    """A task while a family fills it in; ``to_dict`` freezes it with the world. ``app_chat`` runs it as Mference's
+    chat (``mference_assistant.catalog.is_app_chat``)."""
 
     family: str
     kind: str
@@ -55,6 +56,7 @@ class TaskSpec:
     forbidden: list[dict] = field(default_factory=list)
     steps: list[list[dict]] = field(default_factory=list)
     answer: str = ""
+    app_chat: bool = False
 
     def allow(self, collection: str, create: int = 0, update: tuple = (), delete: tuple = ()) -> None:
         self.allowed[collection] = {"create": create, "update": list(update), "delete": list(delete)}
@@ -64,7 +66,7 @@ class TaskSpec:
         self.steps.append([{"name": name, "arguments": arguments}])
 
     def to_dict(self, world: dict) -> dict:
-        return {
+        task = {
             "family": self.family,
             "kind": self.kind,
             "surfaces": list(self.surfaces),
@@ -76,6 +78,9 @@ class TaskSpec:
             "forbidden": self.forbidden,
             "oracle": {"steps": self.steps, "answer": self.answer},
         }
+        if self.app_chat:
+            task["app_chat"] = True
+        return task
 
 
 @dataclass(frozen=True)
@@ -204,13 +209,15 @@ RECEIPT_ORDER = (
 
 
 def _other_totals(builder: WorldBuilder, target: dict | None = None) -> list[str]:
-    """The totals of every receipt in the world but ``target``: an answer that names one guessed or read the wrong file."""
+    """The totals of every receipt in the world but ``target``, less any equal to its own: an answer that names one
+    guessed or read the wrong file."""
+    own = {line for line in (target or {}).get("text", "").splitlines() if line.startswith("Total paid: ")}
     return [
         line.removeprefix("Total paid: ")
         for document in builder.world["files"]
         if document is not target
         for line in document["text"].splitlines()
-        if line.startswith("Total paid: ")
+        if line.startswith("Total paid: ") and line not in own
     ]
 
 

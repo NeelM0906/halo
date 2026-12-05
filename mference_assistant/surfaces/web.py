@@ -125,6 +125,7 @@ SURFACE = Surface(
                 "required": ["query"],
             },
             handler=web_search,
+            reads_only=True,
         ),
         ToolSpec(
             name="open_page",
@@ -136,6 +137,7 @@ SURFACE = Surface(
                 "required": ["url"],
             },
             handler=open_page,
+            reads_only=True,
         ),
     ),
 )

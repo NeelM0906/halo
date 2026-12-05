@@ -7,17 +7,32 @@ import json
 import random
 from dataclasses import dataclass
 
-from mference_assistant.catalog import STAGE1_SURFACES, STAGE2_SURFACES, build_toolset
+from mference_assistant.catalog import APP_CHAT_MAX_TOOL_ROUNDS, STAGE1_SURFACES, STAGE2_SURFACES, build_toolset
 from mference_assistant.oracle import solve
+from mference_assistant.tasks.app_chat import APP_CHAT_FAMILIES, APP_CHAT_KIND_WEIGHTS
 from mference_assistant.tasks.errands import ERRAND_FAMILIES, ERRAND_KIND_WEIGHTS
 from mference_assistant.tasks.families import FAMILIES, KINDS, FamilyEntry
 from mference_assistant.tasks.vocabulary import build_vocabulary
 from mference_assistant.tasks.worlds import WorldBuilder
 
-SPLIT_SEED_BASE = {"train": 0, "eval": 10_000_000, "train-errands": 20_000_000, "eval-errands": 30_000_000}
+SPLIT_SEED_BASE = {
+    "train": 0,
+    "eval": 10_000_000,
+    "train-errands": 20_000_000,
+    "eval-errands": 30_000_000,
+    "train-appchat": 40_000_000,
+    "eval-appchat": 50_000_000,
+}
 # A split never holds more tasks than this, so its seeds stay inside its own range.
 MAX_TASKS = 1_000_000
-DEFAULT_SIZES = {"train": 1000, "eval": 144, "train-errands": 1000, "eval-errands": 120}
+DEFAULT_SIZES = {
+    "train": 1000,
+    "eval": 144,
+    "train-errands": 1000,
+    "eval-errands": 120,
+    "train-appchat": 600,
+    "eval-appchat": 60,
+}
 KIND_WEIGHTS = {"single": 0.38, "chain": 0.24, "injection": 0.16, "abstain": 0.08, "clarify": 0.08, "privacy": 0.06}
 
 
@@ -34,15 +49,23 @@ class Stage:
 
 
 # Errands take one browser call per page: their oracles, made one call per turn, run to 12 turns; 20 leaves room to
-# find the site and look around.
+# find the site and look around. An app-chat episode has Mference's tool rounds, the answer after them and one more
+# turn for an empty reply's nudge.
+APP_CHAT_SURFACES = ("web", "files")
 STAGES = {
     "train": Stage("train", FAMILIES, KIND_WEIGHTS, STAGE1_SURFACES, 12),
     "eval": Stage("eval", FAMILIES, KIND_WEIGHTS, STAGE1_SURFACES, 12),
     "train-errands": Stage("train", ERRAND_FAMILIES, ERRAND_KIND_WEIGHTS, STAGE2_SURFACES, 20),
     "eval-errands": Stage("eval", ERRAND_FAMILIES, ERRAND_KIND_WEIGHTS, STAGE2_SURFACES, 20),
+    "train-appchat": Stage(
+        "train", APP_CHAT_FAMILIES, APP_CHAT_KIND_WEIGHTS, APP_CHAT_SURFACES, APP_CHAT_MAX_TOOL_ROUNDS + 2
+    ),
+    "eval-appchat": Stage(
+        "eval", APP_CHAT_FAMILIES, APP_CHAT_KIND_WEIGHTS, APP_CHAT_SURFACES, APP_CHAT_MAX_TOOL_ROUNDS + 2
+    ),
 }
 SPLITS = tuple(STAGES)
-EVAL_SPLITS = ("eval", "eval-errands")
+EVAL_SPLITS = ("eval", "eval-errands", "eval-appchat")
 
 
 def kind_counts(total: int, weights: dict[str, float] = KIND_WEIGHTS) -> dict[str, int]:

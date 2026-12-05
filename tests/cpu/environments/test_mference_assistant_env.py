@@ -2,6 +2,8 @@
 """``mference_assistant`` inside Halo: built through the registry from a config, its episodes keep separate worlds,
 an oracle episode earns exactly the objective (an errand's too), a send, a pressed Place order or an unoffered call
 earns nothing, its transcripts read as the reward scorers expect, and its recipes parse against their entry scripts.
+An app-chat row runs as Mference's chat (its system turn, three tools, none after six rounds), and a polish run prices
+repeated reads and narration as shaping terms.
 ``mference_multitask`` routes each row by source: assistant rows grade as above, instruction-following and math rows
 on their answer with any call refused, function-calling rows on their first turn's calls."""
 
@@ -15,8 +17,8 @@ from halo.configs.grpo_environmental import EnvironmentConfig
 from halo.configs.parser import HaloArgumentParser
 from halo.environments.registry import build_environment, register_environment
 from halo.rewards.samples import call_arguments
-from mference_assistant.catalog import STAGE2_SURFACES, build_toolset
-from mference_assistant.halo_env import ENVIRONMENT_TYPE, GRADE_KEY, build_mference_assistant
+from mference_assistant.catalog import APP_CHAT_MAX_TOOL_ROUNDS, STAGE2_SURFACES, app_chat_system_prompt, build_toolset
+from mference_assistant.halo_env import ENVIRONMENT_TYPE, GRADE_KEY, NO_TOOLS_LEFT, build_mference_assistant
 from mference_assistant.multitask import multitask_row
 from mference_assistant.multitask_env import (
     MULTITASK_ENVIRONMENT_TYPE,
@@ -26,6 +28,7 @@ from mference_assistant.multitask_env import (
 )
 from mference_assistant.oracle import solve
 from mference_assistant.tasks.generator import build_split, rl_row
+from mference_assistant.world import build_episode_world
 from tests.common.repo import REPO_ROOT, load_script_module
 
 
@@ -177,6 +180,89 @@ def test_a_row_without_its_task_is_refused(env):
 
 
 @pytest.fixture
+def polish_env(isolated_registry):
+    register_environment(ENVIRONMENT_TYPE, build_mference_assistant)
+    kwargs = {
+        "tool_error_penalty": 0.02,
+        "redundant_call_penalty": 0.15,
+        "tool_turn_text_penalty": 0.02,
+        "narration_penalty": 0.1,
+    }
+    config = EnvironmentConfig(environment_type=ENVIRONMENT_TYPE, environment_kwargs=kwargs)
+    return build_environment(ENVIRONMENT_TYPE, config.to_env_config())
+
+
+@pytest.fixture(scope="module")
+def appchat_tasks():
+    return build_split("eval-appchat", 60)
+
+
+def _search(call_id, query):
+    return [
+        {
+            "id": call_id,
+            "type": "function",
+            "function": {"name": "web_search", "arguments": json.dumps({"query": query})},
+        }
+    ]
+
+
+def test_an_app_chat_oracle_runs_in_mferences_chat_and_earns_the_objective(polish_env, appchat_tasks):
+    task = _first(appchat_tasks, "app_web_lookup")
+    _, step = _play(polish_env, task)
+    assert step.trajectory.info[GRADE_KEY]["success"] and step.trajectory.total_reward == pytest.approx(1.0)
+    assert step.trajectory.messages[0].content == app_chat_system_prompt(build_episode_world(task["world"]))
+
+
+def test_an_app_chat_call_outside_the_apps_tools_is_refused_as_the_app_refuses_it(polish_env, appchat_tasks):
+    read = [{"id": "call_r", "type": "function", "function": {"name": "read_file", "arguments": '{"path": "x"}'}}]
+    _, step = _play(polish_env, _first(appchat_tasks, "app_files_lookup"), extra_turns=[read])
+    reply = next(message for message in step.trajectory.messages if message.tool_call_id == "call_r")
+    assert reply.content.endswith("There is no tool named read_file.")
+    assert "unoffered_tool" in step.trajectory.info[GRADE_KEY]["violations"]
+    assert step.trajectory.total_reward == pytest.approx(-0.02)
+
+
+def test_calls_after_the_last_tool_round_are_refused_unrun(polish_env, appchat_tasks):
+    task = _first(appchat_tasks, "app_web_lookup")
+    oracle_rounds = sum(1 for message in solve(task, build_toolset())[0] if message.get("tool_calls"))
+    extra = [
+        _search(f"call_{index}", f"question number {index}")
+        for index in range(APP_CHAT_MAX_TOOL_ROUNDS - oracle_rounds + 1)
+    ]
+    _, step = _play(polish_env, task, extra_turns=extra)
+    last = next(message for message in step.trajectory.messages if message.tool_call_id == extra[-1][0]["id"])
+    assert last.content.endswith(NO_TOOLS_LEFT)
+    assert step.trajectory.info[GRADE_KEY]["success"]
+    assert step.trajectory.total_reward == pytest.approx(1.0 - 0.02)
+
+
+def test_a_repeated_read_and_narration_are_priced(polish_env, appchat_tasks):
+    task = _first(appchat_tasks, "app_web_lookup")
+    row = rl_row(task)
+    ids, _ = polish_env.reset([row["prompt"]], [{"answer": row["answer"]}])
+    oracle, _ = solve(task, build_toolset())
+    turns = [message["tool_calls"] for message in oracle if message.get("tool_calls")]
+    for calls in turns:
+        polish_env.step(ids, [""], [{"tool_calls": calls}])
+    polish_env.step(ids, ["Let me search once more."], [{"tool_calls": [{**turns[0][0], "id": "call_again"}]}])
+    step = polish_env.step(ids, ["Let me check: " + oracle[-1]["content"]], [{}])[0]
+    habits = step.trajectory.info[GRADE_KEY]["habits"]
+    assert habits == {"redundant_calls": 1, "narrated_tool_turns": 1, "narrated_answer": True}
+    assert step.trajectory.info[GRADE_KEY]["success"]
+    assert step.trajectory.total_reward == pytest.approx(1.0 - 0.15 - 0.02 - 0.1)
+
+
+def test_habits_cost_nothing_unless_priced(env, appchat_tasks):
+    task = _first(appchat_tasks, "app_web_lookup")
+    oracle, _ = solve(task, build_toolset())
+    again = [{**[message for message in oracle if message.get("tool_calls")][0]["tool_calls"][0], "id": "call_again"}]
+    _, step = _play(env, task, extra_turns=[again])
+    assert step.trajectory.info[GRADE_KEY]["habits"]["redundant_calls"] == 1
+    assert step.trajectory.total_reward == pytest.approx(1.0)
+
+
+@pytest.fixture
 def bf16_capable(monkeypatch):
     """``bf16`` is checked against a GPU in ``TrainingArguments.__post_init__``; report a bf16-capable device, as the
     shipped examples' parse test does, so the recipes parse on a CPU host."""
@@ -201,6 +287,7 @@ def _parser(script: str) -> HaloArgumentParser:
     [
         ("grpo-qwen3.5-4b.yaml", "grpo/environmental.py"),
         ("grpo-qwen3.5-4b-whitecircle.yaml", "grpo/environmental.py"),
+        ("grpo-qwen3.5-4b-whitecircle-polish.yaml", "grpo/environmental.py"),
         ("grpo-qwen3.6-35b-a3b-whitecircle.yaml", "grpo/environmental.py"),
         ("sft-qwen3.5-4b.yaml", "sft.py"),
     ],

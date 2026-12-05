@@ -144,6 +144,7 @@ def test_the_grpo_mix_repeats_restraint_kinds(tmp_path):
     """train_mixed.jsonl holds each kind's train rows as often as --repeat says, and refuses an unknown kind."""
     script = REPO_ROOT / "scripts/environments/mference_assistant/build_assistant_dataset.py"
     sizes = ["--train-size", "60", "--eval-size", "36", "--train-errands-size", "60", "--eval-errands-size", "36"]
+    sizes += ["--train-appchat-size", "20", "--eval-appchat-size", "20"]
     command = [
         sys.executable,
         str(script),
@@ -176,6 +177,7 @@ def test_the_grpo_mix_adds_hinted_copies_of_untick_errands(tmp_path):
     no other task gets a copy and the eval rows keep their requests."""
     script = REPO_ROOT / "scripts/environments/mference_assistant/build_assistant_dataset.py"
     sizes = ["--train-size", "30", "--eval-size", "36", "--train-errands-size", "90", "--eval-errands-size", "36"]
+    sizes += ["--train-appchat-size", "20", "--eval-appchat-size", "20"]
     command = [sys.executable, str(script), "--out", str(tmp_path), *sizes, "--untick-hints", "2", "--repeat"]
     subprocess.run(command, check=True, capture_output=True, env={**os.environ, "PYTHONPATH": str(REPO_ROOT)})
     errands = read_rl_rows((tmp_path / "train_errands.jsonl").read_text())

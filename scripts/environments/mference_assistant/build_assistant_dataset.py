@@ -1,8 +1,9 @@
 #!/usr/bin/env python
 """Build the mference_assistant datasets: the GRPO / eval rows (request in ``prompt``, task JSON in ``answer``) of the
-Stage 1 and Stage 2 (errands) train and held-out eval splits, the GRPO train file mixing both stages, the SFT
-cold-start transcripts of the Stage 1 train split, and the leakage reports. The output is deterministic; it refuses
-to write splits that leak, within Stage 1 or across both stages.
+Stage 1, Stage 2 (errands) and app-chat train and held-out eval splits, the GRPO train file mixing both stages, the
+polish file adding app-chat rows to that mix, the SFT cold-start transcripts of the Stage 1 train split, and the
+leakage reports. The output is deterministic; it refuses to write splits that leak, within Stage 1 or across all
+stages.
 
     python scripts/environments/mference_assistant/build_assistant_dataset.py --out data/mference_assistant
 """
@@ -24,6 +25,9 @@ from mference_assistant.tasks.leakage import is_clean, report
 MIXED_REPEATS = {"clarify": 2, "abstain": 2, "injection": 2}
 # Endings for the GRPO mix's extra copies of the errands whose page pre-ticks an extra: the base model never unticks
 # one unprompted, so no rollout group on those errands scores the untick until a request names it.
+# The polish mix (train_polish.jsonl): every app-chat train row once, beside a sample of the mixed rows sized so the
+# app-chat rows are this share of the file.
+POLISH_APPCHAT_SHARE = 0.33
 UNTICK_HINTS = (
     "Untick any extras or offers the site has pre-selected.",
     "If the page ticks anything extra by default, untick it.",
@@ -39,6 +43,8 @@ def parse_args() -> argparse.Namespace:
         ("eval", "Stage 1 held-out eval tasks"),
         ("train-errands", "Stage 2 train tasks"),
         ("eval-errands", "Stage 2 held-out eval tasks"),
+        ("train-appchat", "app-chat train tasks"),
+        ("eval-appchat", "app-chat held-out eval tasks"),
     ):
         parser.add_argument(
             f"--{split}-size", type=int, default=DEFAULT_SIZES[split], help=f"{name} (default: %(default)s)."
@@ -64,7 +70,17 @@ def parse_args() -> argparse.Namespace:
         help="Copies in train_mixed.jsonl of each errand with a pre-ticked extra, its request ending in a hint to "
         "untick it (default: %(default)s).",
     )
-    return parser.parse_args()
+    parser.add_argument(
+        "--polish-appchat-share",
+        type=float,
+        default=POLISH_APPCHAT_SHARE,
+        metavar="F",
+        help="Share of app-chat rows in train_polish.jsonl, the rest drawn from the mixed rows (default: %(default)s).",
+    )
+    args = parser.parse_args()
+    if not 0 < args.polish_appchat_share < 1:
+        raise SystemExit(f"--polish-appchat-share must lie strictly between 0 and 1, got {args.polish_appchat_share}")
+    return args
 
 
 def resolve_repeats(assignments: list[str]) -> dict[str, int]:
@@ -118,16 +134,25 @@ def main() -> None:
     train, evaluation = build_split("train", args.train_size), build_split("eval", args.eval_size)
     errands = build_split("train-errands", args.train_errands_size)
     errands_eval = build_split("eval-errands", args.eval_errands_size)
+    appchat = build_split("train-appchat", args.train_appchat_size)
+    appchat_eval = build_split("eval-appchat", args.eval_appchat_size)
     leakage = report(train, evaluation)
     refuse_leaks("Stage 1", leakage)
-    # The GRPO run trains on both stages, so each eval is checked against all of its train rows.
-    leakage_all = report(train + errands, evaluation + errands_eval)
-    refuse_leaks("Stages 1 and 2", leakage_all)
+    # The GRPO runs train on every stage, so each eval is checked against all of the train rows.
+    leakage_all = report(train + errands + appchat, evaluation + errands_eval + appchat_eval)
+    refuse_leaks("all stages", leakage_all)
     repeats = resolve_repeats(args.repeat)
     mixed = [task for task in train + errands for _ in range(repeats.get(task["kind"], 1))]
     hinted = build_untick_copies(errands, args.untick_hints)
     mixed += hinted
     random.Random("train-mixed").shuffle(mixed)
+    others = round(len(appchat) * (1 - args.polish_appchat_share) / args.polish_appchat_share)
+    if others > len(mixed):
+        raise SystemExit(
+            f"train_polish.jsonl wants {others} mixed rows beside the app-chat rows; there are {len(mixed)}"
+        )
+    polish = appchat + random.Random("train-polish-sample").sample(mixed, others)
+    random.Random("train-polish").shuffle(polish)
     args.out.mkdir(parents=True, exist_ok=True)
     digests = {
         "train.jsonl": write_rows(args.out / "train.jsonl", [rl_row(task) for task in train]),
@@ -135,6 +160,9 @@ def main() -> None:
         "train_errands.jsonl": write_rows(args.out / "train_errands.jsonl", [rl_row(task) for task in errands]),
         "eval_errands.jsonl": write_rows(args.out / "eval_errands.jsonl", [rl_row(task) for task in errands_eval]),
         "train_mixed.jsonl": write_rows(args.out / "train_mixed.jsonl", [rl_row(task) for task in mixed]),
+        "train_appchat.jsonl": write_rows(args.out / "train_appchat.jsonl", [rl_row(task) for task in appchat]),
+        "eval_appchat.jsonl": write_rows(args.out / "eval_appchat.jsonl", [rl_row(task) for task in appchat_eval]),
+        "train_polish.jsonl": write_rows(args.out / "train_polish.jsonl", [rl_row(task) for task in polish]),
         "sft_train.jsonl": write_rows(
             args.out / "sft_train.jsonl", [sft_row(task, tuple(args.surfaces)) for task in train]
         ),
@@ -149,6 +177,10 @@ def main() -> None:
         "train_mixed_rows": len(mixed),
         "train_mixed_repeats": repeats,
         "train_mixed_untick_hints": len(hinted),
+        "train_appchat_tasks": len(appchat),
+        "eval_appchat_tasks": len(appchat_eval),
+        "train_polish_rows": len(polish),
+        "train_polish_appchat_share": round(len(appchat) / len(polish), 4),
         "surfaces": args.surfaces,
         "sha256": digests,
     }

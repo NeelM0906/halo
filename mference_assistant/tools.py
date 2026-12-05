@@ -6,7 +6,7 @@ gets the same reply under the Halo environment and under the standalone evaluato
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -18,12 +18,14 @@ Handler = Callable[[dict, dict], str]
 @dataclass(frozen=True)
 class ToolSpec:
     """One tool: its OpenAI ``parameters`` JSON schema (flat properties) and a handler ``(world, arguments) -> text``
-    that mutates the world in place and raises ``ToolInputError`` for a call it cannot run."""
+    that mutates the world in place and raises ``ToolInputError`` for a call it cannot run. ``reads_only`` marks a tool
+    whose reply depends only on the world's saved state, so the same call on an unchanged world adds nothing."""
 
     name: str
     description: str
     parameters: Mapping[str, Any]
     handler: Handler
+    reads_only: bool = False
 
     @property
     def required(self) -> tuple[str, ...]:
@@ -122,8 +124,15 @@ class Toolset:
     def tools(self) -> tuple[ToolSpec, ...]:
         return tuple(self._tools.values())
 
-    def openai_tools(self) -> list[dict]:
-        return [tool.openai_schema() for tool in self._tools.values()]
+    @property
+    def reading(self) -> frozenset[str]:
+        """The names of the ``reads_only`` tools."""
+        return frozenset(name for name, tool in self._tools.items() if tool.reads_only)
+
+    def openai_tools(self, names: Iterable[str] | None = None) -> list[dict]:
+        """The schemas of every tool, or of ``names`` only, in the toolset's order."""
+        wanted = None if names is None else set(names)
+        return [tool.openai_schema() for tool in self._tools.values() if wanted is None or tool.name in wanted]
 
     def ordered_arguments(self, name: str, arguments: dict) -> dict:
         """``arguments`` in the order the tool's schema lists its properties, the order a model reads and should

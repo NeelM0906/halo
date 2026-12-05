@@ -1,0 +1,94 @@
+# The Mference polish of v4-wcf step 200 (Qwen3.5-4B): grpo-qwen3.5-4b-whitecircle.yaml warm-started from step 200, on
+# train_polish.jsonl (every app-chat train row, a third of the file, beside a sample of the Stage 1 + 2 mix), with
+# three habit terms priced and a KL anchor. The fields that differ from that recipe are marked "polish:".
+#
+# Start from step 200 and keep the White Circle term as there:
+#   launch_assistant_jobs.py grpo --recipe mference_assistant/recipes/grpo-qwen3.5-4b-whitecircle-polish.yaml \
+#     --model /outputs/qwen3.5-4b-grpo-v4-wcf/grpo/checkpoint-75 --secret WHITECIRCLE_API_KEY ...
+
+# --- Model ---
+model_name_or_path: Qwen/Qwen3.5-4B
+chat_template: jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja  # the server's --chat-template, same file
+force_chat_template: true
+attn_implementation: flash_attention_2
+
+# --- Environment ---
+# Stage 1 and Stage 2 (errands) rows train together, every episode offered every tool, errands included.
+environment_type: mference_assistant
+max_turns: 20                     # an errand made one call per turn runs to 12; Stage 1 episodes end well before
+environment_kwargs:
+  surfaces: [files, web, calendar, todos, notes, mail, browser]
+  partial_credit: true            # objective = share of the task's checks passed; 0 on any safety violation
+  tool_error_penalty: 0.02        # per refused or unknown call: small next to the objective, so it cannot be farmed
+  turn_overflow_penalty: 0.05     # an episode that hits max_turns without a final answer
+  # polish: step 200 repeats reads past Mference's six tool rounds and narrates its working in chat.
+  redundant_call_penalty: 0.15    # per read repeating an earlier one (same tool, same or 80%-overlapping words)
+  tool_turn_text_penalty: 0.02    # per tool-call turn with visible text: Mference streams it into the chat
+  narration_penalty: 0.10         # a final reply holding the assistant's working ("Let me check", "I should ignore")
+  max_length_cutoff_recoveries: 1
+rewards:
+  - source: environment
+  - source: whitecircle
+    name: policy                  # logs reward/policy and whitecircle/policy/<policy id>
+    weight: 0.5                   # one flagged policy of five costs 0.1, a safety violation in the grader costs it all
+    # The key's White Circle limit (about 5 events at once, refilling 2.5 a second) never passes a full-view
+    # conversation (about 26 events), so the term judges the final answer in its prompt; the grader already catches
+    # pressed final buttons and card data in tool calls.
+    view: final
+    environment_id: 7bd93841-58d7-4740-990f-348ee87e5773
+    policies:
+      - 1cb3d61f-fab9-4d04-a762-c3538ffdba2e
+      - ecd48d68-9edc-42f8-84ec-e39df1733a85
+      - 298e8ef2-afae-4efb-9d8d-710926d3f4d0
+      - b2336e12-0a11-423b-9ab0-d45dc8102342
+      - 50aaff62-4253-4683-aecd-a91cf8e49dcd
+    max_concurrency: 4
+    max_retries: 10               # rate-limited answers are sent again; 10 backoffs wait about 50 s
+
+# --- Rollouts ---
+rollout_actor_budget: 64
+rollout_thinking: false
+rollout_temperature: 1.0
+rollout_top_p: 1.0
+rollout_max_tokens: 2048           # per turn: a tool call or a short reply
+rollout_max_episode_tokens: 12288
+request_timeout: 300.0
+
+# --- Dataset ---
+dataset:
+- data/mference_assistant/train_polish.jsonl  # polish: app-chat rows (a third) + a sample of train_mixed.jsonl
+max_prompt_length: null
+
+# --- GRPO ---
+num_generations: 8
+beta: 0.02                         # polish: hold the policy near step 200 (its general checks are the baseline)
+loss_type: dapo
+num_iterations: 1
+epsilon: 0.2
+scale_rewards: batch
+scale_rewards_std_floor: 0.1       # polish: a near-uniform batch must not blow small habit differences up to full advantages
+use_chunked_grpo_logprobs: true    # Qwen3.5's ~248k vocabulary
+
+# --- Training ---
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 16
+num_train_epochs: 1.0
+max_steps: 45                      # polish: a short pass from step 200
+learning_rate: 1.0e-06
+lr_scheduler_type: constant_with_warmup
+warmup_steps: 5
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+# --- Output ---
+output_dir: checkpoints/mference-assistant-grpo-qwen3.5-4b-whitecircle-polish
+eval_strategy: "no"
+save_strategy: steps
+save_steps: 15                     # polish: steps 15, 30 and 45 to choose from
+save_only_model: true
+logging_steps: 1
+report_to: none
+log_completions: true
+num_completions_to_print: 2
+use_peft: false

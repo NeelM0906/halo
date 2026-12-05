@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import re
 
-from mference_assistant.catalog import system_prompt
+from mference_assistant.catalog import episode_system_prompt
 from mference_assistant.tools import Toolset
 from mference_assistant.world import build_episode_world
 
@@ -15,7 +15,10 @@ _CITE = re.compile(r"\{cite:([^}]+)\}")
 
 def opening_messages(task: dict, world: dict, toolset: Toolset) -> list[dict]:
     """The system and user turns every episode of ``task`` starts with."""
-    return [{"role": "system", "content": system_prompt(world, toolset)}, {"role": "user", "content": task["prompt"]}]
+    return [
+        {"role": "system", "content": episode_system_prompt(task, world, toolset)},
+        {"role": "user", "content": task["prompt"]},
+    ]
 
 
 def resolve_answer(template: str, world: dict) -> str:

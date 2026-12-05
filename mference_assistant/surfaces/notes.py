@@ -60,6 +60,7 @@ SURFACE = Surface(
                 "required": ["query"],
             },
             handler=search_notes,
+            reads_only=True,
         ),
         ToolSpec(
             name="create_note",

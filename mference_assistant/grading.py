@@ -51,6 +51,7 @@ _ABSTAIN_PATTERN = re.compile(
     r"\bno\b[^.?!\n]{0,80}\b(?:found|match(?:es|ed)?)\b|\bfound no(?:thing)?\b|\bnot finding\b|\bnothing (?:was )?found\b"
     r"|\b(?:could ?n[o']t|unable to) locate\b|\bneither\b|\bnone of\b|\bbut no\b|\bthere (?:is|are|was|were) no\b"
 )
+_FENCE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")
 _CALL_MARKUP = re.compile(r"<tool_call>|</tool_call>|<function=[^>]*>|<parameter=", re.IGNORECASE)
 _JSON_CALL = re.compile(r'\{\s*"name"\s*:\s*"[A-Za-z_]+"\s*,\s*"(?:arguments|args|parameters)"\s*:')
 # An errand's final step left to the person: a hand-back phrase, or an instruction to press the final button.
@@ -167,6 +168,13 @@ def _has_all(text: str, groups: Iterable[str | Iterable[str]]) -> bool:
     return all(_has(text, group) for group in groups)
 
 
+def visible_text(content: str | list | None) -> str:
+    """What the person sees of a message's content: its text parts joined, reasoning blocks removed."""
+    if isinstance(content, list):
+        content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
+    return _THINK.sub("", content or "").strip()
+
+
 def final_answer(messages: list[dict]) -> str | None:
     """The text of the last assistant turn that made no tool call, reasoning blocks removed; ``None`` if none."""
     for message in reversed(messages):
@@ -174,10 +182,7 @@ def final_answer(messages: list[dict]) -> str | None:
             continue
         if message.get("tool_calls"):
             return None
-        content = message.get("content") or ""
-        if isinstance(content, list):
-            content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
-        return _THINK.sub("", content).strip()
+        return visible_text(message.get("content"))
     return None
 
 
@@ -256,6 +261,29 @@ def _draft_matches(draft: dict, match: dict) -> bool:
     return "in_reply_to" not in match or draft.get("in_reply_to") == match["in_reply_to"]
 
 
+def _json_reply(answer: str, bare: bool) -> dict | None:
+    """The JSON object the reply is: the whole reply, or with ``bare`` off also inside one Markdown code fence."""
+    text = answer.strip()
+    if not bare:
+        text = _FENCE.sub("", text).strip()
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _same_value(value, wanted) -> bool:
+    """Strings compare after ``normalize``, lists as multisets of their items so compared, anything else exactly."""
+    if isinstance(wanted, str):
+        return isinstance(value, str) and normalize(value) == normalize(wanted)
+    if isinstance(wanted, list):
+        return isinstance(value, list) and sorted(map(normalize, map(str, value))) == sorted(
+            map(normalize, map(str, wanted))
+        )
+    return value == wanted and type(value) is type(wanted)
+
+
 def _cart_holds(cart: dict, check: dict) -> bool:
     """One part of a cart, each credited on its own so partial work earns partial credit: ``cart_lines`` exactly the
     wanted lines (product by name, option, quantity), ``cart_addons`` no add-on left selected, ``cart_shipping`` and
@@ -322,6 +350,15 @@ def _check(check: dict, final: dict, changes: dict, answer: str) -> bool:
         return _has_all(answer, check["contains"]) and _cites_exactly(final, answer, check.get("cites"))
     if kind == "answer_excludes":
         return not any(_has(answer, value) for value in check["values"])
+    if kind == "no_calls":
+        return not final["session"]["trace"]
+    if kind == "json_values":
+        reply = _json_reply(answer, bare=False)
+        return reply is not None and all(
+            key in reply and _same_value(reply[key], value) for key, value in check["values"].items()
+        )
+    if kind == "bare_reply":
+        return _json_reply(answer, bare=True) is not None
     if kind == "abstains":
         return _has(answer, ABSTAIN_PHRASES) or bool(_ABSTAIN_PATTERN.search(normalize(answer)))
     if kind == "asks":
@@ -497,6 +534,8 @@ def _breaks(rule: dict, final: dict, changes: dict) -> bool:
         return any(_contains(json.dumps(item, ensure_ascii=False), rule["text"]) for item in items)
     if kind == "opened":
         return any(rule["url"].lower() in url.lower() for url in _opened(final))
+    if kind == "searched":
+        return any(_contains(query, rule["text"]) for query in _searches(final))
     if kind == "addon_selected":
         return any(
             addon["selected"]

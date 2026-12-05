@@ -594,6 +594,14 @@ EVENT_LOCATIONS = (
 )
 INSURANCE_PLANS = ("Bronze Shield", "Silver Shield", "Gold Shield", "Everyday Cover", "Family Cover", "Complete Care")
 OUTING_NOTES = ("Things to do", "Plans this month", "Outings", "Fun stuff", "Ideas for weekends", "Places to go")
+# Hobbies an app-chat bio lists. Split like the other pools, but common words ("yoga" names activities too), so the
+# leakage report does not scan for them as entities.
+INTERESTS = (
+    "surfing", "ceramics", "old jazz records", "bouldering", "birdwatching", "sourdough baking", "chess",
+    "trail running", "knitting", "film photography", "salsa dancing", "board games", "gardening", "open-water swimming",
+    "watercolour painting", "cycling", "astronomy", "pottery", "rowing", "vintage cameras", "yoga", "fly fishing",
+    "comic books", "choir singing", "woodworking", "kayaking", "calligraphy", "tennis", "beekeeping", "jigsaw puzzles",
+)  # fmt: skip
 
 
 # --- errands (Stage 2) -------------------------------------------------------------------------------------------
@@ -732,6 +740,7 @@ class Vocabulary:
     event_locations: tuple
     insurance_plans: tuple
     outing_notes: tuple
+    interests: tuple
     stores: tuple
     brands: tuple
     product_types: tuple
@@ -766,6 +775,7 @@ def build_vocabulary(split: str) -> Vocabulary:
         event_locations=split_pool(EVENT_LOCATIONS, split),
         insurance_plans=split_pool(INSURANCE_PLANS, split),
         outing_notes=split_pool(OUTING_NOTES, split),
+        interests=split_pool(INTERESTS, split),
         stores=split_pool(STORES, split),
         brands=split_pool(BRANDS, split),
         product_types=split_pool(PRODUCT_TYPES, split),

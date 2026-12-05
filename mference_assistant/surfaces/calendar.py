@@ -146,6 +146,7 @@ SURFACE = Surface(
                 "required": [],
             },
             handler=list_events,
+            reads_only=True,
         ),
         ToolSpec(
             name="create_event",
