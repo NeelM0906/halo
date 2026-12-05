@@ -62,7 +62,7 @@ def _script(command: list[str]) -> str:
 QWEN36_TEMPLATE = "jinja-templates/qwen3/qwen3.6-reasoning-effort.jinja"
 
 
-@pytest.mark.parametrize("job", ["eval", "general", "sft", "grpo", "gguf"])
+@pytest.mark.parametrize("job", ["eval", "general", "sft", "grpo", "merge", "gguf"])
 def test_every_job_runs_the_staged_checkout_and_names_real_paths(job):
     for command in launch.build_jobs(_args(job), "/stage"):
         assert command[:3] == ["hf", "jobs", "run"] and "/stage:/overlay:ro" in command
@@ -90,7 +90,7 @@ def test_grpo_pairs_the_trainer_with_the_vllm_alias():
     assert {"VLLM_SERVER_DEV_MODE=1", "VLLM_ENFORCE_STRICT_TOOL_CALLING=0"} <= environment
 
 
-@pytest.mark.parametrize("job", ["eval", "general", "sft", "grpo", "gguf"])
+@pytest.mark.parametrize("job", ["eval", "general", "sft", "grpo", "merge", "gguf"])
 def test_job_names_and_groups_take_the_characters_hf_jobs_accepts(job):
     for command in launch.build_jobs(_args(job, run_name="Qwen3.5-4B_grpo.smoke"), "/stage"):
         for flag in ("--name", "--network-group"):
@@ -323,10 +323,24 @@ def test_grpo_trainer_builds_the_dataset_its_data_option_names():
     assert script.index(launch.BUILD_MULTITASK_DATA) < script.index("torchrun")
 
 
-@pytest.mark.parametrize("job", ["eval", "general", "sft", "grpo", "gguf"])
+@pytest.mark.parametrize("job", ["eval", "general", "sft", "grpo", "merge", "gguf"])
 def test_hf_home_reaches_every_job(job):
     for command in launch.build_jobs(_args(job, hf_home="/tmp/hf"), "/stage"):
         assert "HF_HOME=/tmp/hf" in command and "HF_HOME=/outputs/hf" not in command
+
+
+def test_merge_folds_a_checkpoint_into_the_run_folder_on_a_cpu_flavor():
+    adapter = "/outputs/run/grpo/checkpoint-25"
+    (command,) = launch.build_jobs(
+        _args("merge", model=adapter, run_name="run-step25", export_flavor="cpu-xl"), "/stage"
+    )
+    merge = shlex.split(_script(command).split(" && ", 2)[2])
+    assert merge[:2] == ["python", "scripts/after_training/merge_peft_adapters.py"]
+    assert merge[merge.index("--adapter_dir") + 1] == adapter
+    assert merge[merge.index("--output_dir") + 1] == "/outputs/run-step25/merged"
+    assert "--streaming" in merge, "an in-memory merge of a large base overflows a CPU flavor's RAM"
+    assert command[command.index("--flavor") + 1] == "cpu-xl"
+    assert "WHITECIRCLE_API_KEY" not in command
 
 
 def test_gguf_exports_on_a_cpu_flavor_with_llama_cpp_at_the_modal_pin():

@@ -1,7 +1,8 @@
 #!/usr/bin/env python
 """Hugging Face Jobs launches for mference_assistant: the eval of a model (vLLM and the evaluator in one job), the
 general lm-eval check (vLLM and lm-eval in one job), the SFT cold start, Async GRPO (a vLLM job and a trainer job
-in one network group), and the GGUF export of a checkpoint for llama.cpp runtimes (a CPU job).
+in one network group), the merge of a LoRA checkpoint into a servable model (a CPU job), and the GGUF export of a
+checkpoint for llama.cpp runtimes (a CPU job).
 
 Every job runs this checkout's committed code, not the Halo the image bakes: ``git archive HEAD`` is staged into a
 directory that ``hf jobs run -v`` uploads, and each job copies it over ``/workspace`` (the vLLM job reads it from
@@ -88,7 +89,9 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Launch mference_assistant eval, general check, SFT or GRPO on Hugging Face Jobs."
     )
-    parser.add_argument("job", choices=("eval", "general", "sft", "grpo", "gguf"), help="Which launch to build.")
+    parser.add_argument(
+        "job", choices=("eval", "general", "sft", "grpo", "merge", "gguf"), help="Which launch to build."
+    )
     parser.add_argument("--namespace", required=True, help="Your Hugging Face user or organization.")
     parser.add_argument(
         "--bucket", default="halo-runs", help="Storage bucket mounted at /outputs (default: %(default)s)."
@@ -109,7 +112,10 @@ def parse_args() -> argparse.Namespace:
         "FlashAttention-2, any other on the Blackwell image with SDPA (default: %(default)s).",
     )
     parser.add_argument(
-        "--export-flavor", default="cpu-upgrade", help="CPU flavor of the GGUF export job (default: %(default)s)."
+        "--export-flavor",
+        default="cpu-upgrade",
+        help="CPU flavor of the merge and GGUF export jobs; a merge of a large base needs one whose disk holds it, "
+        "such as cpu-xl (default: %(default)s).",
     )
     parser.add_argument("--quant", default="Q4_K_M", help="GGUF: llama-quantize type (default: %(default)s).")
     parser.add_argument(
@@ -347,6 +353,18 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
                 evaluate += f" {flag} {shlex.quote(str(value))}"
         script = _with_server(args, model, out, evaluate)
         return [_job(args, f"mference-eval-{label}", VLLM_IMAGE, _shell(script), stage)]
+    if args.job == "merge":
+        # --streaming folds the adapter into the base shard by shard: no model is loaded, so a CPU flavor's RAM holds it.
+        script = (
+            f"{_TO_WORKSPACE} && python scripts/after_training/merge_peft_adapters.py --adapter_dir {model} "
+            f"--output_dir {out}/merged --streaming"
+        )
+        # Any Halo image runs it on a CPU; the Hopper one is as good as the other.
+        return [
+            _job(
+                args, f"mference-merge-{label}", HOPPER_TRAINER.image, _shell(script), stage, flavor=args.export_flavor
+            )
+        ]
     if args.job == "gguf":
         export = (
             "python /overlay/scripts/environments/mference_assistant/export_gguf.py "
