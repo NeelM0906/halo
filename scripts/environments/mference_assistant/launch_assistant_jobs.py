@@ -233,10 +233,19 @@ def parse_args() -> argparse.Namespace:
         f"copies to {PULLED_MODEL} with the token in your SOURCE_HF_TOKEN and serves or trains in place of --model.",
     )
     parser.add_argument(
-        "--publish-final",
-        action="store_true",
-        help=f"SFT or GRPO: train to {LOCAL_OUTPUT} on the job's disk, then copy the last complete checkpoint's model "
-        "files to the run's folder in --bucket and check every size, whether or not training finished.",
+        "--publish-to",
+        default=None,
+        metavar="URI",
+        help=f"SFT or GRPO: an hf://buckets/<namespace>/<bucket>/<run> folder. The job trains to {LOCAL_OUTPUT} on its "
+        "own disk, then copies every complete checkpoint's model files to <run>/<method>/ and checks every size, "
+        "whether or not training finished; a bucket outside --namespace is written with your SOURCE_HF_TOKEN. "
+        "Before training, publish_preflight.py checks the token writes there and the account has room for them all.",
+    )
+    parser.add_argument(
+        "--storage-limit-gb",
+        type=float,
+        default=None,
+        help="With --publish-to: the private storage cap, in GB, of the account that owns its bucket.",
     )
     parser.add_argument(
         "--stage-dir", type=pathlib.Path, default=None, help="Where to stage the code; default: a temp dir."
@@ -251,8 +260,12 @@ def parse_args() -> argparse.Namespace:
         parser.error(f"--nproc {args.nproc} does not fit --train-flavor {args.train_flavor}: one process per GPU")
     if args.pull_model is not None and (args.job == "gguf" or not args.pull_model.startswith("hf://buckets/")):
         parser.error("--pull-model takes an hf://buckets/ checkpoint, for any job but gguf")
-    if args.publish_final and args.job not in ("sft", "grpo"):
-        parser.error("--publish-final copies a training run's checkpoint: sft or grpo only")
+    if args.publish_to is not None and (
+        args.job not in ("sft", "grpo") or not args.publish_to.startswith("hf://buckets/")
+    ):
+        parser.error("--publish-to copies a training run's checkpoints to an hf://buckets/ folder: sft or grpo only")
+    if (args.publish_to is None) != (args.storage_limit_gb is None):
+        parser.error("--publish-to and --storage-limit-gb go together: the preflight checks room against the cap")
     return args
 
 
@@ -306,7 +319,8 @@ def _job(
 
 _TO_WORKSPACE = "cp -a /overlay/. /workspace/ && cd /workspace"
 _HF = "/tmp/hf-cli/bin/hf"
-_INSTALL_HF_CLI = f"uv venv -q /tmp/hf-cli && uv pip install -q --python /tmp/hf-cli/bin/python {shlex.quote(HF_CLI)}"
+_HF_PYTHON = "/tmp/hf-cli/bin/python"
+_INSTALL_HF_CLI = f"uv venv -q /tmp/hf-cli && uv pip install -q --python {_HF_PYTHON} {shlex.quote(HF_CLI)}"
 _EXCLUDES = "".join(f" --exclude {shlex.quote(pattern)}" for pattern in CHECKPOINT_EXCLUDES)
 _VERIFY_CHECKPOINT = (
     "import json, pathlib, sys; m = pathlib.Path(sys.argv[1]); "
@@ -316,11 +330,11 @@ _VERIFY_CHECKPOINT = (
     "print(f'{m}: {len(shards)} shards')"
 )
 # The trainer writes trainer_state.json last, so a checkpoint without it was interrupted mid-save.
-_LAST_CHECKPOINT = (
+_COMPLETE_CHECKPOINTS = (
     "import pathlib, sys; done = [c for c in pathlib.Path(sys.argv[1]).glob('checkpoint-*') "
     "if (c / 'trainer_state.json').is_file()]; "
     "sys.exit('no complete checkpoint to publish') if not done else "
-    "print(max(done, key=lambda c: int(c.name.split('-')[1])))"
+    "print(*sorted(done, key=lambda c: int(c.name.split('-')[1])), sep='\\n')"
 )
 # A second sync that would transfer nothing, sizes alone compared, shows the bucket holds every file whole.
 _VERIFY_SYNC = (
@@ -367,24 +381,37 @@ def _pull(args: argparse.Namespace) -> str:
     )
 
 
-def _train(args: argparse.Namespace, out: str, method: str, command: str) -> str:
-    """``command``, followed under ``--publish-final`` by the copy of its last complete checkpoint to the bucket; the
-    copy runs whether or not training finished, and the script exits with training's code, else the copy's. One group,
-    so a failed step chained before it with ``&&`` skips training instead of falling through to it under ``set -e``."""
-    if not args.publish_final:
+def _storage_token(args: argparse.Namespace) -> str:
+    """The token prefix of a command that writes to ``--publish-to``: SOURCE_HF_TOKEN outside ``--namespace``."""
+    owner = args.publish_to.removeprefix("hf://buckets/").split("/")[0]
+    return "" if owner == args.namespace else 'HF_TOKEN="$SOURCE_HF_TOKEN" '
+
+
+def _train(args: argparse.Namespace, method: str, recipe: str, model: str, command: str) -> str:
+    """``command``, which under ``--publish-to`` the preflight precedes and the copy of every complete checkpoint
+    follows; the copy runs whether or not training finished, and the script exits with training's code, else the
+    copy's. One group, so a failed step chained before it with ``&&`` skips training instead of falling through to it
+    under ``set -e``."""
+    if args.publish_to is None:
         return command
-    local, dest = (
-        f"{LOCAL_OUTPUT}/{method}",
-        f"hf://buckets/{args.namespace}/{args.bucket}/{out.removeprefix('/outputs/')}/{method}",
-    )
+    local, dest, token = f"{LOCAL_OUTPUT}/{method}", f"{args.publish_to.rstrip('/')}/{method}", _storage_token(args)
     install = "" if args.pull_model else f"{_INSTALL_HF_CLI} && "
+    checks = "".join(f" --trainer-arg {shlex.quote(assignment)}" for assignment in args.trainer_arg)
+    preflight = (
+        f"{token}{_HF_PYTHON} scripts/environments/mference_assistant/publish_preflight.py "
+        f"--dest {shlex.quote(dest)} --model {model} --recipe {shlex.quote(recipe)}{checks}{_EXCLUDES} "
+        f"--limit-gb {args.storage_limit_gb:g}"
+    )
+    copy = (
+        f'python3 -c {shlex.quote(_VERIFY_CHECKPOINT)} "$c" && to={shlex.quote(dest)}/$(basename "$c") && '
+        f'{token}{_HF} buckets sync "$c" "$to"{_EXCLUDES} --quiet && '
+        f'{token}{_HF} buckets sync "$c" "$to"{_EXCLUDES} --ignore-times --dry-run | '
+        f"python3 -c {shlex.quote(_VERIFY_SYNC)}"
+    )
     return (
-        f"{install}{{ rc=0; {command} || rc=$?; published=0; "
-        f"{{ last=$(python3 -c {shlex.quote(_LAST_CHECKPOINT)} {local}) && "
-        f'python3 -c {shlex.quote(_VERIFY_CHECKPOINT)} "$last" && dest={dest}/$(basename "$last") && '
-        f'{_HF} buckets sync "$last" "$dest"{_EXCLUDES} --quiet && '
-        f'{_HF} buckets sync "$last" "$dest"{_EXCLUDES} --ignore-times --dry-run | python3 -c {shlex.quote(_VERIFY_SYNC)}; '
-        "} || published=$?; exit $(( rc ? rc : published )); }"
+        f"{install}{preflight} && {{ rc=0; {command} || rc=$?; published=0; "
+        f"saved=$(python3 -c {shlex.quote(_COMPLETE_CHECKPOINTS)} {local}) || published=$?; "
+        f"for c in $saved; do {{ {copy}; }} || published=1; done; exit $(( rc ? rc : published )); }}"
     )
 
 
@@ -394,7 +421,12 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     model = shlex.quote(PULLED_MODEL if args.pull_model else args.model)
     pull = _pull(args)
     pull_secrets = ("SOURCE_HF_TOKEN",) if args.pull_model else ()
-    trained = LOCAL_OUTPUT if args.publish_final else out
+    publish = args.job in ("sft", "grpo") and args.publish_to is not None
+    trained = LOCAL_OUTPUT if publish else out
+    trainer_secrets = (
+        *args.secret,
+        *(("SOURCE_HF_TOKEN",) if pull_secrets or (publish and _storage_token(args)) else ()),
+    )
     overrides = "".join(f" {shlex.quote('--' + assignment)}" for assignment in args.trainer_arg)
     template = f" --chat_template={shlex.quote(args.chat_template)}" if args.chat_template else ""
     # Job names and network groups take only lowercase letters, digits and dashes; run names hold dots (qwen3.5).
@@ -470,11 +502,11 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
             f"{launcher} scripts/training/sft.py {SFT_RECIPE} --model_name_or_path={model} "
             f"--output_dir={trained}/sft{template} {trainer_image.attention}{overrides}"
         )
-        script = f"{_TO_WORKSPACE} && {pull}{setup}{BUILD_DATA} && {_train(args, out, 'sft', sft)}"
+        script = f"{_TO_WORKSPACE} && {pull}{setup}{BUILD_DATA} && {_train(args, 'sft', SFT_RECIPE, model, sft)}"
         return [
             _job(
                 args, f"mference-sft-{label}", trainer_image.image, _shell(script), stage,
-                secrets=(*args.secret, *pull_secrets), flavor=args.train_flavor,
+                secrets=trainer_secrets, flavor=args.train_flavor,
             )
         ]  # fmt: skip
     group = f"mference-grpo-{label}"
@@ -487,7 +519,7 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
         f"--model_name_or_path={model} --rollout_server_url=http://${{HF_NETWORK_GROUP_PREFIX}}vllm:8000 "
         f"--output_dir={trained}/grpo{template} {trainer_image.attention}{ray[1]}{overrides}"
     )
-    trainer = f"{_TO_WORKSPACE} && {pull}{setup}{build} && {ray[0]}{_train(args, out, 'grpo', grpo)}"
+    trainer = f"{_TO_WORKSPACE} && {pull}{setup}{build} && {ray[0]}{_train(args, 'grpo', args.recipe, model, grpo)}"
     return [
         _job(
             args,
@@ -507,7 +539,7 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
             _shell(trainer),
             stage,
             group=group,
-            secrets=(*args.secret, *pull_secrets),
+            secrets=trainer_secrets,
             flavor=args.train_flavor,
         ),  # fmt: skip
     ]
