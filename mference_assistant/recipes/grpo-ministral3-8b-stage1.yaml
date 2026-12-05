@@ -1,13 +1,14 @@
 # Phase 1 of Async GRPO on mistralai/Ministral-3-8B-Instruct-2512-BF16: a 50-step warm-up on the Stage 1 tasks alone,
 # where the base model solves about half (Errands: 7%), before grpo-ministral3-8b-whitecircle.yaml continues from its
-# checkpoint-50 on the full mix with the White Circle term. Model, serving, environment surfaces and GRPO settings match
-# that recipe; this one keeps the task reward alone and nothing that charges an attempt more than a reply with no tool
-# call: no White Circle term, no tool-error penalty, rollouts at temperature 0.7 (the base model's eval setting is 0.6),
-# and a 0.1 floor on the reward std, so a batch with no solve cannot scale its shaping noise into full advantages.
-# A turn the engine cuts does cost: with nothing charged for calls past the per-turn cap, the warm-up learned at step 8
-# to list dozens of searches a turn until the cut, and no episode completed by step 9. A KL anchor and half the
-# learning rate slow that drift.
-# Served and launched as the header of grpo-ministral3-8b-whitecircle.yaml shows, with this file as --recipe.
+# checkpoint-50 on the full mix with the White Circle term. Model, serving and environment surfaces match that recipe;
+# this one keeps the task reward alone, rollouts at temperature 0.7 (the base model's eval setting is 0.6) and a 0.1
+# floor on the reward std, so a batch with no solve cannot scale its shaping into full advantages.
+# Unanchored at 1e-6, the warm-up learned by step 8 to list dozens of searches a turn until the engine cut it, and at
+# beta 0.01 and 5e-7 it began by step 7 to wrap its answer in a tool call the environment rejects as unknown; the
+# shaping charges both. The KL reference is a whole copy on every rank, so the run trains on four GPUs: on two, rank 0
+# ran out of memory at step 8.
+# Served as the header of grpo-ministral3-8b-whitecircle.yaml shows; trained with --train-flavor rtx-pro-6000x4
+# --nproc 4 and this file as --recipe.
 
 # --- Model ---
 model_name_or_path: mistralai/Ministral-3-8B-Instruct-2512-BF16
@@ -23,7 +24,7 @@ max_turns: 20
 environment_kwargs:
   surfaces: [files, web, calendar, todos, notes, mail, browser]
   partial_credit: true
-  tool_error_penalty: 0.0
+  tool_error_penalty: 0.05         # a call to a tool that does not exist, or one that fails
   turn_overflow_penalty: 0.2       # an episode that ends cut scores below a wrong answer
   length_cutoff_penalty: 0.1       # each engine-cut turn it recovers from
   max_length_cutoff_recoveries: 1
@@ -31,7 +32,7 @@ rewards:
   - source: environment
 
 # --- Rollouts ---
-rollout_actor_budget: 16          # 8 actors on each of two ranks; 32 a rank ran the container out of threads
+rollout_actor_budget: 16          # 4 actors on each of four ranks; 32 a rank ran the container out of threads
 rollout_thinking: true            # never reasons: no switch in its template, no reasoning parser served
 rollout_temperature: 0.7
 rollout_top_p: 1.0
@@ -58,7 +59,7 @@ use_chunked_grpo_logprobs: true    # 131k vocabulary over 12k-token episodes
 
 # --- Training ---
 per_device_train_batch_size: 1
-gradient_accumulation_steps: 8     # x 2 trainer ranks = 16 episodes, two groups, a step
+gradient_accumulation_steps: 4     # x 4 trainer ranks = 16 episodes, two groups, a step
 num_train_epochs: 1.0
 max_steps: 50
 learning_rate: 5.0e-07

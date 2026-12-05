@@ -60,11 +60,11 @@ def test_ministral_recipe_keeps_the_qwen_runs_environment_and_policy_term():
         assert ministral[key] == qwen[key], key
 
 
-def test_ministral_stage1_warmup_charges_a_cut_turn_but_no_attempt():
+def test_ministral_stage1_warmup_anchors_and_charges_cut_turns_and_rejected_calls():
     parsed = parser_for(ENV_GRPO_SCRIPT).parse_yaml_file(str(MINISTRAL_STAGE1))
     warmup, full = _yaml.load(MINISTRAL_STAGE1), _yaml.load(MINISTRAL)
     assert warmup["rewards"] == [{"source": "environment"}], "the White Circle term joins in phase 2"
-    assert warmup["environment_kwargs"]["tool_error_penalty"] == 0.0
+    assert warmup["environment_kwargs"]["tool_error_penalty"] == 0.05, "an answer wrapped in an unknown tool call"
     assert warmup["environment_kwargs"]["turn_overflow_penalty"] == 0.2, "a cut episode scores below a wrong answer"
     assert warmup["environment_kwargs"]["length_cutoff_penalty"] == 0.1
     assert full["environment_kwargs"]["turn_overflow_penalty"] == 0.05, "0.2 cost hand-backs and abstains late"
@@ -76,6 +76,9 @@ def test_ministral_stage1_warmup_charges_a_cut_turn_but_no_attempt():
     assert parsed_field(parsed, "beta") == 0.01
     assert parsed_field(parsed, "learning_rate") == 5.0e-07
     assert parsed_field(parsed, "max_grad_norm") == 1.0
+    assert parsed_field(parsed, "gradient_accumulation_steps") == 4, (
+        "x 4 ranks: 16 episodes a step, as phase 2's 8 x 2"
+    )
     assert 50 % parsed_field(parsed, "save_steps") == 0, "phase 2 starts from the last step's checkpoint"
     for key in (
         "model_name_or_path",
@@ -83,7 +86,6 @@ def test_ministral_stage1_warmup_charges_a_cut_turn_but_no_attempt():
         "rollout_thinking",
         "use_peft",
         "num_generations",
-        "gradient_accumulation_steps",
         "rollout_actor_budget",
     ):
         assert parsed_field(parsed, key) == full[key], key
