@@ -14,6 +14,7 @@ from collections.abc import Callable
 from typing import Any
 
 from datasets import Dataset, DatasetDict, Features
+from tokenizers import Tokenizer
 from transformers import ProcessorMixin
 
 from halo.data.pipeline import map_column_types
@@ -89,7 +90,7 @@ def _tokenizer_content_sig(val: Any) -> str | None:
     vocab. ``None`` when neither is readable, warned once per type when reading raised: the ``name_or_path``
     fallback then misses the cache on every resume leg and reuses it across a same-path content change."""
     try:
-        backend = getattr(val, "backend_tokenizer", None)
+        backend = val if isinstance(val, Tokenizer) else getattr(val, "backend_tokenizer", None)
         if backend is not None:
             state = json.loads(backend.to_str())
             for key in _MUTABLE_BACKEND_STATE_KEYS:
@@ -119,7 +120,11 @@ def _tokenizer_content_sig(val: Any) -> str | None:
 
 def _leaf_tokenizer_identity(val: Any) -> str | None:
     """Signature for a bare tokenizer, or None. The template hash and special-token ids catch overrides that change
-    baked ids at identical content; the source term is the content hash, not a path a resume repoints."""
+    baked ids at identical content; the source term is the content hash, not a path a resume repoints. A Rust
+    tokenizer, which holds no template or special-token ids of its own, keys on its content alone."""
+    if isinstance(val, Tokenizer):
+        content = _tokenizer_content_sig(val)
+        return f"Tokenizer:{content}" if content else None
     name_or_path = getattr(val, "name_or_path", None)
     vocab_size = getattr(val, "vocab_size", None)
     if name_or_path is None and vocab_size is None:

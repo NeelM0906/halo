@@ -1,10 +1,15 @@
 """Pluggable text→ids backend for dataset tokenization: ``hf`` (default), or ``gigatoken`` (optional extra), a proxy
-encoding through gigatoken's Rust encoder after verifying on a probe set that both produce identical ids."""
+encoding through gigatoken's Rust encoder after verifying on a probe set that both produce identical ids; and the Rust
+tokenizer an ``hf`` tokenizer's own call encodes with, where calling it directly gives the same ids."""
 
 from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING, Any, Literal, get_args
+
+from tokenizers import Tokenizer
+from transformers.tokenization_utils_base import PreTrainedTokenizerBase
+from transformers.tokenization_utils_tokenizers import TokenizersBackend
 
 if TYPE_CHECKING:
     from transformers import PreTrainedTokenizer
@@ -130,6 +135,24 @@ def resolve_tokenizer_backend(tokenizer: PreTrainedTokenizer, backend: str) -> P
     _verify_backend_equivalence(tokenizer, proxy)
     logger.info("Tokenizing with the gigatoken backend (IDs verified against %s).", tokenizer.name_or_path)
     return proxy
+
+
+def find_direct_encoder(tokenizer: Any) -> Tokenizer | None:
+    """The Rust tokenizer ``tokenizer(texts, add_special_tokens=False, truncation=False)`` encodes ``texts`` with, when
+    encoding them on it directly gives the same ids; ``None`` where the call adds steps of its own: a class that
+    overrides the encode path or switches an input mode, or backend truncation, padding or special-token splitting the
+    call would reset first. The gigatoken proxy is no ``TokenizersBackend`` by ``type()``, so it keeps its own call."""
+    cls = type(tokenizer)
+    if not issubclass(cls, TokenizersBackend) or hasattr(tokenizer, "_switch_to_input_mode"):
+        return None
+    if cls._encode_plus is not TokenizersBackend._encode_plus or cls.__call__ is not PreTrainedTokenizerBase.__call__:
+        return None
+    backend = tokenizer.backend_tokenizer
+    if backend.truncation is not None or backend.padding is not None:
+        return None
+    if backend.encode_special_tokens != tokenizer.split_special_tokens:
+        return None
+    return backend
 
 
 def install_processor_backend(processor: Any, backend: str) -> Any:

@@ -427,6 +427,29 @@ def _make_processor(tokenizer, max_length):
     return process
 
 
+def test_a_captured_rust_tokenizer_keys_by_its_content(caplog):
+    """A raw-text map captures the Rust tokenizer it encodes with: its content must key the cache like a transformers
+    tokenizer's, or two tokenizers would share one file of ids."""
+
+    def capture(vocab):
+        backend = Tokenizer(WordLevel(vocab=vocab, unk_token="[UNK]"))
+
+        def encode(batch):
+            return backend.encode_batch_fast(batch["text"])
+
+        return encode
+
+    shared = {"[UNK]": 0, "a": 1, "b": 2}
+    ds = _make_dataset(10)
+    with caplog.at_level("WARNING", logger=map_cache_key.__name__):
+        same = map_cache_file_name("map", capture(dict(shared)), ds, "tokenize", {})
+        again = map_cache_file_name("map", capture(dict(shared)), ds, "tokenize", {})
+        other = map_cache_file_name("map", capture({**shared, "c": 3}), ds, "tokenize", {})
+    assert same == again, "one tokenizer content must key one cache"
+    assert same != other, "different Rust tokenizers must key different caches"
+    assert "cannot fingerprint" not in caplog.text
+
+
 def test_closure_fingerprint_empty_for_no_closure():
     assert _closure_fingerprint(_add_one) == ""
 

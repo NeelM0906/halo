@@ -20,6 +20,7 @@ from halo.data.conversation import (
     resolve_json_value,
 )
 from halo.data.pipeline.rejected_rows import build_rejection_row
+from halo.model_loading.tokenizer_backend import find_direct_encoder
 from halo.models.introspection.context_window import is_bounded_length
 
 # The raw-text map's columns, at the widths ``datasets`` narrows inferred ``input_ids`` and ``attention_mask`` to: pinned,
@@ -165,18 +166,29 @@ def build_text_row_processor(
     truncate: bool = True,
 ) -> Callable[[dict[str, list]], dict[str, list]]:
     """Batched row map for raw-text (pretraining) documents, run with ``batched=True`` and :data:`TEXT_ROW_FEATURES`: a
-    trailing EOS per document so packing keeps boundaries. A batch's documents are encoded in one tokenizer call, which
-    gives each the ids a call of its own would. A document with no text, or whose ids come out empty, is left out of
-    the batch it maps, so no rejected-row filter pass follows. ``truncate=False`` when packing leaves the overflow to
-    the strategy (``bfd_split`` keeps it, ``bfd`` drops it)."""
+    trailing EOS per document so packing keeps boundaries. A batch's documents are encoded in one call, which gives each
+    the ids a call of its own would, on the Rust tokenizer itself where that gives the tokenizer call's ids
+    (:func:`find_direct_encoder`). A document with no text, or whose ids come out empty, is left out of the batch it
+    maps, so no rejected-row filter pass follows. ``truncate=False`` when packing leaves the overflow to the strategy
+    (``bfd_split`` keeps it, ``bfd`` drops it)."""
     eos_id = tokenizer.eos_token_id
     add_eos = append_eos and eos_id is not None
     # Reserve the last slot for EOS before appending, so an at/over-max_length doc keeps its EOS.
     cap = (max_length - 1 if add_eos else max_length) if truncate else None
+    # Only the encoder in use is captured: the map pickles its callable into every worker, and the transformers
+    # tokenizer carries its vocabulary and merges as Python objects where the Rust one pickles to its JSON.
+    encoder = find_direct_encoder(tokenizer)
+    call_tokenizer = tokenizer if encoder is None else None
 
     def process_batch(batch: dict[str, list]) -> dict[str, list]:
         texts = [text for text in batch[text_field] if isinstance(text, str) and text]
-        encoded = tokenizer(texts, add_special_tokens=False, truncation=False)["input_ids"] if texts else []
+        if not texts:
+            encoded = []
+        elif encoder is not None:
+            # The fast variant skips the character offsets, which leave the ids unchanged.
+            encoded = [encoding.ids for encoding in encoder.encode_batch_fast(texts, add_special_tokens=False)]
+        else:
+            encoded = call_tokenizer(texts, add_special_tokens=False, truncation=False)["input_ids"]
         input_ids = []
         for ids in encoded:
             if cap is not None and len(ids) > cap:
