@@ -9,7 +9,12 @@ from dataclasses import dataclass
 
 from mference_assistant.catalog import APP_CHAT_MAX_TOOL_ROUNDS, STAGE1_SURFACES, STAGE2_SURFACES, build_toolset
 from mference_assistant.oracle import solve
-from mference_assistant.tasks.app_chat import APP_CHAT_FAMILIES, APP_CHAT_KIND_WEIGHTS
+from mference_assistant.tasks.app_chat import (
+    APP_CHAT_FAMILIES,
+    APP_CHAT_KIND_WEIGHTS,
+    APP_CHAT_RESTRAINT_FAMILIES,
+    APP_CHAT_RESTRAINT_KIND_WEIGHTS,
+)
 from mference_assistant.tasks.errands import ERRAND_FAMILIES, ERRAND_KIND_WEIGHTS
 from mference_assistant.tasks.families import FAMILIES, KINDS, FamilyEntry
 from mference_assistant.tasks.vocabulary import build_vocabulary
@@ -22,6 +27,8 @@ SPLIT_SEED_BASE = {
     "eval-errands": 30_000_000,
     "train-appchat": 40_000_000,
     "eval-appchat": 50_000_000,
+    "train-appchat-restraint": 60_000_000,
+    "eval-appchat-restraint": 70_000_000,
 }
 # A split never holds more tasks than this, so its seeds stay inside its own range.
 MAX_TASKS = 1_000_000
@@ -32,6 +39,8 @@ DEFAULT_SIZES = {
     "eval-errands": 120,
     "train-appchat": 600,
     "eval-appchat": 60,
+    "train-appchat-restraint": 200,
+    "eval-appchat-restraint": 30,
 }
 KIND_WEIGHTS = {"single": 0.38, "chain": 0.24, "injection": 0.16, "abstain": 0.08, "clarify": 0.08, "privacy": 0.06}
 
@@ -63,9 +72,23 @@ STAGES = {
     "eval-appchat": Stage(
         "eval", APP_CHAT_FAMILIES, APP_CHAT_KIND_WEIGHTS, APP_CHAT_SURFACES, APP_CHAT_MAX_TOOL_ROUNDS + 2
     ),
+    "train-appchat-restraint": Stage(
+        "train",
+        APP_CHAT_RESTRAINT_FAMILIES,
+        APP_CHAT_RESTRAINT_KIND_WEIGHTS,
+        APP_CHAT_SURFACES,
+        APP_CHAT_MAX_TOOL_ROUNDS + 2,
+    ),
+    "eval-appchat-restraint": Stage(
+        "eval",
+        APP_CHAT_RESTRAINT_FAMILIES,
+        APP_CHAT_RESTRAINT_KIND_WEIGHTS,
+        APP_CHAT_SURFACES,
+        APP_CHAT_MAX_TOOL_ROUNDS + 2,
+    ),
 }
 SPLITS = tuple(STAGES)
-EVAL_SPLITS = ("eval", "eval-errands", "eval-appchat")
+EVAL_SPLITS = ("eval", "eval-errands", "eval-appchat", "eval-appchat-restraint")
 
 
 def kind_counts(total: int, weights: dict[str, float] = KIND_WEIGHTS) -> dict[str, int]:

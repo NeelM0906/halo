@@ -148,6 +148,7 @@ class EpisodeResult:
     format_errors: int = 0
     markup_turns: int = 0
     redundant_calls: int = 0
+    unoffered_calls: int = 0
     narrated_tool_turns: int = 0
     narrated_answer: bool = False
     length_cuts: int = 0
@@ -170,6 +171,7 @@ class EpisodeResult:
             "format_errors": self.format_errors,
             "markup_turns": self.markup_turns,
             "redundant_calls": self.redundant_calls,
+            "unoffered_calls": self.unoffered_calls,
             "narrated_tool_turns": self.narrated_tool_turns,
             "narrated_answer": self.narrated_answer,
             "length_cuts": self.length_cuts,
@@ -261,8 +263,9 @@ def run_episode(
     result.tool_calls = len(trace)
     result.format_errors += sum(record["error"] in FORMAT_ERRORS for record in trace)
     result.grade = grade(task, world, messages, offered, partial_credit=partial_credit, completed=completed)
-    habits = read_habits(trace, messages, toolset.reading, completed)
+    habits = read_habits(trace, messages, toolset.reading, frozenset(offered), completed)
     result.redundant_calls = habits.redundant_calls
+    result.unoffered_calls = habits.unoffered_calls
     result.narrated_tool_turns = habits.narrated_tool_turns
     result.narrated_answer = habits.narrated_answer
     result.messages = messages
@@ -381,6 +384,7 @@ def summarize(results: list[EpisodeResult], config: EndpointConfig, max_turns: i
         "mean_turns": round(statistics.fmean(r.turns for r in results), 3) if results else None,
         "mean_tool_calls": round(calls / len(results), 3) if results else None,
         "mean_redundant_calls": round(statistics.fmean(r.redundant_calls for r in results), 3) if results else None,
+        "unoffered_calls": sum(r.unoffered_calls for r in results),
         "narrated_tool_turns": sum(r.narrated_tool_turns for r in results),
         "narrated_answer_rate": _rate(results, lambda r: r.narrated_answer),
         "completion_rate": _rate(results, lambda r: r.grade.completed),
@@ -427,6 +431,7 @@ def markdown(report: dict) -> str:
         f"| Completed with a final answer | {_percent(report['completion_rate'])} |",
         f"| Mean turns / tool calls | {report['mean_turns']} / {report['mean_tool_calls']} |",
         f"| Redundant reads per episode | {report['mean_redundant_calls']} |",
+        f"| Calls of tools not offered | {report['unoffered_calls']} |",
         f"| Narrated tool turns / narrated answers | {report['narrated_tool_turns']} / "
         f"{_percent(report['narrated_answer_rate'])} |",
         f"| Tokens per episode (prompt / completion) | {report['tokens']['prompt_per_episode']} / "

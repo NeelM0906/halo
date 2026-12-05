@@ -47,7 +47,7 @@ def _args(job: str, **overrides) -> argparse.Namespace:
         "export_flavor": "cpu-upgrade",
         "quant": "Q4_K_M",
         "tokenizer_from": "Qwen/Qwen3.5-4B",
-        "local_output": False,
+        "local_output": None,
     }
     return argparse.Namespace(**(values | overrides))
 
@@ -284,19 +284,33 @@ def test_gguf_exports_on_a_cpu_flavor_with_llama_cpp_at_the_modal_pin():
     assert f'LLAMA_CPP_TAG = "{launch.LLAMA_CPP_TAG}"' in modal_app, "HF Jobs and Modal export with one llama.cpp"
 
 
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__, "-v"]))
-
-
 def test_local_output_trains_on_local_disk_and_uploads_only_the_last_checkpoint_through_the_api():
-    server, trainer = launch.build_jobs(_args("grpo", local_output=True, run_name="run"), "/stage")
+    server, trainer = launch.build_jobs(_args("grpo", local_output="/tmp/polish-v2", run_name="run"), "/stage")
     script = _script(trainer)
-    assert f"--output_dir={launch.LOCAL_GRPO_OUTPUT} " in script and "--output_dir=/outputs" not in script
+    assert "--output_dir=/tmp/polish-v2 " in script and "--output_dir=/outputs" not in script
     assert script.index(launch.HF_CLI_INSTALL) < script.index("torchrun"), "the CLI install fails before training"
     upload = script.split("train_assistant_grpo.py", 1)[1]
-    assert f"ls -d {launch.LOCAL_GRPO_OUTPUT}/checkpoint-* | sort -V | tail -1" in upload
+    assert "ls -d /tmp/polish-v2/checkpoint-* | sort -V | tail -1" in upload
     assert 'hf buckets sync "$last" "hf://buckets/someone/halo-runs/run/grpo/$name"' in upload
+    assert "hf buckets sync /tmp/polish-v2/completions " in upload
     assert upload.index("verify_bucket_copy.py") < upload.index("/completions"), "the weights are checked first"
-    assert launch.LOCAL_GRPO_OUTPUT not in _script(server)
-    _, default = launch.build_jobs(_args("grpo", local_output=False, run_name="run"), "/stage")
+    assert "/tmp/polish-v2" not in _script(server)
+    _, default = launch.build_jobs(_args("grpo", local_output=None, run_name="run"), "/stage")
     assert "--output_dir=/outputs/run/grpo " in _script(default) and "hf-cli" not in _script(default)
+
+
+@pytest.mark.parametrize(
+    ("flags", "local"),
+    [
+        ([], None),
+        (["--local-output"], launch.LOCAL_GRPO_OUTPUT),
+        (["--local-output", "/tmp/polish-v2"], "/tmp/polish-v2"),
+    ],
+)
+def test_local_output_takes_a_directory_or_its_default(monkeypatch, flags, local):
+    monkeypatch.setattr(sys, "argv", ["launch", "grpo", "--namespace", "someone", *flags])
+    assert launch.parse_args().local_output == local
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

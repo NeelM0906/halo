@@ -206,10 +206,14 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--local-output",
-        action="store_true",
-        help="GRPO: write checkpoints to the trainer's own disk and, after training, upload only the last one and the "
-        "completion logs to the bucket through the Hub API, then check every file's size there; the bucket mount can "
-        "drop a large write (a full private storage quota) while the trainer logs the save.",
+        nargs="?",
+        const=LOCAL_GRPO_OUTPUT,
+        default=None,
+        metavar="DIR",
+        help="GRPO: write checkpoints to DIR on the trainer's own disk (given bare: %(const)s) and, after training, "
+        "upload only the last one and the completion logs to the bucket through the Hub API, then check every file's "
+        "size there; the bucket mount can drop a large write (a full private storage quota) while the trainer logs "
+        "the save.",
     )
     parser.add_argument(
         "--stage-dir", type=pathlib.Path, default=None, help="Where to stage the code; default: a temp dir."
@@ -299,17 +303,18 @@ def _with_server(args: argparse.Namespace, model: str, out: str, client: str, se
 
 
 def _upload_last_checkpoint(args: argparse.Namespace) -> str:
-    """Shell that copies the highest-numbered checkpoint of ``LOCAL_GRPO_OUTPUT``, then its completion logs, to the run's
+    """Shell that copies the highest-numbered checkpoint of ``--local-output``, then its completion logs, to the run's
     folder in the bucket, and fails unless the bucket holds exactly the checkpoint's files at their sizes."""
+    local = shlex.quote(args.local_output)
     bucket = f"{args.namespace}/{args.bucket}"
     run = f"{args.run_name}/grpo"
     return (
-        f'last=$(ls -d {LOCAL_GRPO_OUTPUT}/checkpoint-* | sort -V | tail -1) && name=$(basename "$last") && '
+        f'last=$(ls -d {local}/checkpoint-* | sort -V | tail -1) && name=$(basename "$last") && '
         f'/tmp/hf-cli/bin/hf buckets sync "$last" "hf://buckets/{bucket}/{run}/$name" && '
         f'/tmp/hf-cli/bin/hf buckets ls "{bucket}/{run}/$name" -R --json > /tmp/checkpoint-listing.json && '
         "python scripts/environments/mference_assistant/verify_bucket_copy.py "
         f'"$last" /tmp/checkpoint-listing.json "{run}/$name" && '
-        f'/tmp/hf-cli/bin/hf buckets sync {LOCAL_GRPO_OUTPUT}/completions "hf://buckets/{bucket}/{run}/completions"'
+        f'/tmp/hf-cli/bin/hf buckets sync {local}/completions "hf://buckets/{bucket}/{run}/completions"'
     )
 
 
@@ -396,7 +401,7 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     server = f"{_serve(args, model)} {WEIGHT_SYNC_SERVING}"
     build = BUILD_DATA if args.data == "assistant" else BUILD_MULTITASK_DATA
     ray = (f"{RAY_HEAD} && ", f" {RAY_ADDRESS}") if args.nproc > 1 else ("", "")
-    output_dir = LOCAL_GRPO_OUTPUT if args.local_output else f"{out}/grpo"
+    output_dir = shlex.quote(args.local_output) if args.local_output else f"{out}/grpo"
     trainer = (
         f"{_TO_WORKSPACE} && {setup}{HF_CLI_INSTALL + ' && ' if args.local_output else ''}{build} && "
         f"{ray[0]}torchrun --nproc_per_node={args.nproc} "

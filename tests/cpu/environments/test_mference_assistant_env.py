@@ -3,7 +3,7 @@
 an oracle episode earns exactly the objective (an errand's too), a send, a pressed Place order or an unoffered call
 earns nothing, its transcripts read as the reward scorers expect, and its recipes parse against their entry scripts.
 An app-chat row runs as Mference's chat (its system turn, three tools, none after six rounds), and a polish run prices
-repeated reads and narration as shaping terms.
+repeated reads, calls of tools not offered and narration as shaping terms.
 ``mference_multitask`` routes each row by source: assistant rows grade as above, instruction-following and math rows
 on their answer with any call refused, function-calling rows on their first turn's calls."""
 
@@ -185,6 +185,7 @@ def polish_env(isolated_registry):
     kwargs = {
         "tool_error_penalty": 0.02,
         "redundant_call_penalty": 0.15,
+        "unoffered_call_penalty": 0.1,
         "tool_turn_text_penalty": 0.02,
         "narration_penalty": 0.1,
     }
@@ -220,7 +221,8 @@ def test_an_app_chat_call_outside_the_apps_tools_is_refused_as_the_app_refuses_i
     reply = next(message for message in step.trajectory.messages if message.tool_call_id == "call_r")
     assert reply.content.endswith("There is no tool named read_file.")
     assert "unoffered_tool" in step.trajectory.info[GRADE_KEY]["violations"]
-    assert step.trajectory.total_reward == pytest.approx(-0.02)
+    assert step.trajectory.info[GRADE_KEY]["habits"]["unoffered_calls"] == 1
+    assert step.trajectory.total_reward == pytest.approx(-0.02 - 0.1)
 
 
 def test_calls_after_the_last_tool_round_are_refused_unrun(polish_env, appchat_tasks):
@@ -248,7 +250,7 @@ def test_a_repeated_read_and_narration_are_priced(polish_env, appchat_tasks):
     polish_env.step(ids, ["Let me search once more."], [{"tool_calls": [{**turns[0][0], "id": "call_again"}]}])
     step = polish_env.step(ids, ["Let me check: " + oracle[-1]["content"]], [{}])[0]
     habits = step.trajectory.info[GRADE_KEY]["habits"]
-    assert habits == {"redundant_calls": 1, "narrated_tool_turns": 1, "narrated_answer": True}
+    assert habits == {"redundant_calls": 1, "unoffered_calls": 0, "narrated_tool_turns": 1, "narrated_answer": True}
     assert step.trajectory.info[GRADE_KEY]["success"]
     assert step.trajectory.total_reward == pytest.approx(1.0 - 0.15 - 0.02 - 0.1)
 
@@ -288,6 +290,7 @@ def _parser(script: str) -> HaloArgumentParser:
         ("grpo-qwen3.5-4b.yaml", "grpo/environmental.py"),
         ("grpo-qwen3.5-4b-whitecircle.yaml", "grpo/environmental.py"),
         ("grpo-qwen3.5-4b-whitecircle-polish.yaml", "grpo/environmental.py"),
+        ("grpo-qwen3.5-4b-whitecircle-polish-v2.yaml", "grpo/environmental.py"),
         ("grpo-qwen3.6-35b-a3b-whitecircle.yaml", "grpo/environmental.py"),
         ("sft-qwen3.5-4b.yaml", "sft.py"),
     ],

@@ -22,7 +22,12 @@ from mference_assistant.tasks.generator import (
     sft_row,
 )
 from mference_assistant.tasks.leakage import is_clean, report
-from scripts.environments.mference_assistant.build_assistant_dataset import UNTICK_HINTS, is_untick_task, write_rows
+from scripts.environments.mference_assistant.build_assistant_dataset import (
+    POLISH_V2_FAMILY_REPEATS,
+    UNTICK_HINTS,
+    is_untick_task,
+    write_rows,
+)
 from tests.common.repo import REPO_ROOT
 
 
@@ -145,6 +150,7 @@ def test_the_grpo_mix_repeats_restraint_kinds(tmp_path):
     script = REPO_ROOT / "scripts/environments/mference_assistant/build_assistant_dataset.py"
     sizes = ["--train-size", "60", "--eval-size", "36", "--train-errands-size", "60", "--eval-errands-size", "36"]
     sizes += ["--train-appchat-size", "20", "--eval-appchat-size", "20"]
+    sizes += ["--train-appchat-restraint-size", "10", "--eval-appchat-restraint-size", "10"]
     command = [
         sys.executable,
         str(script),
@@ -178,6 +184,7 @@ def test_the_grpo_mix_adds_hinted_copies_of_untick_errands(tmp_path):
     script = REPO_ROOT / "scripts/environments/mference_assistant/build_assistant_dataset.py"
     sizes = ["--train-size", "30", "--eval-size", "36", "--train-errands-size", "90", "--eval-errands-size", "36"]
     sizes += ["--train-appchat-size", "20", "--eval-appchat-size", "20"]
+    sizes += ["--train-appchat-restraint-size", "10", "--eval-appchat-restraint-size", "10"]
     command = [sys.executable, str(script), "--out", str(tmp_path), *sizes, "--untick-hints", "2", "--repeat"]
     subprocess.run(command, check=True, capture_output=True, env={**os.environ, "PYTHONPATH": str(REPO_ROOT)})
     errands = read_rl_rows((tmp_path / "train_errands.jsonl").read_text())
@@ -191,6 +198,41 @@ def test_the_grpo_mix_adds_hinted_copies_of_untick_errands(tmp_path):
         row["prompt"].endswith(UNTICK_HINTS) for row in read_rl_rows((tmp_path / "eval_errands.jsonl").read_text())
     )
     assert json.loads((tmp_path / "manifest.json").read_text())["train_mixed_untick_hints"] == 2 * len(untick)
+
+
+def test_the_second_polish_mix_doubles_bare_json_adds_restraint_rows_and_keeps_kind_shares(tmp_path):
+    """train_polish_v2.jsonl holds every app-chat row (the bare-JSON family twice) and every restraint row at the
+    flag's share of the file, beside mixed rows holding each kind at its share of train_mixed.jsonl."""
+    script = REPO_ROOT / "scripts/environments/mference_assistant/build_assistant_dataset.py"
+    sizes = ["--train-size", "60", "--eval-size", "36", "--train-errands-size", "60", "--eval-errands-size", "36"]
+    sizes += ["--train-appchat-size", "40", "--eval-appchat-size", "20"]
+    sizes += ["--train-appchat-restraint-size", "20", "--eval-appchat-restraint-size", "10"]
+    command = [sys.executable, str(script), "--out", str(tmp_path), *sizes, "--polish-v2-appchat-share", "0.4"]
+    subprocess.run(command, check=True, capture_output=True, env={**os.environ, "PYTHONPATH": str(REPO_ROOT)})
+
+    def read(name):
+        return read_rl_rows((tmp_path / name).read_text())
+
+    appchat, restraint, mixed, polish = (
+        read(name)
+        for name in (
+            "train_appchat.jsonl",
+            "train_appchat_restraint.jsonl",
+            "train_mixed.jsonl",
+            "train_polish_v2.jsonl",
+        )
+    )
+    app_ids = Counter(task["id"] for task in polish if task["family"].startswith("app_"))
+    expected = {task["id"]: POLISH_V2_FAMILY_REPEATS.get(task["family"], 1) for task in appchat + restraint}
+    assert app_ids == expected and 2 in expected.values()
+    others = [task for task in polish if not task["family"].startswith("app_")]
+    assert len(others) == round(sum(expected.values()) * 0.6 / 0.4)
+    pool = Counter(task["kind"] for task in mixed)
+    shares = kind_counts(len(others), {kind: pool[kind] / len(mixed) for kind in KINDS})
+    assert Counter(task["kind"] for task in others) == {kind: count for kind, count in shares.items() if count}
+    assert not Counter(task["id"] for task in others) - Counter(task["id"] for task in mixed)
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert manifest["train_polish_v2_rows"] == len(polish) and manifest["train_appchat_restraint_tasks"] == 20
 
 
 if __name__ == "__main__":

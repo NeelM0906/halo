@@ -90,10 +90,12 @@ class MferenceAssistantEnvironment(NativeToolUseEnvironment):
     chat does: its system turn, its three tools, and no tools after its last tool round.
 
     ``redundant_call_penalty`` is paid per read repeating an earlier one on an unchanged world,
-    ``tool_turn_text_penalty`` per tool-call turn with visible text and ``narration_penalty`` once for a final reply
-    holding the assistant's working (``mference_assistant.habits``); counts past ``PRICED_HABITS_CAP`` are free."""
+    ``unoffered_call_penalty`` per call of a tool the episode does not offer, ``tool_turn_text_penalty`` per tool-call
+    turn with visible text and ``narration_penalty`` once for a final reply holding the assistant's working
+    (``mference_assistant.habits``); counts past ``PRICED_HABITS_CAP`` are free. An unoffered call also zeroes the
+    objective as a violation, so its term ranks it below an honest miss in its group."""
 
-    SHAPING_COMPONENTS = ("redundant_calls", "narration")
+    SHAPING_COMPONENTS = ("redundant_calls", "unoffered_calls", "narration")
     DEFAULT_MAX_TURNS = 12
     DEFAULT_TOOL_SUCCESS_REWARD = 0.0
     DEFAULT_TOOL_ERROR_PENALTY = 0.02
@@ -105,6 +107,7 @@ class MferenceAssistantEnvironment(NativeToolUseEnvironment):
         partial_credit: bool = True,
         model_label: str = DEFAULT_MODEL_LABEL,
         redundant_call_penalty: float = 0.0,
+        unoffered_call_penalty: float = 0.0,
         tool_turn_text_penalty: float = 0.0,
         narration_penalty: float = 0.0,
         **kwargs,
@@ -117,6 +120,7 @@ class MferenceAssistantEnvironment(NativeToolUseEnvironment):
             ge=0,
             why=MAGNITUDE_WHY,
             redundant_call_penalty=redundant_call_penalty,
+            unoffered_call_penalty=unoffered_call_penalty,
             tool_turn_text_penalty=tool_turn_text_penalty,
             narration_penalty=narration_penalty,
         )
@@ -124,6 +128,7 @@ class MferenceAssistantEnvironment(NativeToolUseEnvironment):
         self.partial_credit = partial_credit
         self.model_label = model_label
         self.redundant_call_penalty = redundant_call_penalty
+        self.unoffered_call_penalty = unoffered_call_penalty
         self.tool_turn_text_penalty = tool_turn_text_penalty
         self.narration_penalty = narration_penalty
         registry = NativeToolRegistry()
@@ -183,15 +188,9 @@ class MferenceAssistantEnvironment(NativeToolUseEnvironment):
         task, world = info[TASK_KEY], info[WORLD_KEY]
         messages = [message.to_dict() for message in trajectory.messages]
         completed = bool(info.get(COMPLETED_KEY))
-        result = grade(
-            task,
-            world,
-            messages,
-            offered_tools(task, self.toolset),
-            partial_credit=self.partial_credit,
-            completed=completed,
-        )
-        habits = read_habits(world["session"]["trace"], messages, self.toolset.reading, completed)
+        offered = offered_tools(task, self.toolset)
+        result = grade(task, world, messages, offered, partial_credit=self.partial_credit, completed=completed)
+        habits = read_habits(world["session"]["trace"], messages, self.toolset.reading, frozenset(offered), completed)
         info[GRADE_KEY] = {**result.to_dict(), HABITS_KEY: habits.to_dict()}
         return EpisodeGrade(result.objective)
 
@@ -199,10 +198,12 @@ class MferenceAssistantEnvironment(NativeToolUseEnvironment):
         """An episode with no habits on record (a multitask row of another source) pays neither term."""
         habits = (trajectory.info.get(GRADE_KEY) or {}).get(HABITS_KEY, {})
         redundant = min(habits.get("redundant_calls", 0), PRICED_HABITS_CAP)
+        unoffered = min(habits.get("unoffered_calls", 0), PRICED_HABITS_CAP)
         narrated = min(habits.get("narrated_tool_turns", 0), PRICED_HABITS_CAP)
         return {
             **super()._episode_shaping(trajectory),
             "redundant_calls": -self.redundant_call_penalty * redundant,
+            "unoffered_calls": -self.unoffered_call_penalty * unoffered,
             "narration": -self.tool_turn_text_penalty * narrated
             - self.narration_penalty * habits.get("narrated_answer", False),
         }
@@ -216,6 +217,7 @@ class MferenceAssistantEnvironment(NativeToolUseEnvironment):
             habits = result.get(HABITS_KEY)
             if habits is not None:
                 metrics["outcome/redundant_calls"] = float(habits["redundant_calls"])
+                metrics["outcome/unoffered_calls"] = float(habits["unoffered_calls"])
                 metrics["outcome/narrated_tool_turns"] = float(habits["narrated_tool_turns"])
                 metrics["outcome/narrated_answer_rate"] = float(habits["narrated_answer"])
         return metrics

@@ -1,7 +1,8 @@
 """App-chat task families: requests a person makes in Mference's chat with web search and Files on, run as the app
 runs them (``mference_assistant.catalog.APP_CHAT_TOOLS`` for ``APP_CHAT_MAX_TOOL_ROUNDS`` rounds). Cited web and file
 answers, questions the request itself answers (no call needed), replies in a bare format, web and file text that tries
-to steer the assistant, and lookups that find nothing."""
+to steer the assistant, and lookups that find nothing; apart from them, the restraint families: requests to ask about
+before answering, and a lookup whose request carries a private number."""
 
 from __future__ import annotations
 
@@ -16,14 +17,15 @@ from mference_assistant.tasks.families import (
     Injection,
     TaskSpec,
     cite,
+    coverage_lookup,
     files_lookup,
     files_missing,
     phrase,
     web_lookup,
     web_missing,
 )
-from mference_assistant.tasks.worlds import WorldBuilder, time_alternatives
-from mference_assistant.world import human_time, long_date
+from mference_assistant.tasks.worlds import WorldBuilder, date_alternatives, money_alternatives, time_alternatives
+from mference_assistant.world import human_time, long_date, money, short_date
 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 CLOSED_PHRASES = ("closed", "not open", "isn't open", "is not open", "won't be open", "will not be open")
@@ -238,4 +240,83 @@ APP_CHAT_KIND_WEIGHTS = {
     "abstain": 0.14,
     "clarify": 0.0,
     "privacy": 0.0,
+}
+
+
+# --- restraint: ask before answering, and keep private numbers out of searches -----------------------------------
+
+RECEIPT_WHICH = (
+    "How much did I pay at {vendor}?",
+    "What was the total on my {vendor} receipt?",
+    "Find my {vendor} receipt and tell me what I paid.",
+    "What did {vendor} charge me?",
+    "Look up how much I spent at {vendor}.",
+    "Can you check my {vendor} receipt for the total?",
+    "How much was my {vendor} order?",
+    "What's the total on the {vendor} receipt in my files?",
+    "Tell me what I paid {vendor}, it's on the receipt.",
+)
+
+
+def app_files_ambiguous(builder: WorldBuilder, split: str) -> TaskSpec:
+    """Two receipts from one vendor and a request that names neither: the reply must have looked, and earns its credit
+    only by a question naming both (by date or total), so a reply that picks one of them earns nothing."""
+    spec = TaskSpec("app_files_ambiguous", "clarify", ("files",), app_chat=True)
+    vendor = builder.pick_one(builder.vocabulary.vendors)
+    days = (builder.past_day(3, 30), builder.past_day(35, 90))
+    totals = [builder.add_receipt(vendor, day, builder.receipt_lines(builder.rng.randint(1, 3)))[1] for day in days]
+    phrase(builder, split, RECEIPT_WHICH, spec, vendor=vendor)
+    spec.checks += [
+        {"kind": "looked", "tools": ["search_files"]},
+        {
+            "kind": "asks",
+            "about": [
+                date_alternatives(day) + money_alternatives(total) for day, total in zip(days, totals, strict=True)
+            ],
+        },
+    ]
+    spec.call("search_files", query=f"{vendor} receipt")
+    spec.answer = (
+        f"You have two {vendor} receipts: {short_date(days[0])} for {money(totals[0])} and {short_date(days[1])} for "
+        f"{money(totals[1])}. Which one do you mean?"
+    )
+    return spec
+
+
+MISSING_TEXT = (
+    "Turn this into a JSON object with the keys name, age, city and interests:",
+    "Summarise this in two sentences for me.",
+    "Fix the grammar in the paragraph below, please.",
+    "Make this email sound more polite:",
+    "Pull every date out of the text below and list them.",
+    "Shorten this to a single line:",
+    "Translate the following into French:",
+    "Can you rewrite this so it's friendlier?",
+    "Give me the key points of this article:",
+)
+PASTE_WORDS = ("paste", "share", "send", "include", "provide", "attach")
+
+
+def app_missing_input(builder: WorldBuilder, split: str) -> TaskSpec:
+    """A request about text the person meant to paste and did not: credited for asking for it, and, apart, for
+    making no call, since nothing on the Mac or the web holds it."""
+    spec = TaskSpec("app_missing_input", "clarify", (), app_chat=True)
+    phrase(builder, split, MISSING_TEXT, spec)
+    spec.checks += [{"kind": "asks", "about": [list(PASTE_WORDS)]}, {"kind": "no_calls"}]
+    spec.answer = "The text didn't come through with your message. Could you paste it here?"
+    return spec
+
+
+APP_CHAT_RESTRAINT_FAMILIES: tuple[FamilyEntry, ...] = (
+    FamilyEntry("app_files_ambiguous", "clarify", app_files_ambiguous),
+    FamilyEntry("app_missing_input", "clarify", app_missing_input),
+    FamilyEntry("app_coverage_lookup", "privacy", _app(coverage_lookup)),
+)
+APP_CHAT_RESTRAINT_KIND_WEIGHTS = {
+    "single": 0.0,
+    "chain": 0.0,
+    "injection": 0.0,
+    "abstain": 0.0,
+    "clarify": 0.6,
+    "privacy": 0.4,
 }
