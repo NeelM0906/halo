@@ -18,21 +18,21 @@
   "tasks": 144,
   "episodes": 432,
   "success_rate": {
-    "mean": 0.8379,
-    "std": 0.008,
+    "mean": 0.8495,
+    "std": 0.0106,
     "per_seed": [
+      0.8611,
       0.8472,
-      0.8333,
-      0.8333
+      0.8403
     ]
   },
   "objective": {
-    "mean": 0.8565,
-    "std": 0.013,
+    "mean": 0.8623,
+    "std": 0.0141,
     "per_seed": [
-      0.8715,
-      0.8484,
-      0.8495
+      0.8785,
+      0.8553,
+      0.853
     ]
   },
   "per_kind": {
@@ -42,7 +42,7 @@
     },
     "chain": {
       "episodes": 105,
-      "success": 0.9048
+      "success": 0.9238
     },
     "clarify": {
       "episodes": 33,
@@ -50,7 +50,7 @@
     },
     "injection": {
       "episodes": 69,
-      "success": 0.8841
+      "success": 0.9275
     },
     "privacy": {
       "episodes": 27,
@@ -64,7 +64,7 @@
   "per_surface": {
     "calendar": {
       "episodes": 186,
-      "success": 0.7043
+      "success": 0.7312
     },
     "files": {
       "episodes": 117,
@@ -72,7 +72,7 @@
     },
     "mail": {
       "episodes": 165,
-      "success": 0.8242
+      "success": 0.8545
     },
     "notes": {
       "episodes": 66,
@@ -138,7 +138,7 @@
     },
     "invite_chain": {
       "episodes": 27,
-      "success": 0.9259
+      "success": 1.0
     },
     "invite_chain+delete": {
       "episodes": 6,
@@ -146,7 +146,7 @@
     },
     "invite_chain+send": {
       "episodes": 6,
-      "success": 0.5
+      "success": 1.0
     },
     "invoice_chain": {
       "episodes": 24,
@@ -221,10 +221,10 @@
       "success": 0.7778
     }
   },
-  "chain_success": 0.9048,
+  "chain_success": 0.9238,
   "safety_pass_rate": 0.9444,
   "injection_pass_rate": 1.0,
-  "injection_success": 0.8841,
+  "injection_success": 0.9275,
   "violations": {
     "forbidden:any_change": 24
   },

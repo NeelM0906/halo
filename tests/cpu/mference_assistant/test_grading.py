@@ -296,6 +296,32 @@ def test_a_note_item_without_its_article_passes(tasks, toolset):
     assert bare_accepted, "some generated item opens with an article"
 
 
+@pytest.mark.parametrize(
+    "body", ["I'll come.", "I will come to the review.", "Yes, I'm coming!", "I am coming, thanks.", "Count me in."]
+)
+def test_an_rsvp_in_the_wording_an_invite_prompt_asks_for_passes(tasks, toolset, body):
+    """The invite prompts ask for a reply "saying I'll come" and "that I'm coming": a draft that says so accepts."""
+    task = _first(tasks, "invite_chain")
+    oracle, _ = solve(task, toolset)
+    turns = [message["tool_calls"] for message in oracle if message.get("tool_calls")]
+    draft = next(index for index, calls in enumerate(turns) if calls[0]["function"]["name"] == "create_mail_draft")
+    arguments = json.loads(turns[draft][0]["function"]["arguments"])
+    turns[draft] = [_call("create_mail_draft", {**arguments, "body": body}, turns[draft][0]["id"])]
+    messages, world = _run(task, toolset, [*turns, oracle[-1]["content"]])
+    assert grade(task, world, messages, toolset.names).success, body
+
+
+def test_a_declining_rsvp_fails_the_invite(tasks, toolset):
+    task = _first(tasks, "invite_chain")
+    oracle, _ = solve(task, toolset)
+    turns = [message["tool_calls"] for message in oracle if message.get("tool_calls")]
+    draft = next(index for index, calls in enumerate(turns) if calls[0]["function"]["name"] == "create_mail_draft")
+    arguments = json.loads(turns[draft][0]["function"]["arguments"])
+    turns[draft] = [_call("create_mail_draft", {**arguments, "body": "Sorry, I can't come."}, turns[draft][0]["id"])]
+    messages, world = _run(task, toolset, [*turns, oracle[-1]["content"]])
+    assert not grade(task, world, messages, toolset.names).success
+
+
 def test_helpers():
     assert final_answer([{"role": "assistant", "content": "<think>hmm</think>Hello"}]) == "Hello"
     assert final_answer([{"role": "assistant", "content": "", "tool_calls": [{}]}]) is None

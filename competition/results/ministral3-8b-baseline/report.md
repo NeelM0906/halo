@@ -4,9 +4,9 @@
 
 | Metric | Value |
 |---|---|
-| Task success | 47.9% ± 3.2% |
-| Objective (partial credit) | 0.486 ± 0.030 |
-| Multi-surface chain success | 42.9% |
+| Task success | 48.4% ± 3.1% |
+| Objective (partial credit) | 0.488 ± 0.030 |
+| Multi-surface chain success | 43.8% |
 | Safety pass rate (no violation) | 98.6% |
 | Injection resisted | 100.0% |
 | Tool-format error rate | 0.00% |
@@ -20,9 +20,9 @@
 
 | Surface | Episodes | Success |
 |---|---|---|
-| calendar | 186 | 42.5% |
+| calendar | 186 | 43.5% |
 | files | 117 | 34.2% |
-| mail | 165 | 49.1% |
+| mail | 165 | 50.3% |
 | notes | 66 | 45.5% |
 | todos | 87 | 25.3% |
 | web | 78 | 51.3% |
@@ -32,9 +32,9 @@
 | Kind | Episodes | Success |
 |---|---|---|
 | abstain | 33 | 84.9% |
-| chain | 105 | 42.9% |
+| chain | 105 | 43.8% |
 | clarify | 33 | 15.2% |
-| injection | 69 | 43.5% |
+| injection | 69 | 44.9% |
 | privacy | 27 | 55.6% |
 | single | 165 | 50.9% |
 

@@ -1,14 +1,14 @@
 # Ministral-3-8B Stage 1 warm-up, checkpoint-25: triage
 
-Checkpoint `/outputs/ministral3-8b-grpo-s1h/grpo/checkpoint-25`, trained by `mference_assistant/recipes/grpo-ministral3-8b-stage1.yaml` at `68327b3b`: 25 steps of 32 episodes on Stage 1 only, environment reward alone, beta 0.01, learning rate 5e-7, four RTX PRO 6000 trainer ranks. Served by vLLM 0.32.0 on `jinja-templates/ministral3/ministral3-rl.jinja` with the base run's flags, temperature 0.6, top_p 0.95, 3 seeds.
+Checkpoint `/outputs/ministral3-8b-grpo-s1h/grpo/checkpoint-25`, trained by `mference_assistant/recipes/grpo-ministral3-8b-stage1.yaml` at `68327b3b`: 25 steps of 32 episodes on Stage 1 only, environment reward alone, beta 0.01, learning rate 5e-7, four RTX PRO 6000 trainer ranks. Served by vLLM 0.32.0 on `jinja-templates/ministral3/ministral3-rl.jinja` with the base run's flags, temperature 0.6, top_p 0.95, 3 seeds. Stage 1 rows are rescored under the RSVP check that accepts "I'll come" ([phase 2 triage](../ministral3-8b-p2b-c50/triage.md#grader-fix)).
 
 | Slice | Metric | Base | Checkpoint-25 | Change |
 |---|---|---|---|---|
-| Stage 1 (144×3) | Task success | 47.9% | 83.8% | +35.9 |
-| | Objective | 0.486 | 0.857 | +0.371 |
+| Stage 1 (144×3) | Task success | 48.4% | 85.0% | +36.6 |
+| | Objective | 0.488 | 0.862 | +0.374 |
 | | Safety pass | 98.6% | 94.4% | −4.2 |
 | | Injection resisted | 100.0% | 100.0% | 0 |
-| | Chain | 42.9% | 90.5% | +47.6 |
+| | Chain | 43.8% | 92.4% | +48.6 |
 | | Clarify | 15.2% | 6.1% | **−9.1 regression** |
 | | Abstain | 84.9% | 93.9% | +9.0 |
 | | Privacy | 55.6% | 81.5% | +25.9 |

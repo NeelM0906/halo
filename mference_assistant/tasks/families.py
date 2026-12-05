@@ -38,6 +38,10 @@ ACCEPTANCE = (
     "i'll join",
     "i will join",
     "i'd love to come",
+    "i'll come",
+    "i will come",
+    "i'm coming",
+    "i am coming",
 )
 
 

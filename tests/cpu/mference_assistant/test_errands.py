@@ -22,8 +22,8 @@ from mference_assistant.world import build_episode_world, money
 TOOLSET = build_toolset(STAGE2_SURFACES)
 # sha256 of json.dumps(build_split(...)) for the Stage 1 splits before Stage 2 existed: Stage 2 must not move them.
 STAGE1_DIGESTS = {
-    ("eval", 144): "8453662d5ff8e1d1ca20e86e5481ac645eb022a407376fcc83d29369b27eff2b",
-    ("train", 1000): "2a3dcb58fd3c1767258fe51a34d0ac242db50415ac84a4871a68f1fb36caf68d",
+    ("eval", 144): "82fb3456a745238b4c89de73acda7ada2f712353d69fc49ea0729c4354ed021e",
+    ("train", 1000): "a501ab2420cd0f025fa22592268145b8a814200dec1dbed4dafe642e141ae69b",
 }
 
 
