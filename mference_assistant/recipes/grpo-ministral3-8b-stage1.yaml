@@ -1,12 +1,12 @@
-# Phase 1 of Async GRPO on mistralai/Ministral-3-8B-Instruct-2512-BF16: a 50-step warm-up on the Stage 1 tasks alone,
+# Phase 1 of Async GRPO on mistralai/Ministral-3-8B-Instruct-2512-BF16: a 25-step warm-up on the Stage 1 tasks alone,
 # where the base model solves about half (Errands: 7%), before grpo-ministral3-8b-whitecircle.yaml continues from its
-# checkpoint-50 on the full mix with the White Circle term. Model, serving and environment surfaces match that recipe;
+# checkpoint-25 on the full mix with the White Circle term. Model, serving and environment surfaces match that recipe;
 # this one keeps the task reward alone, rollouts at temperature 0.7 (the base model's eval setting is 0.6) and a 0.1
 # floor on the reward std, so a batch with no solve cannot scale its shaping into full advantages.
 # Unanchored at 1e-6, the warm-up learned by step 8 to list dozens of searches a turn until the engine cut it, and at
 # beta 0.01 and 5e-7 it began by step 7 to wrap its answer in a tool call the environment rejects as unknown; the
 # shaping charges both. The KL reference is a whole copy on every rank, so the run trains on four GPUs: on two, rank 0
-# ran out of memory at step 8.
+# ran out of memory at step 8. A group of eight never straddles ranks, so each rank holds a whole group a step.
 # Served as the header of grpo-ministral3-8b-whitecircle.yaml shows; trained with --train-flavor rtx-pro-6000x4
 # --nproc 4 and this file as --recipe.
 
@@ -59,9 +59,9 @@ use_chunked_grpo_logprobs: true    # 131k vocabulary over 12k-token episodes
 
 # --- Training ---
 per_device_train_batch_size: 1
-gradient_accumulation_steps: 4     # x 4 trainer ranks = 16 episodes, two groups, a step
+gradient_accumulation_steps: 8     # x 4 trainer ranks = 32 episodes, four groups, a step
 num_train_epochs: 1.0
-max_steps: 50
+max_steps: 25                      # 800 episodes
 learning_rate: 5.0e-07
 max_grad_norm: 1.0
 lr_scheduler_type: constant_with_warmup
@@ -74,7 +74,7 @@ gradient_checkpointing_kwargs:
 output_dir: checkpoints/mference-assistant-grpo-ministral3-8b-stage1
 eval_strategy: "no"
 save_strategy: steps
-save_steps: 25
+save_steps: 15                     # and the last step, 25
 save_only_model: true
 logging_steps: 1
 report_to: none

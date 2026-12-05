@@ -72,14 +72,12 @@ def test_ministral_stage1_warmup_anchors_and_charges_cut_turns_and_rejected_call
     assert warmup["dataset"] == ["data/mference_assistant/train.jsonl"]
     assert parsed_field(parsed, "rollout_temperature") == 0.7
     assert parsed_field(parsed, "scale_rewards_std_floor") == 0.1
-    assert parsed_field(parsed, "max_steps") == 50
+    assert parsed_field(parsed, "max_steps") == 25
     assert parsed_field(parsed, "beta") == 0.01
     assert parsed_field(parsed, "learning_rate") == 5.0e-07
     assert parsed_field(parsed, "max_grad_norm") == 1.0
-    assert parsed_field(parsed, "gradient_accumulation_steps") == 4, (
-        "x 4 ranks: 16 episodes a step, as phase 2's 8 x 2"
-    )
-    assert 50 % parsed_field(parsed, "save_steps") == 0, "phase 2 starts from the last step's checkpoint"
+    assert parsed_field(parsed, "gradient_accumulation_steps") == 8, "a group of eight never straddles ranks"
+    assert parsed_field(parsed, "save_strategy") == "steps", "saves the last step too, which phase 2 starts from"
     for key in (
         "model_name_or_path",
         "chat_template",
