@@ -53,3 +53,7 @@ def test_the_script_exits_non_zero_on_a_difference(tmp_path):
     listing.write_text(json.dumps(_listing({"model.safetensors": 64, "sub/config.json": 2})))
     passed = subprocess.run([sys.executable, script, local, listing, PREFIX], capture_output=True, text=True)
     assert passed.returncode == 0, passed.stderr
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))
