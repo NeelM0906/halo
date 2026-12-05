@@ -66,6 +66,11 @@ SYNC_SERVER_ENV = ("VLLM_SERVER_DEV_MODE=1", "VLLM_ENFORCE_STRICT_TOOL_CALLING=0
 # ray.init on HF Jobs. Actors wait on HTTP, so the logical CPU count oversubscribes the cores to place the pool.
 RAY_HEAD = "ray start --head --port=6379 --num-cpus=$((4 * $(nproc))) --include-dashboard=false --disable-usage-stats"
 RAY_ADDRESS = "--ray_address=127.0.0.1:6379"
+# The Hub CLI that uploads a --local-output run's last checkpoint through the bucket API: the images' huggingface_hub
+# predates storage buckets.
+HF_CLI = "huggingface_hub==2.5.0"
+HF_CLI_INSTALL = f"uv venv -q /tmp/hf-cli && uv pip install -q --python /tmp/hf-cli/bin/python {shlex.quote(HF_CLI)}"
+LOCAL_GRPO_OUTPUT = "/tmp/grpo-output"
 WEIGHT_SYNC_SERVING = (
     '--weight-transfer-config \'{"backend": "nccl"}\' --return-tokens-as-token-ids '
     "--logprobs-mode processed_logprobs --enable-prefix-caching"
@@ -200,6 +205,13 @@ def parse_args() -> argparse.Namespace:
         help="A config override for the SFT or GRPO trainer, passed as --KEY=VALUE; repeatable (e.g. max_steps=5).",
     )
     parser.add_argument(
+        "--local-output",
+        action="store_true",
+        help="GRPO: write checkpoints to the trainer's own disk and, after training, upload only the last one and the "
+        "completion logs to the bucket through the Hub API, then check every file's size there; the bucket mount can "
+        "drop a large write (a full private storage quota) while the trainer logs the save.",
+    )
+    parser.add_argument(
         "--stage-dir", type=pathlib.Path, default=None, help="Where to stage the code; default: a temp dir."
     )
     parser.add_argument("--submit", action="store_true", help="Stage the code and submit the jobs.")
@@ -286,6 +298,21 @@ def _with_server(args: argparse.Namespace, model: str, out: str, client: str, se
     )
 
 
+def _upload_last_checkpoint(args: argparse.Namespace) -> str:
+    """Shell that copies the highest-numbered checkpoint of ``LOCAL_GRPO_OUTPUT``, then its completion logs, to the run's
+    folder in the bucket, and fails unless the bucket holds exactly the checkpoint's files at their sizes."""
+    bucket = f"{args.namespace}/{args.bucket}"
+    run = f"{args.run_name}/grpo"
+    return (
+        f'last=$(ls -d {LOCAL_GRPO_OUTPUT}/checkpoint-* | sort -V | tail -1) && name=$(basename "$last") && '
+        f'/tmp/hf-cli/bin/hf buckets sync "$last" "hf://buckets/{bucket}/{run}/$name" && '
+        f'/tmp/hf-cli/bin/hf buckets ls "{bucket}/{run}/$name" -R --json > /tmp/checkpoint-listing.json && '
+        "python scripts/environments/mference_assistant/verify_bucket_copy.py "
+        f'"$last" /tmp/checkpoint-listing.json "{run}/$name" && '
+        f'/tmp/hf-cli/bin/hf buckets sync {LOCAL_GRPO_OUTPUT}/completions "hf://buckets/{bucket}/{run}/completions"'
+    )
+
+
 def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     """The ``hf jobs run`` command lines of the launch, in submission order."""
     out = f"/outputs/{args.run_name}"
@@ -369,12 +396,16 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     server = f"{_serve(args, model)} {WEIGHT_SYNC_SERVING}"
     build = BUILD_DATA if args.data == "assistant" else BUILD_MULTITASK_DATA
     ray = (f"{RAY_HEAD} && ", f" {RAY_ADDRESS}") if args.nproc > 1 else ("", "")
+    output_dir = LOCAL_GRPO_OUTPUT if args.local_output else f"{out}/grpo"
     trainer = (
-        f"{_TO_WORKSPACE} && {setup}{build} && {ray[0]}torchrun --nproc_per_node={args.nproc} "
+        f"{_TO_WORKSPACE} && {setup}{HF_CLI_INSTALL + ' && ' if args.local_output else ''}{build} && "
+        f"{ray[0]}torchrun --nproc_per_node={args.nproc} "
         f"scripts/environments/mference_assistant/train_assistant_grpo.py {shlex.quote(args.recipe)} "
         f"--model_name_or_path={model} --rollout_server_url=http://${{HF_NETWORK_GROUP_PREFIX}}vllm:8000 "
-        f"--output_dir={out}/grpo {template} {trainer_image.attention}{ray[1]}{overrides}"
+        f"--output_dir={output_dir} {template} {trainer_image.attention}{ray[1]}{overrides}"
     )
+    if args.local_output:
+        trainer += f" && {_upload_last_checkpoint(args)}"
     return [
         _job(args, f"{group}-vllm", VLLM_IMAGE, _shell(server), stage, group=group, alias="vllm", env=SYNC_SERVER_ENV),
         _job(
