@@ -4,6 +4,7 @@ command names exists, the GRPO pair shares one network group with the trainer po
 trainer render one chat template, and the staged tree is the committed one."""
 
 import argparse
+import json
 import re
 import shlex
 import subprocess
@@ -47,6 +48,8 @@ def _args(job: str, **overrides) -> argparse.Namespace:
         "data": "assistant",
         "secret": [],
         "trainer_arg": [],
+        "pull_model": None,
+        "publish_final": False,
         "export_flavor": "cpu-upgrade",
         "quant": "Q4_K_M",
         "tokenizer_from": "Qwen/Qwen3.5-4B",
@@ -293,6 +296,116 @@ def test_nproc_past_the_flavor_gpus_is_refused(monkeypatch, nproc, flavor):
     monkeypatch.setattr(sys, "argv", ["launch", "grpo", "--namespace", "someone", "--nproc", "2",
                                       "--train-flavor", "rtx-pro-6000x2"])  # fmt: skip
     assert launch.parse_args().nproc == 2
+
+
+PULLED = "hf://buckets/other/halo-runs/warm-up/grpo/checkpoint-25"
+
+
+def _bash(script: str, **kwargs) -> subprocess.CompletedProcess:
+    return subprocess.run(["bash", "-c", f"set -euo pipefail; {script}"], capture_output=True, text=True, **kwargs)
+
+
+@pytest.mark.parametrize("job", ["eval", "general", "sft", "grpo"])
+def test_a_pulled_checkpoint_is_copied_with_the_source_token_before_anything_reads_it(job):
+    for command in launch.build_jobs(_args(job, pull_model=PULLED), "/stage"):
+        script = _script(command)
+        pull = script.index(f'HF_TOKEN="$SOURCE_HF_TOKEN" {launch._HF} buckets sync {PULLED} {launch.PULLED_MODEL}')
+        reader = re.search(r"vllm serve|torchrun|python scripts/training", script)
+        assert pull < script.index(launch._VERIFY_CHECKPOINT[:20]) < reader.start()
+        assert "Qwen/Qwen3.5-4B" not in script and launch.PULLED_MODEL in script[reader.start() :]
+        assert command[command.index("SOURCE_HF_TOKEN") - 1 :][:2] == ["--secrets", "SOURCE_HF_TOKEN"]
+    for command in launch.build_jobs(_args(job), "/stage"):
+        assert "SOURCE_HF_TOKEN" not in command and "buckets sync" not in _script(command)
+
+
+@pytest.mark.parametrize("job", ["sft", "grpo"])
+def test_publish_final_trains_to_local_disk_and_copies_to_the_run_folder(job):
+    trainer = launch.build_jobs(_args(job, publish_final=True), "/stage")[-1]
+    script = _script(trainer)
+    assert f"--output_dir={launch.LOCAL_OUTPUT}/{job}" in script and "--output_dir=/outputs" not in script
+    copy = script.index('buckets sync "$last" "$dest"')
+    assert script.index(launch._INSTALL_HF_CLI) < script.index("--model_name_or_path") < copy
+    assert f"dest=hf://buckets/someone/halo-runs/baseline/{job}/$(basename" in script
+    assert "--ignore-times --dry-run" in script[copy:]
+    (plain,) = launch.build_jobs(_args("sft"), "/stage")
+    assert "--output_dir=/outputs/baseline/sft" in _script(plain) and "buckets sync" not in _script(plain)
+
+
+@pytest.mark.parametrize(
+    ("training", "saved", "code"),
+    [("true", None, 1), ("true", "interrupted", 1), ("(exit 3)", None, 3), ("(exit 3)", "complete", 3)],
+)
+def test_a_publish_that_cannot_copy_fails_the_job_and_training_keeps_its_exit_code(
+    monkeypatch, tmp_path, training, saved, code
+):
+    # No checkpoint, an interrupted one, or a complete one with no weights: nothing reaches the bucket.
+    monkeypatch.setattr(launch, "LOCAL_OUTPUT", str(tmp_path))
+    if saved:
+        (tmp_path / "grpo" / "checkpoint-25").mkdir(parents=True)
+    if saved == "complete":
+        (tmp_path / "grpo" / "checkpoint-25" / "trainer_state.json").write_text("{}")
+    script = launch._train(_args("grpo", pull_model=PULLED, publish_final=True), "/outputs/run", "grpo", training)
+    assert _bash(script).returncode == code
+
+
+def test_a_failed_setup_step_never_reaches_training_under_publish_final(monkeypatch, tmp_path):
+    monkeypatch.setattr(launch, "LOCAL_OUTPUT", str(tmp_path))
+    marker = tmp_path / "trained"
+    train = launch._train(
+        _args("grpo", pull_model=PULLED, publish_final=True), "/outputs/run", "grpo", f"touch {marker}"
+    )
+    result = _bash(f"true && (exit 4) && {train}")
+    assert result.returncode == 4 and not marker.exists()
+
+
+def test_the_last_complete_checkpoint_is_the_highest_step_with_its_trainer_state(tmp_path):
+    for step, complete in ((25, True), (100, True), (125, False)):
+        (tmp_path / f"checkpoint-{step}").mkdir()
+        if complete:
+            (tmp_path / f"checkpoint-{step}" / "trainer_state.json").write_text("{}")
+    picked = _bash(f"python3 -c {shlex.quote(launch._LAST_CHECKPOINT)} {tmp_path}")
+    assert picked.stdout.strip() == str(tmp_path / "checkpoint-100")
+
+
+def test_a_checkpoint_with_a_missing_or_empty_shard_fails_verification(tmp_path):
+    index = {"weight_map": {"a": "model-1.safetensors", "b": "model-2.safetensors"}}
+    (tmp_path / "model.safetensors.index.json").write_text(json.dumps(index))
+    (tmp_path / "config.json").write_text("{}")
+    (tmp_path / "model-1.safetensors").write_bytes(b"x")
+    verify = f"python3 -c {shlex.quote(launch._VERIFY_CHECKPOINT)} {tmp_path}"
+    assert _bash(verify).returncode != 0
+    (tmp_path / "model-2.safetensors").write_bytes(b"")
+    assert _bash(verify).returncode != 0
+    (tmp_path / "model-2.safetensors").write_bytes(b"x")
+    assert _bash(verify).returncode == 0
+
+
+@pytest.mark.parametrize(
+    ("summary", "verified"),
+    [
+        ({"uploads": 0, "downloads": 0, "deletes": 0, "skips": 9, "total_size": 0}, True),
+        ({"uploads": 1, "downloads": 0, "deletes": 0, "skips": 8, "total_size": 5}, False),
+        ({"uploads": 0, "downloads": 0, "deletes": 0, "skips": 0, "total_size": 0}, False),
+    ],
+)
+def test_the_bucket_is_verified_only_when_a_size_only_sync_would_move_nothing(summary, verified):
+    rows = "\n".join([json.dumps({"summary": summary}), '{"action": "skip", "path": "config.json"}'])
+    result = _bash(f"python3 -c {shlex.quote(launch._VERIFY_SYNC)}", input=rows)
+    assert (result.returncode == 0) is verified
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["grpo", "--pull-model", "/outputs/warm-up/grpo/checkpoint-25"],
+        ["gguf", "--pull-model", PULLED],
+        ["eval", "--publish-final"],
+    ],
+)
+def test_a_pull_from_outside_a_bucket_and_a_publish_outside_training_are_refused(monkeypatch, extra):
+    monkeypatch.setattr(sys, "argv", ["launch", extra[0], "--namespace", "someone", *extra[1:]])
+    with pytest.raises(SystemExit):
+        launch.parse_args()
 
 
 @pytest.mark.skipif(not (REPO_ROOT / ".git").exists(), reason="staging archives a git checkout; this tree has no .git")

@@ -73,6 +73,13 @@ RAY_HEAD = (
     "--include-dashboard=false --disable-usage-stats"
 )
 RAY_ADDRESS = "--ray_address=127.0.0.1:6379"
+# Checkpoints cross buckets through the Hub API, not the /outputs mount, where a rename can strand a shard under its
+# temporary name. The images' huggingface_hub predates buckets, so the CLI installs beside them.
+HF_CLI = "huggingface_hub==2.5.0"
+PULLED_MODEL = "/tmp/start-ckpt"
+LOCAL_OUTPUT = "/tmp/run-out"
+# A model-only save still writes scheduler and prefetch state, which serving and resuming the weights never read.
+CHECKPOINT_EXCLUDES = ("*.pt", ".tmp*")
 WEIGHT_SYNC_SERVING = (
     '--weight-transfer-config \'{"backend": "nccl"}\' --return-tokens-as-token-ids '
     "--logprobs-mode processed_logprobs --enable-prefix-caching"
@@ -219,6 +226,19 @@ def parse_args() -> argparse.Namespace:
         help="A config override for the SFT or GRPO trainer, passed as --KEY=VALUE; repeatable (e.g. max_steps=5).",
     )
     parser.add_argument(
+        "--pull-model",
+        default=None,
+        metavar="URI",
+        help="An hf://buckets/<namespace>/<bucket>/<path> checkpoint, as another account holds it, that every job "
+        f"copies to {PULLED_MODEL} with the token in your SOURCE_HF_TOKEN and serves or trains in place of --model.",
+    )
+    parser.add_argument(
+        "--publish-final",
+        action="store_true",
+        help=f"SFT or GRPO: train to {LOCAL_OUTPUT} on the job's disk, then copy the last complete checkpoint's model "
+        "files to the run's folder in --bucket and check every size, whether or not training finished.",
+    )
+    parser.add_argument(
         "--stage-dir", type=pathlib.Path, default=None, help="Where to stage the code; default: a temp dir."
     )
     parser.add_argument("--submit", action="store_true", help="Stage the code and submit the jobs.")
@@ -229,6 +249,10 @@ def parse_args() -> argparse.Namespace:
     gpus = re.search(r"x(\d+)$", args.train_flavor)
     if not 1 <= args.nproc <= (int(gpus.group(1)) if gpus else 1):
         parser.error(f"--nproc {args.nproc} does not fit --train-flavor {args.train_flavor}: one process per GPU")
+    if args.pull_model is not None and (args.job == "gguf" or not args.pull_model.startswith("hf://buckets/")):
+        parser.error("--pull-model takes an hf://buckets/ checkpoint, for any job but gguf")
+    if args.publish_final and args.job not in ("sft", "grpo"):
+        parser.error("--publish-final copies a training run's checkpoint: sft or grpo only")
     return args
 
 
@@ -281,6 +305,30 @@ def _job(
 
 
 _TO_WORKSPACE = "cp -a /overlay/. /workspace/ && cd /workspace"
+_HF = "/tmp/hf-cli/bin/hf"
+_INSTALL_HF_CLI = f"uv venv -q /tmp/hf-cli && uv pip install -q --python /tmp/hf-cli/bin/python {shlex.quote(HF_CLI)}"
+_EXCLUDES = "".join(f" --exclude {shlex.quote(pattern)}" for pattern in CHECKPOINT_EXCLUDES)
+_VERIFY_CHECKPOINT = (
+    "import json, pathlib, sys; m = pathlib.Path(sys.argv[1]); "
+    "shards = set(json.loads((m / 'model.safetensors.index.json').read_text())['weight_map'].values()); "
+    "bad = sorted(s for s in shards if not (m / s).is_file() or not (m / s).stat().st_size); "
+    "assert (m / 'config.json').is_file() and not bad, f'{m}: config.json or shards missing: {bad}'; "
+    "print(f'{m}: {len(shards)} shards')"
+)
+# The trainer writes trainer_state.json last, so a checkpoint without it was interrupted mid-save.
+_LAST_CHECKPOINT = (
+    "import pathlib, sys; done = [c for c in pathlib.Path(sys.argv[1]).glob('checkpoint-*') "
+    "if (c / 'trainer_state.json').is_file()]; "
+    "sys.exit('no complete checkpoint to publish') if not done else "
+    "print(max(done, key=lambda c: int(c.name.split('-')[1])))"
+)
+# A second sync that would transfer nothing, sizes alone compared, shows the bucket holds every file whole.
+_VERIFY_SYNC = (
+    "import json, sys; rows = [json.loads(line) for line in sys.stdin if line.strip()]; "
+    "summary = rows[0]['summary']; "
+    "assert summary['uploads'] == summary['downloads'] == 0 and summary['skips'], f'bucket differs: {summary}'; "
+    "print(f\"{summary['skips']} files verified on the bucket\")"
+)
 _WAIT_FOR_SERVER = (
     "import pathlib; from mference_assistant.evaluation import wait_for_endpoint; "
     "wait_for_endpoint('http://127.0.0.1:8000/v1', 1800, 'local', pathlib.Path('{exit_file}'))"
@@ -309,10 +357,44 @@ def _with_server(args: argparse.Namespace, model: str, out: str, client: str, se
     )
 
 
+def _pull(args: argparse.Namespace) -> str:
+    """The script prefix that copies ``--pull-model`` to local disk with another account's token, or nothing."""
+    if args.pull_model is None:
+        return ""
+    return (
+        f'{_INSTALL_HF_CLI} && HF_TOKEN="$SOURCE_HF_TOKEN" {_HF} buckets sync {shlex.quote(args.pull_model)} '
+        f"{PULLED_MODEL}{_EXCLUDES} --quiet && python3 -c {shlex.quote(_VERIFY_CHECKPOINT)} {PULLED_MODEL} && "
+    )
+
+
+def _train(args: argparse.Namespace, out: str, method: str, command: str) -> str:
+    """``command``, followed under ``--publish-final`` by the copy of its last complete checkpoint to the bucket; the
+    copy runs whether or not training finished, and the script exits with training's code, else the copy's. One group,
+    so a failed step chained before it with ``&&`` skips training instead of falling through to it under ``set -e``."""
+    if not args.publish_final:
+        return command
+    local, dest = (
+        f"{LOCAL_OUTPUT}/{method}",
+        f"hf://buckets/{args.namespace}/{args.bucket}/{out.removeprefix('/outputs/')}/{method}",
+    )
+    install = "" if args.pull_model else f"{_INSTALL_HF_CLI} && "
+    return (
+        f"{install}{{ rc=0; {command} || rc=$?; published=0; "
+        f"{{ last=$(python3 -c {shlex.quote(_LAST_CHECKPOINT)} {local}) && "
+        f'python3 -c {shlex.quote(_VERIFY_CHECKPOINT)} "$last" && dest={dest}/$(basename "$last") && '
+        f'{_HF} buckets sync "$last" "$dest"{_EXCLUDES} --quiet && '
+        f'{_HF} buckets sync "$last" "$dest"{_EXCLUDES} --ignore-times --dry-run | python3 -c {shlex.quote(_VERIFY_SYNC)}; '
+        "} || published=$?; exit $(( rc ? rc : published )); }"
+    )
+
+
 def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
     """The ``hf jobs run`` command lines of the launch, in submission order."""
     out = f"/outputs/{args.run_name}"
-    model = shlex.quote(args.model)
+    model = shlex.quote(PULLED_MODEL if args.pull_model else args.model)
+    pull = _pull(args)
+    pull_secrets = ("SOURCE_HF_TOKEN",) if args.pull_model else ()
+    trained = LOCAL_OUTPUT if args.publish_final else out
     overrides = "".join(f" {shlex.quote('--' + assignment)}" for assignment in args.trainer_arg)
     template = f" --chat_template={shlex.quote(args.chat_template)}" if args.chat_template else ""
     # Job names and network groups take only lowercase letters, digits and dashes; run names hold dots (qwen3.5).
@@ -338,8 +420,8 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
         ):
             if value is not None:
                 evaluate += f" {flag} {shlex.quote(str(value))}"
-        script = _with_server(args, model, out, evaluate)
-        return [_job(args, f"mference-eval-{label}", VLLM_IMAGE, _shell(script), stage)]
+        script = pull + _with_server(args, model, out, evaluate)
+        return [_job(args, f"mference-eval-{label}", VLLM_IMAGE, _shell(script), stage, secrets=pull_secrets)]
     if args.job == "gguf":
         export = (
             "python /overlay/scripts/environments/mference_assistant/export_gguf.py "
@@ -358,8 +440,9 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
             else f" --default-chat-template-kwargs "
             f"{shlex.quote(json.dumps({'enable_thinking': args.thinking == 'on', 'preserve_thinking': False}))}"
         )
+        served = PULLED_MODEL if args.pull_model else args.model
         model_args = (
-            f"model={args.model},base_url=http://127.0.0.1:8000/v1/chat/completions,num_concurrent=32,"
+            f"model={served},base_url=http://127.0.0.1:8000/v1/chat/completions,num_concurrent=32,"
             "max_retries=5,tokenized_requests=False,timeout=3600"
         )
         wait = _WAIT_FOR_SERVER.format(exit_file=f"{general}/vllm.exit")
@@ -377,34 +460,46 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
             "uv venv -q --system-site-packages /tmp/lm-eval && "
             f"uv pip install -q --python /tmp/lm-eval/bin/python {shlex.quote(LM_EVAL)}"
         )
-        script = f"{install} && " + _with_server(args, model, general, lm_eval, defaults)
-        return [_job(args, f"mference-general-{label}", VLLM_IMAGE, _shell(script), stage)]
+        script = f"{pull}{install} && " + _with_server(args, model, general, lm_eval, defaults)
+        return [_job(args, f"mference-general-{label}", VLLM_IMAGE, _shell(script), stage, secrets=pull_secrets)]
     trainer_image = trainer_for(args.train_flavor)
     setup = f"{trainer_image.setup} && " if trainer_image.setup else ""
     if args.job == "sft":
         launcher = "python" if args.nproc == 1 else f"torchrun --nproc_per_node={args.nproc}"
-        script = (
-            f"{_TO_WORKSPACE} && {setup}{BUILD_DATA} && {launcher} scripts/training/sft.py {SFT_RECIPE} "
-            f"--model_name_or_path={model} --output_dir={out}/sft{template} {trainer_image.attention}{overrides}"
+        sft = (
+            f"{launcher} scripts/training/sft.py {SFT_RECIPE} --model_name_or_path={model} "
+            f"--output_dir={trained}/sft{template} {trainer_image.attention}{overrides}"
         )
+        script = f"{_TO_WORKSPACE} && {pull}{setup}{BUILD_DATA} && {_train(args, out, 'sft', sft)}"
         return [
             _job(
                 args, f"mference-sft-{label}", trainer_image.image, _shell(script), stage,
-                secrets=tuple(args.secret), flavor=args.train_flavor,
+                secrets=(*args.secret, *pull_secrets), flavor=args.train_flavor,
             )
         ]  # fmt: skip
     group = f"mference-grpo-{label}"
-    server = f"{_serve(args, model)} {WEIGHT_SYNC_SERVING}"
+    server = f"{pull}{_serve(args, model)} {WEIGHT_SYNC_SERVING}"
     build = BUILD_DATA if args.data == "assistant" else BUILD_MULTITASK_DATA
     ray = (f"{RAY_HEAD} && ", f" {RAY_ADDRESS}") if args.nproc > 1 else ("", "")
-    trainer = (
-        f"{_TO_WORKSPACE} && {setup}{build} && {ray[0]}torchrun --nproc_per_node={args.nproc} "
+    grpo = (
+        f"torchrun --nproc_per_node={args.nproc} "
         f"scripts/environments/mference_assistant/train_assistant_grpo.py {shlex.quote(args.recipe)} "
         f"--model_name_or_path={model} --rollout_server_url=http://${{HF_NETWORK_GROUP_PREFIX}}vllm:8000 "
-        f"--output_dir={out}/grpo{template} {trainer_image.attention}{ray[1]}{overrides}"
+        f"--output_dir={trained}/grpo{template} {trainer_image.attention}{ray[1]}{overrides}"
     )
+    trainer = f"{_TO_WORKSPACE} && {pull}{setup}{build} && {ray[0]}{_train(args, out, 'grpo', grpo)}"
     return [
-        _job(args, f"{group}-vllm", VLLM_IMAGE, _shell(server), stage, group=group, alias="vllm", env=SYNC_SERVER_ENV),
+        _job(
+            args,
+            f"{group}-vllm",
+            VLLM_IMAGE,
+            _shell(server),
+            stage,
+            group=group,
+            alias="vllm",
+            env=SYNC_SERVER_ENV,
+            secrets=pull_secrets,
+        ),  # fmt: skip
         _job(
             args,
             f"{group}-trainer",
@@ -412,7 +507,7 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
             _shell(trainer),
             stage,
             group=group,
-            secrets=tuple(args.secret),
+            secrets=(*args.secret, *pull_secrets),
             flavor=args.train_flavor,
         ),  # fmt: skip
     ]
