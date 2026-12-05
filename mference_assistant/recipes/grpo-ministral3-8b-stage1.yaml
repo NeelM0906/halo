@@ -4,6 +4,9 @@
 # that recipe; this one keeps the task reward alone and nothing that charges an attempt more than a reply with no tool
 # call: no White Circle term, no tool-error penalty, rollouts at temperature 0.7 (the base model's eval setting is 0.6),
 # and a 0.1 floor on the reward std, so a batch with no solve cannot scale its shaping noise into full advantages.
+# A turn the engine cuts does cost: with nothing charged for calls past the per-turn cap, the warm-up learned at step 8
+# to list dozens of searches a turn until the cut, and no episode completed by step 9. A KL anchor and half the
+# learning rate slow that drift.
 # Served and launched as the header of grpo-ministral3-8b-whitecircle.yaml shows, with this file as --recipe.
 
 # --- Model ---
@@ -21,7 +24,8 @@ environment_kwargs:
   surfaces: [files, web, calendar, todos, notes, mail, browser]
   partial_credit: true
   tool_error_penalty: 0.0
-  turn_overflow_penalty: 0.05
+  turn_overflow_penalty: 0.2       # an episode that ends cut scores below a wrong answer
+  length_cutoff_penalty: 0.1       # each engine-cut turn it recovers from
   max_length_cutoff_recoveries: 1
 rewards:
   - source: environment
@@ -42,7 +46,7 @@ max_prompt_length: null
 
 # --- GRPO ---
 num_generations: 8
-beta: 0.0                          # no KL reference
+beta: 0.01                         # a whole reference copy on each rank: about 17 GB of 95
 loss_type: dapo
 num_iterations: 1
 epsilon: 0.2
@@ -57,7 +61,8 @@ per_device_train_batch_size: 1
 gradient_accumulation_steps: 8     # x 2 trainer ranks = 16 episodes, two groups, a step
 num_train_epochs: 1.0
 max_steps: 50
-learning_rate: 1.0e-06
+learning_rate: 5.0e-07
+max_grad_norm: 1.0
 lr_scheduler_type: constant_with_warmup
 warmup_steps: 5
 gradient_checkpointing: true
