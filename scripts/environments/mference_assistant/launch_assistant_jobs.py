@@ -294,6 +294,13 @@ def _job(
 
 
 _TO_WORKSPACE = "cp -a /overlay/. /workspace/ && cd /workspace"
+_VERIFY_SHARDS = (
+    "import json, pathlib; m = pathlib.Path('{merged}'); "
+    "shards = set(json.loads((m / 'model.safetensors.index.json').read_text())['weight_map'].values()); "
+    "bad = sorted(s for s in shards if not (m / s).is_file() "
+    "or (m / s).stat().st_size != pathlib.Path('/tmp/merged', s).stat().st_size); "
+    "assert not bad, f'shards missing or short on the bucket: {{bad}}'; print(f'{{len(shards)}} shards verified')"
+)
 _WAIT_FOR_SERVER = (
     "import pathlib; from mference_assistant.evaluation import wait_for_endpoint; "
     "wait_for_endpoint('http://127.0.0.1:8000/v1', 1800, 'local', pathlib.Path('{exit_file}'))"
@@ -355,9 +362,13 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
         return [_job(args, f"mference-eval-{label}", VLLM_IMAGE, _shell(script), stage)]
     if args.job == "merge":
         # --streaming folds the adapter into the base shard by shard: no model is loaded, so a CPU flavor's RAM holds it.
+        # The merge renames each shard once written, and a rename on the bucket mount can leave the shard under its
+        # temporary name, so it writes to local disk and a plain copy moves the result, checked against the index.
+        verify = _VERIFY_SHARDS.format(merged=f"{out}/merged")
         script = (
             f"{_TO_WORKSPACE} && python scripts/after_training/merge_peft_adapters.py --adapter_dir {model} "
-            f"--output_dir {out}/merged --streaming"
+            f"--output_dir /tmp/merged --streaming && mkdir -p {out}/merged && cp -r /tmp/merged/. {out}/merged/ && "
+            f"python3 -c {shlex.quote(verify)}"
         )
         # Any Halo image runs it on a CPU; the Hopper one is as good as the other.
         return [

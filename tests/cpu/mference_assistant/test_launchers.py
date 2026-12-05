@@ -334,11 +334,15 @@ def test_merge_folds_a_checkpoint_into_the_run_folder_on_a_cpu_flavor():
     (command,) = launch.build_jobs(
         _args("merge", model=adapter, run_name="run-step25", export_flavor="cpu-xl"), "/stage"
     )
-    merge = shlex.split(_script(command).split(" && ", 2)[2])
+    steps = _script(command).split(" && ")
+    merge = shlex.split(steps[2])
     assert merge[:2] == ["python", "scripts/after_training/merge_peft_adapters.py"]
     assert merge[merge.index("--adapter_dir") + 1] == adapter
-    assert merge[merge.index("--output_dir") + 1] == "/outputs/run-step25/merged"
+    assert merge[merge.index("--output_dir") + 1] == "/tmp/merged", "a rename on the bucket mount can be lost"
     assert "--streaming" in merge, "an in-memory merge of a large base overflows a CPU flavor's RAM"
+    assert "cp -r /tmp/merged/. /outputs/run-step25/merged/" in steps
+    verify = shlex.split(steps[-1])[2]
+    assert "/outputs/run-step25/merged" in verify and "weight_map" in verify, "every indexed shard is checked"
     assert command[command.index("--flavor") + 1] == "cpu-xl"
     assert "WHITECIRCLE_API_KEY" not in command
 
