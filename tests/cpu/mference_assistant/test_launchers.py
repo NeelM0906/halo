@@ -545,6 +545,17 @@ def test_merge_folds_a_checkpoint_into_the_run_folder_on_a_cpu_flavor():
     assert "WHITECIRCLE_API_KEY" not in command
 
 
+def test_merge_restores_a_pulled_base_where_the_adapter_names_it_and_merges_the_given_adapter():
+    adapter = "/outputs/run/grpo/checkpoint-25"
+    (command,) = launch.build_jobs(_args("merge", model=adapter, run_name="run-step25", pull_model=PULLED), "/stage")
+    script = _script(command)
+    pull = script.index(f'HF_TOKEN="$SOURCE_HF_TOKEN" {launch._HF} buckets sync {PULLED} {launch.PULLED_MODEL}')
+    merge = script.index("merge_peft_adapters.py")
+    assert pull < script.index(launch._VERIFY_CHECKPOINT[:20]) < merge
+    assert shlex.split(script[merge:])[2] == adapter, "the pulled base is not the adapter"
+    assert command[command.index("SOURCE_HF_TOKEN") - 1 :][:2] == ["--secrets", "SOURCE_HF_TOKEN"]
+
+
 def test_gguf_exports_on_a_cpu_flavor_with_llama_cpp_at_the_modal_pin():
     (command,) = launch.build_jobs(_args("gguf", model="/outputs/run/grpo/checkpoint-75", run_name="run"), "/stage")
     assert command[command.index("--flavor") + 1] == "cpu-upgrade"

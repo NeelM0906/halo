@@ -489,18 +489,22 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
         # --streaming folds the adapter into the base shard by shard: no model is loaded, so a CPU flavor's RAM holds it.
         # The merge renames each shard once written, and a rename on the bucket mount can leave the shard under its
         # temporary name, so it writes to local disk and a plain copy moves the result, checked against the index.
+        # The merge reads its base from the adapter's base_model_name_or_path; a run that trained from --pull-model
+        # names that copy's local path, so the same pull restores it there.
         verify = _VERIFY_SHARDS.format(merged=f"{out}/merged")
         script = (
-            f"{_TO_WORKSPACE} && python scripts/after_training/merge_peft_adapters.py --adapter_dir {model} "
+            f"{_TO_WORKSPACE} && {pull}python scripts/after_training/merge_peft_adapters.py "
+            f"--adapter_dir {shlex.quote(args.model)} "
             f"--output_dir /tmp/merged --streaming && mkdir -p {out}/merged && cp -r /tmp/merged/. {out}/merged/ && "
             f"python3 -c {shlex.quote(verify)}"
         )
         # Any Halo image runs it on a CPU; the Hopper one is as good as the other.
         return [
             _job(
-                args, f"mference-merge-{label}", HOPPER_TRAINER.image, _shell(script), stage, flavor=args.export_flavor
+                args, f"mference-merge-{label}", HOPPER_TRAINER.image, _shell(script), stage,
+                secrets=pull_secrets, flavor=args.export_flavor,
             )
-        ]
+        ]  # fmt: skip
     if args.job == "gguf":
         export = (
             "python /overlay/scripts/environments/mference_assistant/export_gguf.py "
