@@ -345,11 +345,13 @@ _HF = "/tmp/hf-cli/bin/hf"
 _HF_PYTHON = "/tmp/hf-cli/bin/python"
 _INSTALL_HF_CLI = f"uv venv -q /tmp/hf-cli && uv pip install -q --python {_HF_PYTHON} {shlex.quote(HF_CLI)}"
 _EXCLUDES = "".join(f" --exclude {shlex.quote(pattern)}" for pattern in CHECKPOINT_EXCLUDES)
+# A LoRA checkpoint holds its adapter beside adapter_config.json; a full one, the shards its index names.
 _VERIFY_CHECKPOINT = (
-    "import json, pathlib, sys; m = pathlib.Path(sys.argv[1]); "
-    "shards = set(json.loads((m / 'model.safetensors.index.json').read_text())['weight_map'].values()); "
+    "import json, pathlib, sys; m = pathlib.Path(sys.argv[1]); lora = (m / 'adapter_config.json').is_file(); "
+    "shards = {'adapter_model.safetensors'} if lora else "
+    "set(json.loads((m / 'model.safetensors.index.json').read_text())['weight_map'].values()); "
     "bad = sorted(s for s in shards if not (m / s).is_file() or not (m / s).stat().st_size); "
-    "assert (m / 'config.json').is_file() and not bad, f'{m}: config.json or shards missing: {bad}'; "
+    "assert (lora or (m / 'config.json').is_file()) and not bad, f'{m}: config.json or shards missing: {bad}'; "
     "print(f'{m}: {len(shards)} shards')"
 )
 # The trainer writes trainer_state.json last, so a checkpoint without it was interrupted mid-save.

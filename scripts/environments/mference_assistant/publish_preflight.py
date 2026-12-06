@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Checks, before a run trains, the bucket its checkpoints will be copied to: the token in HF_TOKEN can write there,
-and the account's private storage has room for every checkpoint the run saves. The Hub refuses an upload that would
+and the account's private storage has room for every checkpoint the run saves (a LoRA run's sized by its adapters). The Hub refuses an upload that would
 carry an account past its private cap only once that upload arrives, after the run has spent its compute, and a small
 write still succeeds on an account a checkpoint would carry past it.
 
@@ -9,14 +9,18 @@ write still succeeds on an account a checkpoint would carry past it.
 """
 
 import argparse
+import json
 import math
 import pathlib
+import struct
 import uuid
 
 import yaml
 from huggingface_hub import HfApi
 
 GB = 1e9
+# PEFT saves adapters in their parameter dtype; fp32 is the widest, so the estimate holds for any of them.
+ADAPTER_BYTES_PER_PARAM = 4
 
 
 def parse_bucket_uri(uri: str) -> tuple[str, str]:
@@ -27,11 +31,14 @@ def parse_bucket_uri(uri: str) -> tuple[str, str]:
     return "/".join(parts[:2]), parts[2] if len(parts) == 3 else ""
 
 
-def resolve_checkpoint_count(recipe: dict, trainer_args: list[str]) -> int:
-    """How many checkpoints a run saves: one each ``save_steps`` and one at the last step, with ``trainer_args``
-    (``KEY=VALUE``, as the launcher passes them) over the recipe. Raises when the run saves none or its length is
-    not set in steps."""
-    config = recipe | {key: yaml.safe_load(value) for key, value in (arg.split("=", 1) for arg in trainer_args)}
+def resolve_config(recipe: dict, trainer_args: list[str]) -> dict:
+    """The recipe with ``trainer_args`` (``KEY=VALUE``, as the launcher passes them) over it."""
+    return recipe | {key: yaml.safe_load(value) for key, value in (arg.split("=", 1) for arg in trainer_args)}
+
+
+def resolve_checkpoint_count(config: dict) -> int:
+    """How many checkpoints a run saves: one each ``save_steps`` and one at the last step. Raises when the run saves
+    none or its length is not set in steps."""
     if config.get("save_strategy") != "steps":
         raise ValueError(f"save_strategy is {config.get('save_strategy')!r}: only a steps strategy has a known count")
     max_steps, save_steps = config.get("max_steps"), config.get("save_steps")
@@ -47,6 +54,27 @@ def resolve_checkpoint_bytes(model: pathlib.Path, excludes: list[str]) -> int:
         raise ValueError(f"{model} is not a local checkpoint directory: pull the start model before the preflight")
     files = [f for f in model.rglob("*") if f.is_file() and not any(f.match(pattern) for pattern in excludes)]
     return sum(f.stat().st_size for f in files)
+
+
+def _tensor_shapes(model: pathlib.Path):
+    """(name, shape) of every tensor in the model's safetensors files, read from their headers alone."""
+    for shard in sorted(model.glob("*.safetensors")):
+        with shard.open("rb") as handle:
+            header = json.loads(handle.read(struct.unpack("<Q", handle.read(8))[0]))
+        yield from ((name, entry["shape"]) for name, entry in header.items() if name != "__metadata__")
+
+
+def resolve_adapter_bytes(model: pathlib.Path, rank: int, targets: list[str]) -> int:
+    """The bytes one LoRA checkpoint holds at most: ``rank`` x (in + out) parameters for every 2-D weight of a module
+    named in ``targets``, at fp32. Raises when no weight of the start model matches, which no save could then hold."""
+    shapes = [
+        shape
+        for name, shape in _tensor_shapes(model)
+        if name.endswith(".weight") and name.split(".")[-2] in targets and len(shape) == 2
+    ]
+    if not shapes:
+        raise ValueError(f"no 2-D weight of {model} sits in a module named in {targets}: no adapter to size")
+    return sum(rank * (rows + cols) for rows, cols in shapes) * ADAPTER_BYTES_PER_PARAM
 
 
 def resolve_private_bytes(api: HfApi, namespace: str) -> int:
@@ -89,8 +117,13 @@ def main() -> None:
     args = parser.parse_args()
     bucket_id, prefix = parse_bucket_uri(args.dest)
     namespace = bucket_id.split("/")[0]
-    count = resolve_checkpoint_count(yaml.safe_load(args.recipe.read_text()), args.trainer_arg)
-    each = resolve_checkpoint_bytes(args.model, args.exclude)
+    config = resolve_config(yaml.safe_load(args.recipe.read_text()), args.trainer_arg)
+    count = resolve_checkpoint_count(config)
+    each = (
+        resolve_adapter_bytes(args.model, config["lora_r"], config["lora_target_modules"])
+        if config.get("use_peft")
+        else resolve_checkpoint_bytes(args.model, args.exclude)
+    )
     api = HfApi()
     account = verify_room(namespace, resolve_private_bytes(api, namespace), count, each, args.limit_gb)
     verify_write(api, bucket_id, prefix)

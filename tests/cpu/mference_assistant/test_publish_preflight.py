@@ -3,6 +3,8 @@
 only an account's private storage, refuses a run whose checkpoints would carry the account past its cap, and leaves
 no probe behind on the bucket."""
 
+import json
+import struct
 from types import SimpleNamespace
 
 import pytest
@@ -33,7 +35,7 @@ def test_anything_but_a_bucket_uri_is_refused(uri):
 )
 def test_a_run_saves_each_save_steps_and_at_its_last_step(max_steps, save_steps, trainer_args, count):
     recipe = {"save_strategy": "steps", "max_steps": max_steps, "save_steps": save_steps}
-    assert preflight.resolve_checkpoint_count(recipe, trainer_args) == count
+    assert preflight.resolve_checkpoint_count(preflight.resolve_config(recipe, trainer_args)) == count
 
 
 @pytest.mark.parametrize(
@@ -47,7 +49,34 @@ def test_a_run_saves_each_save_steps_and_at_its_last_step(max_steps, save_steps,
 )
 def test_a_run_with_no_countable_checkpoints_is_refused(recipe):
     with pytest.raises(ValueError):
-        preflight.resolve_checkpoint_count(recipe, [])
+        preflight.resolve_checkpoint_count(preflight.resolve_config(recipe, []))
+
+
+def _write_safetensors(path, shapes):
+    header = json.dumps({name: {"dtype": "BF16", "shape": shape, "data_offsets": [0, 0]} for name, shape in shapes})
+    path.write_bytes(struct.pack("<Q", len(header)) + header.encode())
+
+
+def test_a_lora_checkpoint_is_sized_by_the_adapters_on_its_target_weights(tmp_path):
+    _write_safetensors(
+        tmp_path / "model-00001-of-00002.safetensors",
+        [
+            ("model.layers.0.self_attn.q_proj.weight", [4096, 2048]),
+            ("model.layers.0.mlp.up_proj.weight", [8192, 2048]),
+        ],
+    )
+    _write_safetensors(
+        tmp_path / "model-00002-of-00002.safetensors",
+        [("model.layers.1.self_attn.o_proj.weight", [2048, 4096]), ("model.layers.1.self_attn.q_norm.weight", [256])],
+    )
+    expected = 64 * ((4096 + 2048) + (2048 + 4096)) * preflight.ADAPTER_BYTES_PER_PARAM
+    assert preflight.resolve_adapter_bytes(tmp_path, 64, ["q_proj", "k_proj", "o_proj"]) == expected
+
+
+def test_a_lora_run_whose_targets_match_no_weight_is_refused(tmp_path):
+    _write_safetensors(tmp_path / "model.safetensors", [("model.layers.0.mlp.up_proj.weight", [8192, 2048])])
+    with pytest.raises(ValueError):
+        preflight.resolve_adapter_bytes(tmp_path, 64, ["q_proj"])
 
 
 def test_a_checkpoint_is_sized_by_the_files_the_copy_keeps(tmp_path):

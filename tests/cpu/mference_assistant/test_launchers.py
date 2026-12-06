@@ -462,6 +462,16 @@ def test_a_checkpoint_with_a_missing_or_empty_shard_fails_verification(tmp_path)
     assert _bash(verify).returncode == 0
 
 
+def test_a_lora_checkpoint_passes_verification_only_with_a_nonempty_adapter(tmp_path):
+    (tmp_path / "adapter_config.json").write_text("{}")
+    verify = f"python3 -c {shlex.quote(launch._VERIFY_CHECKPOINT)} {tmp_path}"
+    assert _bash(verify).returncode != 0
+    (tmp_path / "adapter_model.safetensors").write_bytes(b"")
+    assert _bash(verify).returncode != 0
+    (tmp_path / "adapter_model.safetensors").write_bytes(b"x")
+    assert _bash(verify).returncode == 0
+
+
 @pytest.mark.parametrize(
     ("summary", "verified"),
     [
