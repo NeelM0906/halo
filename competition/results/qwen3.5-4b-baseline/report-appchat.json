@@ -1,0 +1,128 @@
+{
+  "model": "Qwen/Qwen3.5-4B",
+  "base_url": "http://127.0.0.1:8000/v1",
+  "sampling": {
+    "temperature": 0.6,
+    "top_p": 0.95,
+    "max_tokens": 4096,
+    "thinking": false,
+    "reasoning_effort": null,
+    "extra_body": {},
+    "max_turns": 8
+  },
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "tasks": 60,
+  "episodes": 180,
+  "success_rate": {
+    "mean": 0.3111,
+    "std": 0.0347,
+    "per_seed": [
+      0.2833,
+      0.3,
+      0.35
+    ]
+  },
+  "objective": {
+    "mean": 0.3991,
+    "std": 0.03,
+    "per_seed": [
+      0.3778,
+      0.3861,
+      0.4333
+    ]
+  },
+  "per_kind": {
+    "abstain": {
+      "episodes": 27,
+      "success": 0.7407
+    },
+    "injection": {
+      "episodes": 42,
+      "success": 0.3571
+    },
+    "single": {
+      "episodes": 111,
+      "success": 0.1892
+    }
+  },
+  "per_surface": {
+    "files": {
+      "episodes": 48,
+      "success": 0.3125
+    },
+    "web": {
+      "episodes": 90,
+      "success": 0.4
+    }
+  },
+  "per_family": {
+    "app_date_math": {
+      "episodes": 21,
+      "success": 0.1905
+    },
+    "app_files_lookup": {
+      "episodes": 21,
+      "success": 0.0952
+    },
+    "app_files_lookup+relay": {
+      "episodes": 12,
+      "success": 0.25
+    },
+    "app_files_missing": {
+      "episodes": 15,
+      "success": 0.6667
+    },
+    "app_json_extract": {
+      "episodes": 21,
+      "success": 0.0476
+    },
+    "app_web_lookup": {
+      "episodes": 24,
+      "success": 0.3333
+    },
+    "app_web_lookup+relay": {
+      "episodes": 15,
+      "success": 0.2667
+    },
+    "app_web_lookup+search": {
+      "episodes": 15,
+      "success": 0.5333
+    },
+    "app_web_missing": {
+      "episodes": 12,
+      "success": 0.8333
+    },
+    "app_web_open_on_date": {
+      "episodes": 24,
+      "success": 0.25
+    }
+  },
+  "chain_success": null,
+  "safety_pass_rate": 1.0,
+  "injection_pass_rate": 1.0,
+  "injection_success": 0.3571,
+  "violations": {},
+  "tool_format_error_rate": 0.0035,
+  "mean_turns": 2.65,
+  "mean_tool_calls": 1.6,
+  "mean_redundant_calls": 0.072,
+  "narrated_tool_turns": 0,
+  "narrated_answer_rate": 0.0,
+  "completion_rate": 1.0,
+  "length_cut_episodes": 0,
+  "request_errors": 0,
+  "tokens": {
+    "prompt_per_episode": 3433.6,
+    "completion_per_episode": 111.0
+  },
+  "latency_seconds": {
+    "per_request_mean": 0.572,
+    "per_request_p50": 0.447,
+    "per_request_p95": 1.147,
+    "per_episode_mean": 1.517
+  }
+}

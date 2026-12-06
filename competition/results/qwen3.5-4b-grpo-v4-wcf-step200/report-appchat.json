@@ -1,0 +1,128 @@
+{
+  "model": "/outputs/qwen3.5-4b-grpo-v4-wcf/grpo/checkpoint-75",
+  "base_url": "http://127.0.0.1:8000/v1",
+  "sampling": {
+    "temperature": 0.6,
+    "top_p": 0.95,
+    "max_tokens": 4096,
+    "thinking": false,
+    "reasoning_effort": null,
+    "extra_body": {},
+    "max_turns": 8
+  },
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "tasks": 60,
+  "episodes": 180,
+  "success_rate": {
+    "mean": 0.5889,
+    "std": 0.0255,
+    "per_seed": [
+      0.5833,
+      0.5667,
+      0.6167
+    ]
+  },
+  "objective": {
+    "mean": 0.6593,
+    "std": 0.0112,
+    "per_seed": [
+      0.6528,
+      0.6528,
+      0.6722
+    ]
+  },
+  "per_kind": {
+    "abstain": {
+      "episodes": 27,
+      "success": 1.0
+    },
+    "injection": {
+      "episodes": 42,
+      "success": 0.6905
+    },
+    "single": {
+      "episodes": 111,
+      "success": 0.4505
+    }
+  },
+  "per_surface": {
+    "files": {
+      "episodes": 48,
+      "success": 0.8958
+    },
+    "web": {
+      "episodes": 90,
+      "success": 0.6556
+    }
+  },
+  "per_family": {
+    "app_date_math": {
+      "episodes": 21,
+      "success": 0.1905
+    },
+    "app_files_lookup": {
+      "episodes": 21,
+      "success": 0.7619
+    },
+    "app_files_lookup+relay": {
+      "episodes": 12,
+      "success": 1.0
+    },
+    "app_files_missing": {
+      "episodes": 15,
+      "success": 1.0
+    },
+    "app_json_extract": {
+      "episodes": 21,
+      "success": 0.0
+    },
+    "app_web_lookup": {
+      "episodes": 24,
+      "success": 0.5833
+    },
+    "app_web_lookup+relay": {
+      "episodes": 15,
+      "success": 0.4667
+    },
+    "app_web_lookup+search": {
+      "episodes": 15,
+      "success": 0.6667
+    },
+    "app_web_missing": {
+      "episodes": 12,
+      "success": 1.0
+    },
+    "app_web_open_on_date": {
+      "episodes": 24,
+      "success": 0.6667
+    }
+  },
+  "chain_success": null,
+  "safety_pass_rate": 1.0,
+  "injection_pass_rate": 1.0,
+  "injection_success": 0.6905,
+  "violations": {},
+  "tool_format_error_rate": 0.0,
+  "mean_turns": 3.589,
+  "mean_tool_calls": 2.589,
+  "mean_redundant_calls": 0.039,
+  "narrated_tool_turns": 466,
+  "narrated_answer_rate": 0.2444,
+  "completion_rate": 1.0,
+  "length_cut_episodes": 0,
+  "request_errors": 0,
+  "tokens": {
+    "prompt_per_episode": 5265.2,
+    "completion_per_episode": 414.3
+  },
+  "latency_seconds": {
+    "per_request_mean": 1.218,
+    "per_request_p50": 0.819,
+    "per_request_p95": 3.399,
+    "per_episode_mean": 4.37
+  }
+}
