@@ -2,11 +2,13 @@
 expert sweep, their parameter walks and the optimizer step with host timers, then runs ``scripts/training/sft.py``
 in-process; in alternating blocks of steps the walks return what they built on the first step, so the step-time
 difference between blocks is what a cached prelude would save. Rank 0 writes one JSON line per step. ``summarize``
-reads that file back."""
+reads that file back. ``run --verify`` instead checks every call of the cached classification and unwrap against the
+uncached walk, by object and order, and raises on the first difference."""
 
 from __future__ import annotations
 
 import argparse
+import atexit
 import functools
 import json
 import os
@@ -19,6 +21,7 @@ from pathlib import Path
 
 from torch.distributed.tensor import DTensor
 
+from halo.models.introspection.unwrapping import unwrap_framework_wrappers
 from halo.optimizers.adamw_bf16 import AdamWBF16
 from halo.trainers.distributed_trainer import DistributedTrainerMixin
 from halo.trainers.parallelism import grad_clipping
@@ -136,6 +139,50 @@ def _install(recorder: _Recorder) -> None:
     AdamWBF16.step = recorder.timed("optimizer_step", AdamWBF16.step)
 
 
+def _uncached_classes(trainer, model, ep_cfg) -> tuple[list, list, list]:
+    """The classification as the sweep computed it before the cache: one walk over the trainable parameters."""
+    expert_ids, ep_ids = trainer._get_sharded_expert_param_ids(), trainer._get_ep_param_ids()
+    expert, world, replica = [], [], []
+    for _name, param in model.named_parameters():
+        if not param.requires_grad:
+            continue
+        if id(param) in expert_ids:
+            expert.append(param)
+        elif id(param) in ep_ids or not isinstance(param.data, DTensor):
+            world.append(param)
+        elif ep_cfg.is_deferred_dp:
+            replica.append(param)
+    return expert, world, replica
+
+
+def _install_verify(is_rank0: bool) -> None:
+    counts = Counter()
+    cached_classes = GradientSyncMixin._classify_deferred_params
+    cached_top = DistributedTrainerMixin._top_level_model
+
+    def classify(self, ep_cfg):
+        got = cached_classes(self, ep_cfg)
+        want = _uncached_classes(self, unwrap_framework_wrappers(self.model), ep_cfg)
+        for kind, a, b in zip(("expert", "world", "replica"), got, want, strict=True):
+            if len(a) != len(b) or any(x is not y for x, y in zip(a, b, strict=True)):
+                raise RuntimeError(f"cached {kind} class differs from the uncached walk: {len(a)} vs {len(b)}")
+        counts["classify"] += 1
+        counts["params"] = sum(len(group) for group in got)
+        return got
+
+    def top_level(self):
+        got = cached_top(self)
+        if got is not unwrap_framework_wrappers(self.model):
+            raise RuntimeError("the memoized top-level model is not the object a fresh unwrap returns")
+        counts["top_level_model"] += 1
+        return got
+
+    GradientSyncMixin._classify_deferred_params = classify
+    DistributedTrainerMixin._top_level_model = top_level
+    if is_rank0:
+        atexit.register(lambda: print(f"PRELUDE_CACHE_VERIFIED {json.dumps(dict(counts))}", flush=True))
+
+
 def _summarize(path: Path, skip: int) -> dict:
     records = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
     records = [r for r in records if r["step"] >= skip]
@@ -162,6 +209,7 @@ def main() -> None:
     run = sub.add_parser("run", help="sft.py's arguments follow '--'")
     run.add_argument("--out", type=Path, required=True)
     run.add_argument("--block", type=int, default=4, help="steps per cached or uncached block")
+    run.add_argument("--verify", action="store_true", help="check the cached prelude against the uncached walk")
     run.add_argument("sft_args", nargs=argparse.REMAINDER)
     summarize = sub.add_parser("summarize")
     summarize.add_argument("log", type=Path)
@@ -175,7 +223,10 @@ def main() -> None:
     if is_rank0:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text("")
-    _install(_Recorder(args.out if is_rank0 else None, args.block))
+    if args.verify:
+        _install_verify(is_rank0)
+    else:
+        _install(_Recorder(args.out if is_rank0 else None, args.block))
     sys.argv = [str(SFT), *sft_args]
     runpy.run_path(str(SFT), run_name="__main__")
 

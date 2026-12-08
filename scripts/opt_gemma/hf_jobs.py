@@ -172,9 +172,9 @@ def _phase1_script(stage: Path, points: list[str], probes: list[str], results: s
     return "; ".join(steps)
 
 
-def _hosttime_script(stage: Path, points: list[str], results: str) -> str:
+def _hosttime_script(stage: Path, points: list[str], results: str, verify: bool) -> str:
     """Data, then per point one unprofiled run under ``host_timing.py``, which alternates the cached prelude in blocks
-    of steps, and its summary."""
+    of steps, and its summary; with ``verify`` the run checks the cache against the uncached walk instead."""
     _, revision = _row_model()
     seqs = sorted({int(p.split("x")[0]) for p in points})
     data = f"python scripts/benchmarks/reference/compare.py data {ROW} --root {REF_ROOT} " + " ".join(
@@ -187,11 +187,14 @@ def _hosttime_script(stage: Path, points: list[str], results: str) -> str:
         log = f"{results}/hosttime-{point}.jsonl"
         train = (
             f"torchrun --nproc_per_node={NPROC} --master_addr=127.0.0.1 --master_port=29511 "
-            f"scripts/opt_gemma/host_timing.py run --out {log} -- /overlay/hosttime-{point}.yaml "
+            f"scripts/opt_gemma/host_timing.py run --out {log}{' --verify' if verify else ''} -- "
+            f"/overlay/hosttime-{point}.yaml "
             f"--model_revision={revision}"
         )
         summary = f"python scripts/opt_gemma/host_timing.py summarize {log} | tee {results}/hosttime-{point}.json"
-        steps += [_step(results, f"hosttime-{point}", train), _step(results, f"hosttime-summary-{point}", summary)]
+        steps.append(_step(results, f"hosttime-{point}", train))
+        if not verify:
+            steps.append(_step(results, f"hosttime-summary-{point}", summary))
     return "; ".join([*steps, "nvidia-smi"])
 
 
@@ -277,6 +280,7 @@ def main() -> None:
     parser.add_argument("--bucket", default="LordNeel/halo-runs")
     parser.add_argument("--flavor", default=FLAVOR)
     parser.add_argument("--results", default=str(CHECKOUT.parent / "opt-gemma-results"))
+    parser.add_argument("--verify", action="store_true", help="hosttime: check the cached prelude, time nothing")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -292,7 +296,7 @@ def main() -> None:
         probes = [p for p in args.probe.split(",") if p]
         script = _phase1_script(stage, args.points.split(","), probes, results)
     elif args.stage == "hosttime":
-        script = _hosttime_script(stage, args.points.split(","), results)
+        script = _hosttime_script(stage, args.points.split(","), results, args.verify)
     elif args.stage == "tests":
         script = _tests_script([c.strip() for c in args.tests.split(";") if c.strip()], results)
     elif args.stage == "bench":
