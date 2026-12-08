@@ -17,6 +17,8 @@ import transformers.models.inkling2_loop.modeling_inkling2_loop as inkling2_loop
 from halo.kernels.attention_residual import attention_residual, warm_attention_residual_kernels
 from halo.kernels.head_norm import head_l2_clip, head_rms_norm, warm_head_norm_kernels
 from halo.kernels.message_gate import message_gate_inputs, message_gate_mix, warm_message_gate_kernels
+from halo.kernels.short_convolution import short_convolution, warm_short_convolution_kernels
+from halo.kernels.sigmoid_gate import sigmoid_gate, warm_sigmoid_gate_kernels
 from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX, build_relative_logits
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.introspection.param_roles import FP32_INTERLAYER_RESIDUAL_ATTR
@@ -37,6 +39,8 @@ UPSTREAM_MESSAGE_GATE_FORWARD = inkling2_loop_modeling.Inkling2LoopMessageGate.f
 # whether a row restarts.
 _CROSSING_TAPS_ATTR = "_inkling2_crossing_taps"
 _RESTARTS_ATTR = "_inkling2_restarts"
+# The padding mask in the dtype the convolution kernel reads, kept on the forward's mask.
+_KERNEL_MASK_ATTR = "_inkling2_convolution_mask"
 
 
 def _router_forward(self, hidden_states: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -125,6 +129,18 @@ def _unweighted_rms_norm_forward(upstream):
         if not hidden_states.is_cuda:
             return upstream(self, hidden_states)
         return head_rms_norm(hidden_states, self.eps)
+
+    return forward
+
+
+def _gated_output_projection_forward(upstream):
+    """On CUDA, the gate as one :func:`sigmoid_gate` kernel pair between the two projections."""
+
+    @functools.wraps(upstream)
+    def forward(self, attn_output, hidden_states):
+        if not attn_output.is_cuda:
+            return upstream(self, attn_output, hidden_states)
+        return self.linear(sigmoid_gate(attn_output, self.gate_proj(hidden_states)))
 
     return forward
 
@@ -241,12 +257,44 @@ def _layer_crossing_taps(convolution, hidden_states: torch.Tensor) -> tuple[tupl
     return taps
 
 
+def _kernel_positions(convolution, hidden_states: torch.Tensor) -> torch.Tensor | None:
+    """The one-row ``position_ids`` the convolution kernel stops each tap at, or None for rows of one document each;
+    refuses what :func:`_layer_crossing_taps` refuses."""
+    positions = getattr(convolution, "document_positions", None)
+    if positions is None or positions.dim() != 2:
+        return None
+    if positions.shape[0] != 1 or hidden_states.shape[0] != 1:
+        _layer_crossing_taps(convolution, hidden_states)
+        return None
+    return positions
+
+
+def _kernel_mask(conv_mask: torch.Tensor | None) -> torch.Tensor | None:
+    if conv_mask is None:
+        return None
+    mask = getattr(conv_mask, _KERNEL_MASK_ATTR, None)
+    if mask is None:
+        mask = conv_mask.to(torch.int32).contiguous()
+        setattr(conv_mask, _KERNEL_MASK_ATTR, mask)
+    return mask
+
+
+def _runs_convolution_kernel(hidden_states: torch.Tensor, cache, kwargs: dict) -> bool:
+    return hidden_states.is_cuda and cache is None and kwargs.get("seq_idx") is None
+
+
 def _short_convolution_forward(upstream):
-    """On a packed row, the upstream convolution less the taps that reach into the previous document; a row holding
-    one document runs the upstream forward."""
+    """On CUDA without a cache, :func:`short_convolution`. Otherwise, on a packed row, the upstream convolution less
+    the taps that reach into the previous document; a row holding one document runs the upstream forward."""
 
     @takes_legacy_cache_names
     def forward(self, hidden_states, dynamic_input=None, cache=None, conv_mask=None, cache_offset=0, **kwargs):
+        if _runs_convolution_kernel(hidden_states, cache, kwargs):
+            # conv1d's taps run oldest first; the kernel's row ``lag`` weights the token ``lag`` back.
+            weight = self.conv1d.weight.squeeze(1).flip(-1).t().contiguous()
+            positions = _kernel_positions(self, hidden_states)
+            divisor = math.sqrt(self.conv_kernel_size + 1)
+            return short_convolution(hidden_states, weight, None, positions, _kernel_mask(conv_mask), divisor)
         taps = () if cache is not None else _layer_crossing_taps(self, hidden_states)
         if not taps:
             return upstream(
@@ -274,11 +322,21 @@ def _short_convolution_forward(upstream):
 
 
 def _dynamic_short_convolution_forward(upstream):
-    """On a packed row, the upstream convolution with each tap's weight zeroed where it reaches into the previous
-    document; a row holding one document runs the upstream forward."""
+    """On CUDA without a cache, :func:`short_convolution`. Otherwise, on a packed row, the upstream convolution with
+    each tap's weight zeroed where it reaches into the previous document; a row holding one document runs the upstream
+    forward."""
 
     @takes_legacy_cache_names
     def forward(self, hidden_states, dynamic_input, cache=None, conv_mask=None, cache_offset=0, **kwargs):
+        if _runs_convolution_kernel(hidden_states, cache, kwargs):
+            batch_size, seq_len, _ = hidden_states.shape
+            dynamic = self.weight_proj(dynamic_input).float()
+            dynamic = dynamic.view(batch_size, seq_len, self.num_heads, self.conv_kernel_size)
+            positions = _kernel_positions(self, hidden_states)
+            divisor = math.sqrt(2 * self.conv_kernel_size + 1)
+            return short_convolution(
+                hidden_states, self.static_weight, dynamic, positions, _kernel_mask(conv_mask), divisor
+            )
         taps = () if cache is not None else _layer_crossing_taps(self, hidden_states)
         if not taps:
             return upstream(
@@ -333,6 +391,7 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
         "scaled_l2_clip": cls("ScaledL2Clip").forward,
         "log_scaled_l2_clip": cls("LogScaledL2Clip").forward,
         "unweighted_rms_norm": cls("UnweightedRMSNorm").forward,
+        "gated_output_projection": cls("GatedOutputProjection").forward,
     }
     verify_upstream_parameters(router.forward, ("self", "hidden_states"), "_router_forward")
     verify_upstream_parameters(
@@ -358,6 +417,11 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
         upstream["unweighted_rms_norm"], ("self", "hidden_states"), "_unweighted_rms_norm_forward"
     )
     verify_upstream_parameters(
+        upstream["gated_output_projection"],
+        ("self", "attn_output", "hidden_states"),
+        "_gated_output_projection_forward",
+    )
+    verify_upstream_parameters(
         cls("BlockAttentionResidual").forward,
         ("self", "block_states", "partial_block_states"),
         "_block_attention_residual_forward",
@@ -376,6 +440,9 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
     patch_layer_forward(cls("ScaledL2Clip"), _scaled_l2_clip_forward(upstream["scaled_l2_clip"]))
     patch_layer_forward(cls("LogScaledL2Clip"), _log_scaled_l2_clip_forward(upstream["log_scaled_l2_clip"]))
     patch_layer_forward(cls("UnweightedRMSNorm"), _unweighted_rms_norm_forward(upstream["unweighted_rms_norm"]))
+    patch_layer_forward(
+        cls("GatedOutputProjection"), _gated_output_projection_forward(upstream["gated_output_projection"])
+    )
     for name in decoder_layers:
         layer = cls(name)
         patch_layer_forward(layer, _decoder_layer_forward(layer.forward))
@@ -421,10 +488,34 @@ def _head_norm_layouts(text_model: nn.Module, dtype: torch.dtype) -> set[tuple]:
     return layouts
 
 
+_GATED_OUTPUT_PROJECTIONS = (
+    inkling2_modeling.Inkling2GatedOutputProjection,
+    inkling2_loop_modeling.Inkling2LoopGatedOutputProjection,
+)
+_SHORT_CONVOLUTIONS = (inkling2_modeling.Inkling2ShortConvolution, inkling2_loop_modeling.Inkling2LoopShortConvolution)
+_DYNAMIC_SHORT_CONVOLUTIONS = (
+    inkling2_modeling.Inkling2DynamicShortConvolution,
+    inkling2_loop_modeling.Inkling2LoopDynamicShortConvolution,
+)
+
+
+def _convolution_layouts(text_model: nn.Module) -> set[tuple]:
+    """``(device, taps dtype, channels, kernel size, heads or None)`` of each short convolution ``text_model`` runs."""
+    layouts = set()
+    for module in text_model.modules():
+        if isinstance(module, _SHORT_CONVOLUTIONS):
+            weight = module.conv1d.weight
+            layouts.add((weight.device, weight.dtype, weight.shape[0], module.conv_kernel_size, None))
+        elif isinstance(module, _DYNAMIC_SHORT_CONVOLUTIONS):
+            weight = module.static_weight
+            layouts.add((weight.device, weight.dtype, weight.shape[1], module.conv_kernel_size, module.num_heads))
+    return layouts
+
+
 def warm_inkling2_kernels(model: nn.Module) -> None:
-    """Compile the attention-residual, message-gate and head-norm kernels each CUDA text model of ``model`` runs, at its
-    dtypes: the finished blocks and the projections' outputs at the embedding's dtype, the partial block at it or in
-    fp32. Rank-local, no collective."""
+    """Compile the attention-residual, message-gate, head-norm, short-convolution and output-gate kernels each CUDA text
+    model of ``model`` runs, at its dtypes: the finished blocks and the projections' outputs at the embedding's dtype, the
+    partial block at it or in fp32. Rank-local, no collective."""
     for text_model in model.modules():
         if not isinstance(text_model, _TEXT_MODELS) or not text_model.embed_tokens.weight.is_cuda:
             continue
@@ -451,6 +542,17 @@ def warm_inkling2_kernels(model: nn.Module) -> None:
             warm_message_gate_kernels(device, input_dtype, gate_dtype, config.hidden_size, eps)
         for device, head_dim, options in sorted(_head_norm_layouts(text_model, block_dtype), key=str):
             warm_head_norm_kernels(device, block_dtype, head_dim, **dict(options))
+        # A convolution takes its states in the block dtype or, off an fp32 residual, in fp32.
+        for device, weight_dtype, channels, kernel, heads in sorted(_convolution_layouts(text_model), key=str):
+            for states_dtype in partial_dtypes:
+                warm_short_convolution_kernels(device, states_dtype, weight_dtype, channels, kernel, heads)
+        output_gates = {
+            (module.gate_proj.weight.device, module.gate_proj.weight.dtype)
+            for module in text_model.modules()
+            if isinstance(module, _GATED_OUTPUT_PROJECTIONS)
+        }
+        for device, logits_dtype in sorted(output_gates, key=str):
+            warm_sigmoid_gate_kernels(device, block_dtype, logits_dtype)
 
 
 def apply_inkling2_patches() -> None:
