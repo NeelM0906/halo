@@ -128,17 +128,85 @@ def _bench(seq: int, window: int | None) -> None:
     _report("FA3, no bias", seq, window, fa3, (q, k, v))
 
 
+# A band layout of the relative logits whose score_mod index ``kv - q + BAND_OFFSET`` ascends with the key and needs
+# no clamp: every (query, key) a partial block of the window's mask reaches stays inside the row.
+BAND_ROW, BAND_OFFSET = 1537, 1280
+
+
+def _probe(seq: int, window: int | None) -> None:
+    """What the relative-logits read costs: score_mods with no capture, a per-query capture, the shipped compact read
+    and an ascending band read, on the near band (the window's mask); for a full layer, also its far part alone."""
+    kind = "sliding" if window else "full"
+    print(f"probe seq {seq} {kind}", flush=True)
+    positions = torch.arange(seq, device="cuda").unsqueeze(0)
+    query, key, value, bias, _ = _inputs(seq, True)
+    near = flex._row_block_masks(positions, None, WINDOW, 1, seq)[0]
+    shipped = flex._KERNEL_OPTIONS
+
+    def run(score_mod, block_mask=near):
+        return flex._compiled_flex(
+            query,
+            key,
+            value,
+            score_mod=score_mod,
+            block_mask=block_mask,
+            scale=HEAD_DIM**-0.5,
+            enable_gqa=True,
+            kernel_options=shipped,
+        )
+
+    per_query = torch.randn(1, HEADS, seq, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+    band = torch.zeros(1, HEADS, seq, BAND_ROW, device="cuda", dtype=torch.bfloat16)
+    band[..., BAND_OFFSET - EXTENT + 1 : BAND_OFFSET + 1] = bias.detach().flip(-1)
+    band.requires_grad_()
+    band_qh = band.detach().transpose(1, 2).contiguous().transpose(1, 2).requires_grad_()
+
+    def band_mod(table):
+        def score_mod(score, b, h, q_idx, kv_idx):
+            return score + table[b, h, q_idx, kv_idx - q_idx + BAND_OFFSET]
+
+        return score_mod
+
+    expected = run(flex._relative_score_mod(bias)).detach()
+    got = run(band_mod(band)).detach()
+    print(f"  band read vs shipped read, max abs diff {(expected - got).abs().max().item():.3e}")
+    variants = (
+        ("near: no score_mod", None, (query, key, value)),
+        ("near: score_mod, no capture", lambda s, b, h, q, k: s + (q - k) * 1e-4, (query, key, value)),
+        ("near: per-query capture", lambda s, b, h, q, k: s + per_query[b, h, q], (query, key, value, per_query)),
+        ("near: shipped compact read", flex._relative_score_mod(bias), (query, key, value, bias)),
+        ("near: band read [b,h,q,row]", band_mod(band), (query, key, value, band)),
+        ("near: band read [b,q,h,row]", band_mod(band_qh), (query, key, value, band_qh)),
+    )
+    for label, score_mod, inputs in variants:
+        _report(label, seq, WINDOW, lambda score_mod=score_mod: run(score_mod), inputs)
+    if window is not None:
+        return
+    far = flex._compiled_block_mask(
+        lambda b, h, q_idx, kv_idx: kv_idx <= q_idx - EXTENT, B=1, H=None, Q_LEN=seq, KV_LEN=seq, device="cuda"
+    )
+    far_scores = _scores(seq, None) - _scores(seq, WINDOW)
+    _report(
+        f"far: no score_mod ({far_scores / _scores(seq, None):.0%} of pairs)",
+        seq,
+        None,
+        lambda: run(None, far),
+        (query, key, value),
+    )
+
+
 def main() -> None:
     # Every option set compiles its own graphs.
     torch._dynamo.config.recompile_limit = 64
     torch._dynamo.config.accumulated_recompile_limit = 512
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--seq", type=int, action="append")
+    parser.add_argument("--probe", action="store_true", help="time what the relative-logits read costs")
     args = parser.parse_args()
     print(torch.__version__, torch.cuda.get_device_name(), flush=True)
     for seq in args.seq or (4096, 16384):
         for window in (None, WINDOW):
-            _bench(seq, window)
+            (_probe if args.probe else _bench)(seq, window)
 
 
 if __name__ == "__main__":
