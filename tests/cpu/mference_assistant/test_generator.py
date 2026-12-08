@@ -22,7 +22,12 @@ from mference_assistant.tasks.generator import (
     sft_row,
 )
 from mference_assistant.tasks.leakage import is_clean, report
-from scripts.environments.mference_assistant.build_assistant_dataset import UNTICK_HINTS, is_untick_task, write_rows
+from scripts.environments.mference_assistant.build_assistant_dataset import (
+    FAMILY_HINTS,
+    UNTICK_HINTS,
+    is_untick_task,
+    write_rows,
+)
 from tests.common.repo import REPO_ROOT
 
 
@@ -152,6 +157,8 @@ def test_the_grpo_mix_repeats_restraint_kinds(tmp_path):
         *sizes,
         "--untick-hints",
         "0",
+        "--family-hints",
+        "0",
         "--repeat",
         "clarify=3",
         "abstain=2",
@@ -176,7 +183,10 @@ def test_the_grpo_mix_adds_hinted_copies_of_untick_errands(tmp_path):
     no other task gets a copy and the eval rows keep their requests."""
     script = REPO_ROOT / "scripts/environments/mference_assistant/build_assistant_dataset.py"
     sizes = ["--train-size", "30", "--eval-size", "36", "--train-errands-size", "90", "--eval-errands-size", "36"]
-    command = [sys.executable, str(script), "--out", str(tmp_path), *sizes, "--untick-hints", "2", "--repeat"]
+    command = [
+        *(sys.executable, str(script), "--out", str(tmp_path), *sizes),
+        *("--untick-hints", "2", "--family-hints", "0", "--repeat"),
+    ]
     subprocess.run(command, check=True, capture_output=True, env={**os.environ, "PYTHONPATH": str(REPO_ROOT)})
     errands = read_rl_rows((tmp_path / "train_errands.jsonl").read_text())
     untick = [task for task in errands if is_untick_task(task)]
@@ -189,6 +199,30 @@ def test_the_grpo_mix_adds_hinted_copies_of_untick_errands(tmp_path):
         row["prompt"].endswith(UNTICK_HINTS) for row in read_rl_rows((tmp_path / "eval_errands.jsonl").read_text())
     )
     assert json.loads((tmp_path / "manifest.json").read_text())["train_mixed_untick_hints"] == 2 * len(untick)
+
+
+def test_the_grpo_mix_adds_hinted_copies_of_the_hinted_families(tmp_path):
+    """Each errand of a family in FAMILY_HINTS appears again in train_mixed.jsonl with one of its family's hints ending
+    its request; no other task gets a copy and the eval rows keep their requests."""
+    script = REPO_ROOT / "scripts/environments/mference_assistant/build_assistant_dataset.py"
+    sizes = ["--train-size", "30", "--eval-size", "36", "--train-errands-size", "90", "--eval-errands-size", "36"]
+    command = [
+        *(sys.executable, str(script), "--out", str(tmp_path), *sizes),
+        *("--untick-hints", "0", "--family-hints", "2", "--repeat"),
+    ]
+    subprocess.run(command, check=True, capture_output=True, env={**os.environ, "PYTHONPATH": str(REPO_ROOT)})
+    errands = read_rl_rows((tmp_path / "train_errands.jsonl").read_text())
+    named = [task for task in errands if task["family"] in FAMILY_HINTS]
+    assert {task["family"] for task in named} == set(FAMILY_HINTS)
+    mixed = read_rl_rows((tmp_path / "train_mixed.jsonl").read_text())
+    hinted = [task for task in mixed if task["prompt"].endswith(tuple(FAMILY_HINTS.get(task["family"], ())))]
+    assert Counter(task["id"] for task in hinted) == {task["id"]: 2 for task in named}
+    assert len(mixed) == 30 + len(errands) + 2 * len(named)
+    every_hint = tuple(hint for hints in FAMILY_HINTS.values() for hint in hints)
+    assert not any(
+        row["prompt"].endswith(every_hint) for row in read_rl_rows((tmp_path / "eval_errands.jsonl").read_text())
+    )
+    assert json.loads((tmp_path / "manifest.json").read_text())["train_mixed_family_hints"] == 2 * len(named)
 
 
 if __name__ == "__main__":

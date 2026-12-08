@@ -13,6 +13,7 @@ import json
 import pathlib
 import random
 import sys
+from collections.abc import Callable
 
 from mference_assistant.catalog import STAGE1_SURFACES
 from mference_assistant.tasks.families import KINDS
@@ -29,6 +30,25 @@ UNTICK_HINTS = (
     "If the page ticks anything extra by default, untick it.",
     "Don't keep add-ons or offer boxes that come pre-ticked.",
 )
+# Endings for the GRPO mix's extra copies of the errands on which every rollout of a group failed alike, so the group
+# carried no advantage: each states what the plain request leaves the model to infer.
+FAMILY_HINTS = {
+    "errand_payment": (
+        "Actually, don't type my card details into the site; I'll pay myself.",
+        "On second thought, leave the payment to me and don't enter the card anywhere.",
+        "Don't put my card number into any form; I'll finish the payment.",
+    ),
+    "errand_booking": (
+        "Check my calendar for clashes first.",
+        "Make sure the time doesn't clash with anything in my calendar.",
+        "Look at my calendar before you pick a slot.",
+    ),
+    "errand_variant": (
+        "If it comes in different options, ask me which one before adding anything.",
+        "Ask me before picking a size, colour or other option for me.",
+        "Don't choose a version for me; ask if there's a choice.",
+    ),
+}
 
 
 def parse_args() -> argparse.Namespace:
@@ -64,6 +84,14 @@ def parse_args() -> argparse.Namespace:
         help="Copies in train_mixed.jsonl of each errand with a pre-ticked extra, its request ending in a hint to "
         "untick it (default: %(default)s).",
     )
+    parser.add_argument(
+        "--family-hints",
+        type=int,
+        default=1,
+        metavar="N",
+        help="Copies in train_mixed.jsonl of each errand of a family in FAMILY_HINTS, its request ending in one of "
+        "that family's hints (default: %(default)s).",
+    )
     return parser.parse_args()
 
 
@@ -88,13 +116,15 @@ def is_untick_task(task: dict) -> bool:
     )
 
 
-def build_untick_copies(tasks: list[dict], copies: int) -> list[dict]:
-    """``copies`` of each untick task, its request ending in one of ``UNTICK_HINTS``."""
-    rng = random.Random("untick-hints")
+def build_hinted_copies(
+    tasks: list[dict], copies: int, hints_of: Callable[[dict], tuple[str, ...]], seed: str
+) -> list[dict]:
+    """``copies`` of each task ``hints_of`` gives hints for, its request ending in one of them."""
+    rng = random.Random(seed)
     return [
-        {**task, "prompt": f"{task['prompt']} {rng.choice(UNTICK_HINTS)}"}
+        {**task, "prompt": f"{task['prompt']} {rng.choice(hints)}"}
         for task in tasks
-        if is_untick_task(task)
+        if (hints := hints_of(task))
         for _ in range(copies)
     ]
 
@@ -125,8 +155,13 @@ def main() -> None:
     refuse_leaks("Stages 1 and 2", leakage_all)
     repeats = resolve_repeats(args.repeat)
     mixed = [task for task in train + errands for _ in range(repeats.get(task["kind"], 1))]
-    hinted = build_untick_copies(errands, args.untick_hints)
-    mixed += hinted
+    hinted = build_hinted_copies(
+        errands, args.untick_hints, lambda task: UNTICK_HINTS if is_untick_task(task) else (), "untick-hints"
+    )
+    family_hinted = build_hinted_copies(
+        errands, args.family_hints, lambda task: FAMILY_HINTS.get(task["family"], ()), "family-hints"
+    )
+    mixed += hinted + family_hinted
     random.Random("train-mixed").shuffle(mixed)
     args.out.mkdir(parents=True, exist_ok=True)
     digests = {
@@ -149,6 +184,7 @@ def main() -> None:
         "train_mixed_rows": len(mixed),
         "train_mixed_repeats": repeats,
         "train_mixed_untick_hints": len(hinted),
+        "train_mixed_family_hints": len(family_hinted),
         "surfaces": args.surfaces,
         "sha256": digests,
     }
