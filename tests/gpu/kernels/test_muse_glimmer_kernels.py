@@ -179,7 +179,8 @@ def test_negative_controls_fail_the_comparison():
     assert wrong > CONTROL_MARGIN * bound, f"a shifted norm weight scored {wrong:.2e} against {bound:.2e}"
 
     def lost_gradients(ctx, grad_out):
-        return (torch.zeros_like(ctx.saved_tensors[0]), None, None, None)
+        x, weight, _ = ctx.saved_tensors
+        return torch.zeros_like(x), torch.zeros_like(weight), None, None
 
     with mock.patch.object(norm_kernels._GroupedRMSNorm, "backward", lost_gradients):
         broken = _worst(_vjp(block, x, "1"), reference)
