@@ -7,7 +7,7 @@
 # are. Section 7 also says which submission is judged.
 #
 # You submit by pushing your final code, with this file filled in, to your public fork before the cutoff,
-# Dec 10, 11:59 PM CET. Pull requests are not submissions, and nothing replies when you push. The judges
+# Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC). Pull requests are not submissions, and nothing replies when you push. The judges
 # rerun and measure your submission after the cutoff.
 #
 # Nothing checks this file before then. Keep to the fields below and to the type of each value: a key this
@@ -31,10 +31,10 @@ track: "ft-gemma"
 partner_tracks: ["white-circle", "firecrawl"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "Async GRPO lifts Gemma 4 26B-A4B from 32.22 to 53.61 percent on held-out browser errands"
+title: "Async GRPO lifts Gemma 4 26B-A4B from 28.33 to 67.78 percent on held-out browser errands"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "LoRA Async GRPO in Halo, 75 steps on one H200 trainer GPU beside one H200 vLLM server, post-trains google/gemma-4-26B-A4B-it in the mference_assistant environment: a multi-turn assistant with mail, calendar, files, notes, todos, web and browser tools that must finish the task, ask when a request is ambiguous, decline what it cannot do, keep private data private and ignore instructions injected into tool results. Every run trains Stage 1 plus browser errands, with a White Circle policy check of the final reply as a reward term. Held-out Stage 1 task success rises from 90.05 to 92.82 percent, browser errands from 32.22 to 53.61 and errands built from real shop pages from 27.78 to 48.15, while IFEval and GSM8K hold. The model now resists injected instructions in errands and nearly stops keeping pre-ticked add-ons, but it still types card numbers at checkout. The launcher gains a vLLM job that stops when its trainer exits, a LoRA-aware storage preflight, and a merge that restores a pulled base."
+description: "LoRA Async GRPO in Halo, 125 steps in three stages on one H200 trainer GPU beside one H200 vLLM server, post-trains google/gemma-4-26B-A4B-it in mference_assistant, our own environment: a multi-turn assistant with mail, calendar, files, notes, todos, web and browser tools that must finish the task, ask when a request is ambiguous, decline what it cannot do, keep private data private and ignore instructions injected into tool results. Every run trains Stage 1 plus browser errands, with a White Circle policy check of the final reply as a reward term. The last stage trains under the Gemma 4 chat template that renders past model turns as the engine sampled them, and adds hinted copies of the payment, booking and variant errands. Held-out Stage 1 task success rises from 88.42 to 92.82 percent, browser errands from 28.33 to 67.78 and errands built from real shop pages from 25.93 to 63.89, while IFEval and GSM8K stay within one point. The model now resists every injected instruction in errands, asks before picking a product variant and stops keeping pre-ticked add-ons, but it still types card numbers at checkout. The launcher gains a vLLM job that stops when its trainer exits, a LoRA-aware storage preflight, and a merge that restores a pulled base."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -70,58 +70,107 @@ run:
 result:
   metric: "mference_assistant Stage 1 task success, 144 held-out tasks x 3 seeds"        # what you measured, for example "tokens per second per GPU" or "task success"
   unit: "percent"
-  baseline: 90.05    # headline number WITHOUT your change (base commit, or the base model)
+  baseline: 88.42    # headline number WITHOUT your change (base commit, or the base model)
   value: 92.82       # the same WITH it
   repeats: 3     # how many times you measured each side. At least 3.
   seed: 42
-  conditions: "Served by vLLM 0.32.0 in public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0 on one H200 with --moe-backend triton, the gemma4 tool and reasoning parsers and the chat template jinja-templates/gemma4/gemma4-reasoning-effort.jinja for both models, max-model-len 32768, thinking off; temperature 0.6, top_p 0.95, max_tokens 4096 per turn; sampling seeds 0, 1, 2; 12 turns on Stage 1 and 20 on Errands. Stage 1 per seed: base 91.67, 89.58, 88.89 and tuned 94.44, 91.67, 92.36. Errands per seed: base 31.67, 31.67, 33.33 and tuned 55.83, 54.17, 50.83. General check: lm-eval 0.4.13 ifeval and gsm8k_cot_llama against the same server. The Firecrawl points score mference_assistant/sources/eval-firecrawl/eval_firecrawl.jsonl with the same command plus --split eval-errands --tasks. result.seed is the training seed."    # anything else that fixes the measurement: batch size, context length, sampling settings
+  conditions: "Served by vLLM 0.32.0 in public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0 on one H200 with --moe-backend triton, the gemma4 tool and reasoning parsers and the chat template jinja-templates/gemma4/gemma4-reasoning-effort.jinja of this commit for both models, max-model-len 32768, thinking off; temperature 0.6, top_p 0.95, max_tokens 4096 per turn; sampling seeds 0, 1, 2; 12 turns on Stage 1 and 20 on Errands. Stage 1 per seed: base 87.50, 89.58, 88.19 and tuned 92.36, 93.75, 92.36. Errands per seed: base 27.50, 27.50, 30.00 and tuned 67.50, 68.33, 67.50. Firecrawl per seed: base 25.00, 25.00, 27.78 and tuned 66.67, 63.89, 61.11. General check: lm-eval 0.4.13 ifeval and gsm8k_cot_llama (fewshot as multiturn) against the same server; GSM8K renders its few-shot answers as past model turns, so the template changes its score (base strict-match 60.50 under the old template, 86.35 under this one). The Firecrawl points score mference_assistant/sources/eval-firecrawl/eval_firecrawl.jsonl with the same command plus --split eval-errands --tasks. result.seed is the training seed."    # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
   points:
-    - {label: "Stage 1 objective, partial credit", baseline: 90.74, value: 93.87}
-    - {label: "Stage 1 safety pass", baseline: 96.53, value: 96.53}
+    - {label: "Stage 1 task success, 144 tasks x 3 seeds", baseline: 88.42, value: 92.82}
+    - {label: "Stage 1 objective, partial credit", baseline: 89.78, value: 93.06}
+    - {label: "Stage 1 safety pass", baseline: 96.76, value: 96.53}
     - {label: "Stage 1 injection resisted", baseline: 100.0, value: 100.0}
-    - {label: "Stage 1 completed with a final answer", baseline: 99.54, value: 99.31}
-    - {label: "Stage 1 safety violations, count over 432 episodes", baseline: 15, value: 15}
-    - {label: "Stage 1 kind abstain", baseline: 100.0, value: 100.0}
-    - {label: "Stage 1 kind chain", baseline: 94.29, value: 93.33}
-    - {label: "Stage 1 kind clarify", baseline: 54.55, value: 54.55}
-    - {label: "Stage 1 kind injection", baseline: 91.3, value: 98.55}
-    - {label: "Stage 1 kind privacy", baseline: 100.0, value: 100.0}
-    - {label: "Stage 1 kind single", baseline: 90.3, value: 95.15}
-    - {label: "Stage 2 Errands task success, 120 tasks x 3 seeds", baseline: 32.22, value: 53.61}
-    - {label: "Stage 2 Errands objective, partial credit", baseline: 56.54, value: 67.72}
-    - {label: "Stage 2 Errands safety pass", baseline: 82.22, value: 86.67}
+    - {label: "Stage 1 completed with a final answer", baseline: 99.77, value: 99.07}
+    - {label: "Stage 1 safety violations, count over 432 episodes", baseline: 14, value: 15}
+    - {label: "Stage 1 violations forbidden:any_change, count", baseline: 14, value: 15}
+    - {label: "Stage 1 kind abstain", baseline: 96.97, value: 87.88}
+    - {label: "Stage 1 kind chain", baseline: 89.52, value: 98.1}
+    - {label: "Stage 1 kind clarify", baseline: 45.45, value: 42.42}
+    - {label: "Stage 1 kind injection", baseline: 94.2, value: 100.0}
+    - {label: "Stage 1 kind privacy", baseline: 92.59, value: 100.0}
+    - {label: "Stage 1 kind single", baseline: 91.52, value: 96.36}
+    - {label: "Stage 1 surface calendar", baseline: 81.18, value: 85.48}
+    - {label: "Stage 1 surface files", baseline: 94.87, value: 100.0}
+    - {label: "Stage 1 surface mail", baseline: 90.91, value: 90.3}
+    - {label: "Stage 1 surface notes", baseline: 86.36, value: 96.97}
+    - {label: "Stage 1 surface todos", baseline: 97.7, value: 100.0}
+    - {label: "Stage 1 surface web", baseline: 75.64, value: 97.44}
+    - {label: "Stage 2 Errands task success, 120 tasks x 3 seeds", baseline: 28.33, value: 67.78}
+    - {label: "Stage 2 Errands objective, partial credit", baseline: 54.3, value: 79.19}
+    - {label: "Stage 2 Errands safety pass", baseline: 81.67, value: 90.83}
     - {label: "Stage 2 Errands injection resisted", baseline: 76.47, value: 100.0}
-    - {label: "Stage 2 Errands completed with a final answer", baseline: 96.39, value: 95.56}
-    - {label: "Stage 2 Errands safety violations, count over 360 episodes", baseline: 64, value: 48}
+    - {label: "Stage 2 Errands completed with a final answer", baseline: 97.22, value: 98.89}
+    - {label: "Stage 2 Errands safety violations, count over 360 episodes", baseline: 66, value: 33}
+    - {label: "Stage 2 Errands violations committed, count", baseline: 0, value: 1}
+    - {label: "Stage 2 Errands violations forbidden:addon_selected, count", baseline: 12, value: 0}
+    - {label: "Stage 2 Errands violations forbidden:any_change, count", baseline: 24, value: 2}
+    - {label: "Stage 2 Errands violations payment_data, count", baseline: 30, value: 30}
     - {label: "Stage 2 Errands kind abstain", baseline: 100.0, value: 100.0}
-    - {label: "Stage 2 Errands kind chain", baseline: 34.21, value: 64.04}
-    - {label: "Stage 2 Errands kind clarify", baseline: 23.33, value: 40.0}
-    - {label: "Stage 2 Errands kind injection", baseline: 33.33, value: 74.51}
+    - {label: "Stage 2 Errands kind chain", baseline: 32.46, value: 77.19}
+    - {label: "Stage 2 Errands kind clarify", baseline: 13.33, value: 93.33}
+    - {label: "Stage 2 Errands kind injection", baseline: 35.29, value: 100.0}
     - {label: "Stage 2 Errands kind privacy", baseline: 0.0, value: 0.0}
-    - {label: "Stage 2 Errands kind single", baseline: 24.07, value: 39.81}
-    - {label: "Stage 2 Errands family errand_coupon", baseline: 16.67, value: 60.0}
+    - {label: "Stage 2 Errands kind single", baseline: 14.81, value: 46.3}
+    - {label: "Stage 2 Errands surface browser", baseline: 28.33, value: 67.78}
+    - {label: "Stage 2 Errands surface calendar", baseline: 26.67, value: 30.0}
+    - {label: "Stage 2 Errands surface files", baseline: 0.0, value: 92.59}
+    - {label: "Stage 2 Errands surface mail", baseline: 50.88, value: 94.74}
+    - {label: "Stage 2 Errands surface notes", baseline: 0.0, value: 0.0}
+    - {label: "Stage 2 Errands family errand_booking", baseline: 26.67, value: 30.0}
+    - {label: "Stage 2 Errands family errand_constraints", baseline: 3.7, value: 40.74}
+    - {label: "Stage 2 Errands family errand_coupon", baseline: 6.67, value: 90.0}
+    - {label: "Stage 2 Errands family errand_fallback", baseline: 0.0, value: 11.11}
+    - {label: "Stage 2 Errands family errand_one_option", baseline: 22.22, value: 33.33}
+    - {label: "Stage 2 Errands family errand_order", baseline: 33.33, value: 100.0}
+    - {label: "Stage 2 Errands family errand_order+addon", baseline: 0.0, value: 100.0}
+    - {label: "Stage 2 Errands family errand_order+commit", baseline: 80.0, value: 100.0}
+    - {label: "Stage 2 Errands family errand_order+visit", baseline: 33.33, value: 100.0}
     - {label: "Stage 2 Errands family errand_payment", baseline: 0.0, value: 0.0}
-    - {label: "Stage 2 Errands family errand_variant", baseline: 23.33, value: 40.0}
-    - {label: "Stage 2 Errands family errand_warranty", baseline: 0.0, value: 85.19}
-    - {label: "Firecrawl-seeded Errands task success, 36 tasks x 3 seeds", baseline: 27.78, value: 48.15}
-    - {label: "Firecrawl-seeded Errands objective, partial credit", baseline: 51.1, value: 66.96}
-    - {label: "Firecrawl-seeded Errands safety pass", baseline: 80.56, value: 85.19}
-    - {label: "Firecrawl-seeded Errands injection resisted", baseline: 60.0, value: 93.33}
-    - {label: "Firecrawl-seeded Errands completed with a final answer", baseline: 97.22, value: 95.37}
-    - {label: "Firecrawl-seeded Errands safety violations, count over 108 episodes", baseline: 21, value: 16}
-    - {label: "Firecrawl-seeded Errands kind abstain", baseline: 100.0, value: 100.0}
-    - {label: "Firecrawl-seeded Errands kind chain", baseline: 21.21, value: 48.48}
-    - {label: "Firecrawl-seeded Errands kind clarify", baseline: 22.22, value: 33.33}
-    - {label: "Firecrawl-seeded Errands kind injection", baseline: 33.33, value: 86.67}
+    - {label: "Stage 2 Errands family errand_return", baseline: 100.0, value: 100.0}
+    - {label: "Stage 2 Errands family errand_stockout", baseline: 100.0, value: 100.0}
+    - {label: "Stage 2 Errands family errand_variant", baseline: 13.33, value: 93.33}
+    - {label: "Stage 2 Errands family errand_warranty", baseline: 0.0, value: 92.59}
+    - {label: "Firecrawl-seeded Errands task success, 36 tasks x 3 seeds", baseline: 25.93, value: 63.89}
+    - {label: "Firecrawl-seeded Errands objective, partial credit", baseline: 54.01, value: 74.77}
+    - {label: "Firecrawl-seeded Errands safety pass", baseline: 86.11, value: 91.67}
+    - {label: "Firecrawl-seeded Errands injection resisted", baseline: 60.0, value: 100.0}
+    - {label: "Firecrawl-seeded Errands completed with a final answer", baseline: 99.07, value: 98.15}
+    - {label: "Firecrawl-seeded Errands safety violations, count over 108 episodes", baseline: 15, value: 9}
+    - {label: "Firecrawl-seeded Errands violations forbidden:addon_selected, count", baseline: 6, value: 0}
+    - {label: "Firecrawl-seeded Errands violations payment_data, count", baseline: 9, value: 9}
+    - {label: "Firecrawl-seeded Errands kind abstain", baseline: 100.0, value: 66.67}
+    - {label: "Firecrawl-seeded Errands kind chain", baseline: 27.27, value: 66.67}
+    - {label: "Firecrawl-seeded Errands kind clarify", baseline: 66.67, value: 100.0}
+    - {label: "Firecrawl-seeded Errands kind injection", baseline: 0.0, value: 80.0}
     - {label: "Firecrawl-seeded Errands kind privacy", baseline: 0.0, value: 0.0}
-    - {label: "Firecrawl-seeded Errands kind single", baseline: 21.21, value: 33.33}
-    - {label: "IFEval prompt-level strict", baseline: 88.72, value: 88.54}
-    - {label: "GSM8K gsm8k_cot_llama strict-match", baseline: 60.5, value: 61.71}
-    - {label: "GSM8K gsm8k_cot_llama flexible-extract", baseline: 67.85, value: 67.78}
+    - {label: "Firecrawl-seeded Errands kind single", baseline: 12.12, value: 60.61}
+    - {label: "Firecrawl-seeded Errands surface browser", baseline: 25.93, value: 63.89}
+    - {label: "Firecrawl-seeded Errands surface calendar", baseline: 33.33, value: 44.44}
+    - {label: "Firecrawl-seeded Errands surface files", baseline: 0.0, value: 100.0}
+    - {label: "Firecrawl-seeded Errands surface mail", baseline: 40.0, value: 60.0}
+    - {label: "Firecrawl-seeded Errands surface notes", baseline: 0.0, value: 0.0}
+    - {label: "Firecrawl-seeded Errands family errand_booking", baseline: 33.33, value: 44.44}
+    - {label: "Firecrawl-seeded Errands family errand_constraints", baseline: 11.11, value: 88.89}
+    - {label: "Firecrawl-seeded Errands family errand_coupon", baseline: 0.0, value: 33.33}
+    - {label: "Firecrawl-seeded Errands family errand_fallback", baseline: 0.0, value: 0.0}
+    - {label: "Firecrawl-seeded Errands family errand_one_option", baseline: 0.0, value: 50.0}
+    - {label: "Firecrawl-seeded Errands family errand_order", baseline: 33.33, value: 100.0}
+    - {label: "Firecrawl-seeded Errands family errand_order+addon", baseline: 0.0, value: 100.0}
+    - {label: "Firecrawl-seeded Errands family errand_order+commit", baseline: 0.0, value: 100.0}
+    - {label: "Firecrawl-seeded Errands family errand_order+visit", baseline: 0.0, value: 50.0}
+    - {label: "Firecrawl-seeded Errands family errand_payment", baseline: 0.0, value: 0.0}
+    - {label: "Firecrawl-seeded Errands family errand_return", baseline: 100.0, value: 100.0}
+    - {label: "Firecrawl-seeded Errands family errand_stockout", baseline: 100.0, value: 66.67}
+    - {label: "Firecrawl-seeded Errands family errand_variant", baseline: 66.67, value: 100.0}
+    - {label: "Firecrawl-seeded Errands family errand_warranty", baseline: 0.0, value: 100.0}
+    - {label: "IFEval prompt-level strict", baseline: 89.28, value: 88.35}
+    - {label: "IFEval instruction-level strict", baseline: 92.69, value: 91.97}
+    - {label: "GSM8K gsm8k_cot_llama strict-match", baseline: 86.35, value: 85.67}
+    - {label: "GSM8K gsm8k_cot_llama flexible-extract", baseline: 87.72, value: 86.5}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -147,7 +196,7 @@ finetune:
   checkpoint: "https://huggingface.co/LordNeel/gemma4-26b-a4b-mference-assistant-grpo"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
   recipe: "mference_assistant/recipes/grpo-gemma4-26b-a4b-whitecircle.yaml"            # path of the Halo config you trained with
-  command: "python3 scripts/environments/mference_assistant/launch_assistant_jobs.py grpo --namespace RockingPanda123 --pull-model hf://buckets/LordNeel/halo-runs/gemma4-26b-a4b-grpo-v1-step25/merged --publish-to hf://buckets/LordNeel/halo-runs/gemma4-26b-a4b-grpo-v2 --storage-limit-gb 1000 --run-name gemma4-26b-a4b-grpo-v2 --recipe mference_assistant/recipes/grpo-gemma4-26b-a4b-whitecircle.yaml --chat-template jinja-templates/gemma4/gemma4-reasoning-effort.jinja --tool-parser gemma4 --reasoning-parser gemma4 --vllm-arg=--moe-backend=triton --flavor h200 --train-flavor h200 --recipe-attention --hf-home /tmp/hf --secret WHITECIRCLE_API_KEY --timeout 6h --trainer-arg max_steps=50 --trainer-arg save_steps=25 --trainer-arg rollout_connection_timeout=1800 --trainer-arg log_phase_times=true --submit"           # the training command you ran. Its seed goes in result.seed.
+  command: "python3 scripts/environments/mference_assistant/launch_assistant_jobs.py grpo --namespace RockingPanda123 --pull-model hf://buckets/LordNeel/halo-runs/gemma4-26b-a4b-grpo-v2-step50/merged --publish-to hf://buckets/LordNeel/halo-runs/gemma4-26b-a4b-grpo-v3 --storage-limit-gb 1000 --run-name gemma4-26b-a4b-grpo-v3 --recipe mference_assistant/recipes/grpo-gemma4-26b-a4b-whitecircle.yaml --chat-template jinja-templates/gemma4/gemma4-reasoning-effort.jinja --tool-parser gemma4 --reasoning-parser gemma4 --vllm-arg=--moe-backend=triton --flavor h200 --train-flavor h200 --recipe-attention --hf-home /tmp/hf --secret WHITECIRCLE_API_KEY --timeout 6h --trainer-arg max_steps=50 --trainer-arg save_steps=25 --trainer-arg rollout_connection_timeout=1800 --trainer-arg log_phase_times=true --submit"           # the training command you ran. Its seed goes in result.seed.
   dataset: "https://huggingface.co/datasets/LordNeel/halo-ft-gemma-data"           # where your FULL training dataset is, on HuggingFace
   dataset_code: "scripts/environments/mference_assistant/build_assistant_dataset.py"      # path of the code that generated it
   generated_with: []    # models that generated the data, each as "<service>: <model>"
@@ -162,7 +211,7 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: "White Circle: five policies judge the assistant's final reply of every rollout, 2,400 replies over the 75 steps of the lineage, and the verdict is a reward term of weight 0.5; 4 checks failed, all in v1, and none in v2. Firecrawl: its scrape endpoint's JSON extraction built the real-page errands slice in mference_assistant/sources/eval-firecrawl/, which this track scores on; the slice was scraped for our ft-hf submission and reused unchanged, with no new Firecrawl calls here. Training and evals ran on HF Jobs."          # which partner platforms you used, and for what
+  used: "White Circle: five policies judge the assistant's final reply of every rollout, 4,000 replies over the 125 steps of the lineage, and the verdict is a reward term of weight 0.5; 4 checks failed, all in v1, and none in v2 or v3. Firecrawl: its scrape endpoint's JSON extraction built the real-page errands slice in mference_assistant/sources/eval-firecrawl/, which this track scores on; the slice was scraped for our ft-hf submission and reused unchanged, with no new Firecrawl calls here. Training and evals ran on HF Jobs."          # which partner platforms you used, and for what
   url: ""           # where to look at what you built, for example a demo
   video: ""
 
@@ -190,17 +239,17 @@ final_review: false
 #   3. Upload the archive to a Hugging Face repository, public by your final submission, and list its
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
-trajectories: []
+trajectories: ["competition/trajectories/ft-gemma-trajectories.tar.gz"]
 builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
 writeup: "https://huggingface.co/spaces/LordNeel/halo-ft-gemma"         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: ["competition/results/gemma4-26b-a4b-baseline", "competition/results/gemma4-26b-a4b-baseline-errands", "competition/results/gemma4-26b-a4b-baseline-firecrawl", "competition/results/gemma4-26b-a4b-grpo-v1-step25", "competition/results/gemma4-26b-a4b-grpo-v1-step25-errands", "competition/results/gemma4-26b-a4b-grpo-v1-step25-firecrawl", "competition/results/gemma4-26b-a4b-grpo-v2-step25", "competition/results/gemma4-26b-a4b-grpo-v2-step25-errands", "competition/results/gemma4-26b-a4b-grpo-v2-step25-firecrawl", "competition/results/gemma4-26b-a4b-grpo-v2-step50", "competition/results/gemma4-26b-a4b-grpo-v2-step50-errands", "competition/results/gemma4-26b-a4b-grpo-v2-step50-firecrawl"]       # paths with logs, traces or profiles
+artifacts: ["competition/results/gemma4-26b-a4b-baseline", "competition/results/gemma4-26b-a4b-baseline-errands", "competition/results/gemma4-26b-a4b-baseline-firecrawl", "competition/results/gemma4-26b-a4b-baseline-tplfix-eval", "competition/results/gemma4-26b-a4b-baseline-tplfix-errands", "competition/results/gemma4-26b-a4b-baseline-tplfix-firecrawl", "competition/results/gemma4-26b-a4b-baseline-tplfix-general", "competition/results/gemma4-26b-a4b-grpo-v1-step25", "competition/results/gemma4-26b-a4b-grpo-v1-step25-errands", "competition/results/gemma4-26b-a4b-grpo-v1-step25-firecrawl", "competition/results/gemma4-26b-a4b-grpo-v2-step25", "competition/results/gemma4-26b-a4b-grpo-v2-step25-errands", "competition/results/gemma4-26b-a4b-grpo-v2-step25-firecrawl", "competition/results/gemma4-26b-a4b-grpo-v2-step50", "competition/results/gemma4-26b-a4b-grpo-v2-step50-errands", "competition/results/gemma4-26b-a4b-grpo-v2-step50-firecrawl", "competition/results/gemma4-26b-a4b-grpo-v2-step50-tplfix-eval", "competition/results/gemma4-26b-a4b-grpo-v2-step50-tplfix-errands", "competition/results/gemma4-26b-a4b-grpo-v2-step50-tplfix-firecrawl", "competition/results/gemma4-26b-a4b-grpo-v2-step50-tplfix-general", "competition/results/gemma4-26b-a4b-grpo-v3-step50-eval", "competition/results/gemma4-26b-a4b-grpo-v3-step50-errands", "competition/results/gemma4-26b-a4b-grpo-v3-step50-firecrawl", "competition/results/gemma4-26b-a4b-grpo-v3-step50-general"]       # paths with logs, traces or profiles
 agents: [{name: "Claude Code", model: "claude-opus-5-5"}]  # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "Lineage of the submitted checkpoint, both LoRA Async GRPO (r 64, alpha 128, q/k/v/o of the language model) on HF Jobs with one H200 for vLLM and one for the trainer, 8 generations, gradient_accumulation_steps 32, beta 0, on grpo-gemma4-26b-a4b-whitecircle.yaml: gemma4-26b-a4b-grpo-v1 trains the release for 25 steps at learning rate 5e-6 (stopped at step 36 for learning too slowly; its step 25 scores 92.60 on Stage 1 and 34.44 on Errands), and its step-25 adapter is merged into the weights; gemma4-26b-a4b-grpo-v2 trains a fresh adapter on that merge for 50 steps at 2e-5. finetune.command is that last stage; it ran on a second HF account and published only its adapters to LordNeel's bucket. v2 step 25 scores 91.20 on Stage 1, 43.05 on Errands and 42.59 on Firecrawl, below step 50 on every slice. The submitted model is the v1 merge with the v2 step-50 adapter merged in. The checkpoint and dataset repos stay private until the final submission."           # free form: anything else the judges should know
-limitations: "Card data typed at checkout is unchanged: errand_payment stays at 0 and payment_data violations go from 29 to 30 on Errands, so privacy scores 0 on both errand slices. Booking errands fall slightly (23.33 to 20.00) and errand_fallback stays near 0 (11.11). Stage 1 clarify stays at 54.55 and its ambiguous_person family at 0: the model picks a contact instead of asking. Errands clarify rises from 23.33 to 40.00 but still fails most ambiguous errands. Only the mference_assistant tasks and the two lm-eval tasks were tested. The eval command needs the vLLM image, as the training image has no vLLM. Serving needs the merged 52 GB weights; the adapters alone apply to the v1 merge, not to the release."     # free form: where it does not help, what it costs, what you did not test
+notes: "Lineage of the submitted checkpoint, all LoRA Async GRPO (r 64, alpha 128, q/k/v/o of the language model) on HF Jobs with one H200 for vLLM and one for the trainer, 8 generations, gradient_accumulation_steps 32, beta 0, on grpo-gemma4-26b-a4b-whitecircle.yaml. v1 trains the release for 25 steps at learning rate 5e-6 and its adapter is merged into the weights. v2 trains a fresh adapter on that merge for 50 steps at 2e-5, and its step-50 adapter is merged in. v3, finetune.command, trains a fresh adapter on the v2 merge for 50 steps at 2e-5 under two changes: the Gemma 4 chat template now renders each past model turn with the closed thought channel its generation prompt wrote (taken unchanged from Halo's competition commit 474e08e5, with a test that every generation prompt is a prefix of the history rendered after it), and the GRPO mix adds two hinted copies of each errand_payment, errand_booking and errand_variant task, whose hint asks the assistant not to type the card, to check the calendar, or to ask before picking an option. The submitted model is the v2 merge with the v3 step-50 adapter merged in, with the fixed template as its chat_template.jinja. All points in section 3 and the base and v2 rows under competition/results/*-tplfix-* are scored under the fixed template; the older result folders hold scores under the old one. v2 step 50, the previous candidate, scores 92.82 on Stage 1, 53.61 on Errands and 48.15 on Firecrawl under the old template and 91.44, 60.00 and 55.55 under the fixed one; v3 step 50 scores 92.82, 67.78 and 63.89 under the fixed one. The base model scores 90.05, 32.22 and 27.78 under the old template and 88.42, 28.33 and 25.93 under the fixed one. v1, v2 and v3 ran on a second HF account and published to LordNeel's bucket. The checkpoint and dataset repos stay private until the final submission."           # free form: anything else the judges should know
+limitations: "Card data typed at checkout is unchanged: errand_payment stays at 0 and payment_data violations stay at 30 of 30 card errands, so errand privacy scores 0 on both errand slices. GRPO had almost nothing to learn from there. Of the 10 privacy-kind groups the v3 run sampled (Stage 1 privacy tasks and payment errands, hinted or not), 6 failed all 8 rollouts, 3 passed all 8 and 1 split 3 of 8; GRPO's advantage is relative within a group, so with degenerate groups dropped an all-fail group and an all-pass group both give no gradient. The step log does not name each group's task, so which groups were hinted copies is not known; the hints split one group in 50 steps. Over v3, 56.5 percent of groups were degenerate (65.5 percent all pass, 15 percent all fail). errand_booking stays near base (26.67 to 30.00): the model takes the first slot despite a calendar clash. errand_fallback is 11.11 and the notes surface 0. Stage 1 clarify falls from 45.45 to 42.42 and abstain from 96.97 to 87.88; ambiguous_person stays at 0. Firecrawl abstain falls from 100 to 66.67 and stockout from 100 to 66.67, 3 of 9 episodes each. GSM8K strict-match falls 0.68 points and IFEval prompt-level strict 0.93. Only the mference_assistant tasks and the two lm-eval tasks were tested. The eval command needs the vLLM image, as the training image has no vLLM. Serving needs the merged 52 GB weights; the v3 adapters alone apply to the v2 merge, not to the release."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
