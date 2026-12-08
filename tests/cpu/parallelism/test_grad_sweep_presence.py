@@ -4,7 +4,7 @@ materialized zero on an untouched param would hand AdamW a weight-decay step."""
 
 import datetime
 import json
-from types import MethodType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -14,6 +14,7 @@ from torch.distributed.device_mesh import DeviceMesh
 from torch.distributed.tensor import DTensor, Shard
 
 from halo.trainers.distributed_trainer import DistributedTrainerMixin
+from tests.common.ep_stubs import bind_deferred_sweep_classes
 from tests.common.gloo import new_groups, run_gloo_ranks
 
 WORLD = 2
@@ -77,7 +78,7 @@ def _deferred_ep(model: _Model, *, experts: bool, replica_group, dp_scope_group=
         _get_ep_param_ids=lambda: ids,
         _top_level_model=lambda: model,
     )
-    host._classify_deferred_params = MethodType(DistributedTrainerMixin._classify_deferred_params, host)
+    bind_deferred_sweep_classes(host)
     DistributedTrainerMixin._run_deferred_grad_sweep(host)
 
 
@@ -167,7 +168,7 @@ def _replica_leg(rank: int, ep_group, replica_group) -> list[float] | None:
         _get_ep_param_ids=lambda: set(),
         _top_level_model=lambda: model,
     )
-    host._classify_deferred_params = MethodType(DistributedTrainerMixin._classify_deferred_params, host)
+    bind_deferred_sweep_classes(host)
     DistributedTrainerMixin._run_deferred_grad_sweep(host)
     return None if model.shard.grad is None else model.shard.grad.to_local().tolist()
 

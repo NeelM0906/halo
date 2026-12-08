@@ -1,11 +1,12 @@
-"""Concrete ``EPMoELayerBase`` subclasses for CPU tests, and a rank's real EP layer on stubbed process groups. A new
-abstract method on the real base surfaces here, and each test's export contract stays visible in its own file."""
+"""Concrete ``EPMoELayerBase`` subclasses for CPU tests, a rank's real EP layer on stubbed process groups, and the
+deferred sweep's classification bound onto a stub trainer host. A new abstract method on the real base surfaces here,
+and each test's export contract stays visible in its own file."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 from unittest.mock import patch
 
 import torch
@@ -17,7 +18,15 @@ from halo.distributed.expert_parallel.moe_layer import layer as layer_module
 from halo.distributed.expert_parallel.moe_layer.gather import EPGatherMixin
 from halo.distributed.expert_parallel.moe_layer.layer import EPMoELayerBase
 from halo.models.moe.family_specs import MoEFamilySpec
+from halo.trainers.parallelism.grad_sync import GradientSyncMixin
 from tests.common.parallelism import stubbed_rank_ep_config
+
+
+def bind_deferred_sweep_classes(host) -> None:
+    """The sweep's parameter classification on a stub trainer host, with the empty memo store it fills."""
+    host._param_id_caches = {}
+    host._classify_deferred_params = MethodType(GradientSyncMixin._classify_deferred_params, host)
+    host._build_deferred_classes = MethodType(GradientSyncMixin._build_deferred_classes, host)
 
 
 class LoopbackBackend(DeepEPBackend):

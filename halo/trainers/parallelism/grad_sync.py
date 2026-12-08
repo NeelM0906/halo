@@ -212,30 +212,49 @@ class GradientSyncMixin:
     def _classify_deferred_params(self, ep_cfg) -> tuple[list[nn.Parameter], list[nn.Parameter], list[nn.Parameter]]:
         """``(expert, world, replica)``: expert FFN shards (SUM over replicas, then the DP divide), router / replicated
         EP / plain non-expert params (AVG over the DP scope), and non-expert FSDP shards within the EP group
-        (``is_deferred_dp``: replica-group AVG)."""
+        (``is_deferred_dp``: replica-group AVG); trainable ones only, in parameter order. The classes of every
+        parameter are built once per model, in the store the wrap clears; ``requires_grad`` is read every step."""
+        model = self._top_level_model()
+        cached = self._param_id_caches.get("deferred_classes")
+        if cached is None or cached[0] is not model:
+            cached = (model, *self._build_deferred_classes(model, ep_cfg))
+            self._param_id_caches["deferred_classes"] = cached
+        _, expert, world, replica, misplaced = cached
+        for name, param, mesh_shape in misplaced:
+            if param.requires_grad:
+                # Valid only when sharded over the EP group (1D mesh); any other mesh averages different slices.
+                raise RuntimeError(
+                    f"Deferred cross-replica DP sync expects FSDP sharding over the EP group "
+                    f"(1D mesh of {ep_cfg.ep_group_size}), got a {mesh_shape} mesh for "
+                    f"'{name}'. This topology must not set is_deferred_dp."
+                )
+        return (
+            [param for param in expert if param.requires_grad],
+            [param for param in world if param.requires_grad],
+            [param for param in replica if param.requires_grad],
+        )
+
+    def _build_deferred_classes(self, model: nn.Module, ep_cfg) -> tuple[list, list, list, list]:
+        """Every parameter's class, trainable or not, and the would-be replica params on a mesh the deferred sweep
+        cannot average, as ``(name, param, mesh_shape)``."""
         expert_ids = self._get_sharded_expert_param_ids()
         ep_ids = self._get_ep_param_ids()
-        expert_params: list[nn.Parameter] = []
-        world_params: list[nn.Parameter] = []
-        replica_params: list[nn.Parameter] = []
-        for name, param in self._top_level_model().named_parameters():
-            if not param.requires_grad:
-                continue
+        expert: list[nn.Parameter] = []
+        world: list[nn.Parameter] = []
+        replica: list[nn.Parameter] = []
+        misplaced: list[tuple[str, nn.Parameter, tuple]] = []
+        for name, param in model.named_parameters():
             if id(param) in expert_ids:
-                expert_params.append(param)
+                expert.append(param)
             elif id(param) in ep_ids or not isinstance(param.data, DTensor):
-                world_params.append(param)
+                world.append(param)
             elif ep_cfg.is_deferred_dp:
-                # Valid only when sharded over the EP group (1D mesh); any other mesh averages different slices.
                 mesh = param.data.device_mesh
                 if mesh.ndim != 1 or mesh.size() != ep_cfg.ep_group_size:
-                    raise RuntimeError(
-                        f"Deferred cross-replica DP sync expects FSDP sharding over the EP group "
-                        f"(1D mesh of {ep_cfg.ep_group_size}), got a {tuple(mesh.shape)} mesh for "
-                        f"'{name}'. This topology must not set is_deferred_dp."
-                    )
-                replica_params.append(param)
-        return expert_params, world_params, replica_params
+                    misplaced.append((name, param, tuple(mesh.shape)))
+                else:
+                    replica.append(param)
+        return expert, world, replica, misplaced
 
     def _non_expert_params(self, params) -> list[nn.Parameter]:
         """``params`` minus the rank-owned EP/ETP expert shards; selected structurally, never by rank-local grad

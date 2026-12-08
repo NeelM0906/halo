@@ -62,9 +62,9 @@ def require_ep_config(ep_config):
 
 
 class EPLayersMixin:
-    # ``id(param)`` sets by name. FSDP2 replaces the Parameter objects it manages, so a set taken before
-    # the wrap names dead objects: the wrap clears them all.
-    _param_id_caches: dict[str, set[int]]
+    # Per-parameter memos by name: ``id(param)`` sets and the deferred sweep's classes. FSDP2 replaces the Parameter
+    # objects it manages, so a memo taken before the wrap names dead objects: the wrap clears them all.
+    _param_id_caches: dict[str, set[int] | tuple]
 
     def _ep_layers(self) -> list[EPMoELayerBase]:
         """Memoized per model object, since it is read every logging step and save. Module objects survive the FSDP2
