@@ -23,6 +23,7 @@ from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX,
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.introspection.param_roles import FP32_INTERLAYER_RESIDUAL_ATTR
 from halo.models.kernel_warmups import register_kernel_warmup
+from halo.models.layer_graphs import run_graphed_layer
 from halo.models.segment_markers import positions_restart
 from halo.models.upstream.upstream_guard import takes_legacy_cache_names, verify_upstream_parameters
 
@@ -145,6 +146,12 @@ def _gated_output_projection_forward(upstream):
     return forward
 
 
+@functools.cache
+def _distance_stand_in(q_len: int, device: torch.device) -> torch.Tensor:
+    """One per length, so a graphed layer call reads the same tensor at every step."""
+    return torch.zeros((), dtype=torch.long, device=device).expand(q_len, q_len)
+
+
 def _relative_distance_forward(upstream):
     """Without a cache, every layer's distance is ``arange(q)[:, None] - arange(q)[None, :]``, which the model builds
     as two dense int64 ``[q_len, q_len]`` matrices held through the decoder loop (16 GiB at 32,768 tokens) while
@@ -155,8 +162,7 @@ def _relative_distance_forward(upstream):
     def get_relative_distance(inputs_embeds, cache, is_sliding):
         if cache is not None:
             return upstream(inputs_embeds, cache, is_sliding)
-        q_len = inputs_embeds.shape[1]
-        return torch.zeros((), dtype=torch.long, device=inputs_embeds.device).expand(q_len, q_len)
+        return _distance_stand_in(inputs_embeds.shape[1], inputs_embeds.device)
 
     return get_relative_distance
 
@@ -183,11 +189,10 @@ def _relative_position_bias_forward(upstream):
 def _decoder_layer_forward(upstream):
     """Sets what the layer's patched modules read for this call: whether the relative logits skip the dense bias, and on each
     short convolution the ``position_ids`` of a full-sequence forward (None under a KV cache). Set per layer call, so
-    a gradient-checkpoint recompute, which calls the layer again, sets it too, as does each pass of a looped layer."""
+    a gradient-checkpoint recompute, which calls the layer again, sets it too, as does each pass of a looped layer.
+    Where :func:`run_graphed_layer` can, the call replays from CUDA graphs."""
 
-    @takes_legacy_cache_names
-    @functools.wraps(upstream)
-    def forward(self, *args, **kwargs):
+    def eager(self, *args, **kwargs):
         attention = self.self_attn
         attention.relative_position_bias.emits_kernel_logits = (
             attention.config._attn_implementation == INKLING2_RELATIVE_FLEX
@@ -206,6 +211,11 @@ def _decoder_layer_forward(upstream):
         finally:
             for convolution in convolutions:
                 convolution.document_positions = None
+
+    @takes_legacy_cache_names
+    @functools.wraps(upstream)
+    def forward(self, *args, **kwargs):
+        return run_graphed_layer(self, eager, args, kwargs)
 
     return forward
 

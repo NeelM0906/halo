@@ -171,6 +171,10 @@ transformers writes every Mini class as a copy of Inkling 2's, so a patch on an 
 
 `tests/cpu/models/test_inkling2_loop.py` checks the patches reach Mini's classes, the message read against upstream's eager attention, one expert call per pass and one recompute per call, the counts (from both callbacks), FLOPs with and without LoRA and layout per call, and the refusals. `tests/cpu/models/test_inkling2_loop_stock_parity.py` checks the patched model's logits and gradients against stock transformers in fp32.
 
+### Layer graphs
+
+On one CUDA process under reentrant gradient checkpointing, each decoder-layer call of either model replays from CUDA graphs (`halo/models/layer_graphs.py`): a call signature's forward and backward are captured at its first call and share one memory pool across every layer, since a reentrant checkpoint runs one call's recompute and backward back to back. A replay launches one graph where the eager layer launches some 150 kernels a pass, so a call that leaves the GPU waiting on the host runs at its kernels' speed. Calls above `HALO_LAYER_GRAPH_MAX_TOKENS` tokens, any call off a reentrant checkpoint, a run on several processes and `HALO_LAYER_GRAPHS=0` keep the eager forward ([Environment variables](../reference/configuration-reference.md#environment-variables)). A capture refuses a layer whose submodules carry hooks, whose trainable parameters carry gradient hooks, or that drops out. `tests/gpu/models/test_inkling2_layer_graphs.py` trains the tiny Mini three steps on packed rows whose documents move, and holds every loss and LoRA gradient to the eager run's, bit for bit.
+
 ## Measured
 
 The DAPO-Math run below ran without gradient checkpointing on the decoder layers, so its forward and backward time is not a checkpointed run's. The examples' runs ran with it, TRL's default for GRPO.
