@@ -188,7 +188,7 @@ def _runtime_calls(model, lengths: list[int]) -> tuple[set[tuple[int, int, int, 
         if getattr(module, "is_causal", False) and query.shape[-1] <= sdpa_flex_sliding.FLASH_MAX_HEAD_DIM:
             made = (query.shape[1], key.shape[1], query.shape[-1], value.shape[-1], kwargs.get("scaling"))
             seen.add(made)
-            if not sdpa_flex_sliding._flex_serves(module, query, key, value, _full_mask(query, key), made[-1]):
+            if not sdpa_flex_sliding._flex_serves(module, query, key, value, _full_mask(query, key), None, made[-1]):
                 refused.append((type(module).__name__, made))
         return sdpa(module, query, key, value, attention_mask, **kwargs)
 
@@ -247,7 +247,7 @@ def test_a_packed_full_mask_reduces_to_exactly_its_tiles(lengths, pad):
 def _flex_serves(query, key, mask, window, *, value=None, scaling=0.125, module=None) -> bool:
     value = key if value is None else value
     module = module or causal_attention(scaling=0.125, sliding_window=window)
-    return sdpa_flex_sliding._flex_serves(module, query, key, value, mask, scaling)
+    return sdpa_flex_sliding._flex_serves(module, query, key, value, mask, window, scaling)
 
 
 def test_flex_serves_masked_rows_past_a_tile_on_narrow_heads():
@@ -257,7 +257,7 @@ def test_flex_serves_masked_rows_past_a_tile_on_narrow_heads():
     serves = _flex_serves
     assert serves(q, k, mask, None)
     assert serves(q, k, mask, 128)
-    assert serves(q, k, mask, 300)  # every query within the window: the causal mask still skips tiles
+    assert not serves(q, k, mask, 300)  # every query within the window: no tile skipped
     assert not serves(q, k, None, None)  # unmasked calls keep SDPA's causal kernel
     assert not serves(q[..., :TILE, :], k[..., :TILE, :], mask[..., :TILE, :TILE], None)
     assert not serves(torch.zeros(2, 4, 300, 512), k, mask, None)  # past the widest head flex runs here

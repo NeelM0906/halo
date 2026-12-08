@@ -354,7 +354,7 @@ guides: [Expert](../parallelism/expert-parallelism.md) ·
 
 ## Turning off a fused kernel
 
-Halo's fused kernels, the MoE ones, the hyper-connection ones and the flex-sliding attention, have no runtime fallback: one that fails to compile or launch raises. A MoE or hyper-connection kernel raises at its first forward or backward. The flex-sliding attention compiles at model load when the world size is above 1, so it raises there, and on a single rank at its first masked call longer than one tile. They are validated on B300; on other GPUs, turn off the one that fails.
+Halo's fused kernels, the MoE ones, the hyper-connection ones and the flex-sliding attention, have no runtime fallback: one that fails to compile or launch raises. A MoE or hyper-connection kernel raises at its first forward or backward. The flex-sliding attention compiles at model load when the world size is above 1, so it raises there, and on a single rank at its first masked call longer than the window or one tile. They are validated on B300; on other GPUs, turn off the one that fails.
 
 - **Flex-sliding attention** (models with sliding-window layers or heads wider than 256, such as Step-3.7, Gemma 4 and the multimodal Gemma 3 sizes, on a run resolved to `sdpa`): `HALO_FLEX_SLIDING=0` sends every attention layer back to plain SDPA.
 - **Masked matmul attention** (GLM-5 Next's DSA layers on `sdpa`, `halo/kernels/masked_softmax.py`, warmed at model load at world size above 1, otherwise compiled at the first backward): `HALO_DSA_MATMUL=0` keeps stock SDPA.

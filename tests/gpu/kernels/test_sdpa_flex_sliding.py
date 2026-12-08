@@ -28,8 +28,6 @@ from tests.common.numerics import fro_rel_err
 
 WINDOW = 32
 PACKINGS = ([100, 7, 45], [150])
-# Gemma 4's sliding rows (tokens, first document's length): past the window, and within it.
-GEMMA4_SLIDING_ROWS = ((2048, 1500), (1024, 700))
 
 
 def _config(attn: str, global_head_dim: int = 128) -> Gemma4TextConfig:
@@ -150,22 +148,19 @@ def test_compiled_flex_kernel_matches_fp64_reference():
         assert fro_rel_err(got, want) < 5e-3
 
 
-def test_tuned_tiles_match_sdpa_at_gemma4_shapes(seq, split):
+def test_tuned_tiles_match_sdpa_at_gemma4_shapes():
     """The production sliding shape (16 query / 8 KV heads, head_dim 256, window 1,024, bf16), where SM100+ runs the
-    tuned tiles, matches mem-efficient SDPA to bf16 accuracy on FlexAttention, a row within the window included."""
+    tuned tiles, matches mem-efficient SDPA to bf16 accuracy."""
     torch.manual_seed(0)
-    window = 1024
+    seq, window = 2048, 1024
     q = torch.randn(2, 16, seq, 256, device="cuda", dtype=torch.bfloat16, requires_grad=True)
     k = torch.randn(2, 8, seq, 256, device="cuda", dtype=torch.bfloat16, requires_grad=True)
     v = torch.randn(2, 8, seq, 256, device="cuda", dtype=torch.bfloat16, requires_grad=True)
     grad = torch.randn_like(q)
-    dense = torch.stack([_sliding_mask([seq], window), _sliding_mask([split, seq - split], window)])[:, None]
-    calls = []
-    with patch.object(sdpa_flex_sliding, "_compiled_flex", _counting(sdpa_flex_sliding._compiled_flex, calls)):
-        out, _ = sdpa_flex_sliding.flex_sliding_attention(
-            causal_attention(16, 8, 256, sliding_window=window), q, k, v, dense, scaling=1.0, sliding_window=window
-        )
-    assert len(calls) == 2, "each batch row must run FlexAttention"
+    dense = torch.stack([_sliding_mask([seq], window), _sliding_mask([1500, 548], window)])[:, None]
+    out, _ = sdpa_flex_sliding.flex_sliding_attention(
+        causal_attention(16, 8, 256, sliding_window=window), q, k, v, dense, scaling=1.0, sliding_window=window
+    )
     out.backward(grad.transpose(1, 2))
     q2, k2, v2 = (t.detach().clone().requires_grad_(True) for t in (q, k, v))
     expected = torch.nn.functional.scaled_dot_product_attention(
@@ -700,12 +695,7 @@ def run(ctx) -> dict:
     record_check(
         checks, "compiled_flex_kernel_matches_fp64_reference", test_compiled_flex_kernel_matches_fp64_reference
     )
-    for seq, split in GEMMA4_SLIDING_ROWS:
-        record_check(
-            checks,
-            f"tuned_tiles_match_sdpa_at_gemma4_shapes[{seq}]",
-            lambda seq=seq, split=split: test_tuned_tiles_match_sdpa_at_gemma4_shapes(seq, split),
-        )
+    record_check(checks, "tuned_tiles_match_sdpa_at_gemma4_shapes", test_tuned_tiles_match_sdpa_at_gemma4_shapes)
     record_check(
         checks, "bf16_model_error_is_within_the_sdpa_noise_floor", test_bf16_model_error_is_within_the_sdpa_noise_floor
     )
