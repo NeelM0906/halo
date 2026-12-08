@@ -27,7 +27,7 @@ BUCKETS = (
     ("optimizer: AdamWBF16", re.compile(r"adamw_bf16\.py|_adam_bf16_sr_kernel|Optimizer\.step")),
     ("fsdp: collectives", re.compile(r"ncclDevKernel_(AllGather|ReduceScatter)")),
     ("fsdp: all-reduce", re.compile(r"ncclDevKernel_AllReduce")),
-    ("fsdp: copies and hooks", re.compile(r"torch/distributed/fsdp|halo/distributed/fsdp\.py|FSDP::")),
+    ("fsdp: copies and hooks", re.compile(r"torch/distributed/fsdp|distributed/fsdp\.py|FSDP::")),
     ("deepep: dispatch and combine", re.compile(r"deep_ep|deepep/")),
     ("moe: permute, sort, route", re.compile(r"moe_permute|moe_route_sort|_CountingSort|moe_layer/")),
     (
@@ -37,9 +37,7 @@ BUCKETS = (
     ("metrics and step guard", re.compile(r"trainers/metrics|step_guard|consensus\.py")),
 )
 COMM_KERNELS = re.compile(r"ncclDevKernel|deep_ep")
-HOST_FRAMES = re.compile(
-    r"(halo/[\w/]+\.py\(\d+\): \w+|transformers/[\w/]+\.py\(\d+\): \w+|torch/[\w/]+\.py\(\d+\): \w+)"
-)
+HOST_FRAMES = re.compile(r"((?:halo|transformers|torch)/[\w/]+\.py\(\d+\): \w+)")
 
 
 def _bucket(names: str, backward: bool) -> str:

@@ -61,6 +61,7 @@ class _Host(GradientClippingMixin, GradientSyncMixin):
         self._fsdp_wrapped = False
         self._pp_chain_group = None
         self._ep_layers = lambda: [model.expert]
+        self._param_id_caches = {}
         self._install_ep_clip()
 
     def _top_level_model(self):

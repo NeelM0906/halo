@@ -10,7 +10,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from types import MethodType, SimpleNamespace
+from types import SimpleNamespace
 
 import torch
 import torch.distributed as dist
@@ -23,6 +23,7 @@ from halo.models.moe.expert_layout import ExpertLayout, ExpertLayoutKind, to_hub
 from halo.runtime.dtensor import materialize_dtensor
 from halo.trainers.distributed_trainer import DistributedTrainerMixin
 from tests.common.datasets import render_chat
+from tests.common.ep_stubs import bind_deferred_sweep_classes
 from tests.common.memory import cleanup_memory
 from tests.common.numerics import cos_sim
 from tests.common.rank_log import log_all
@@ -117,7 +118,7 @@ def sweep_ep_grads(model: torch.nn.Module) -> None:
         _get_ep_param_ids=lambda: ep_ids,
         _top_level_model=lambda: model,
     )
-    host._classify_deferred_params = MethodType(DistributedTrainerMixin._classify_deferred_params, host)
+    bind_deferred_sweep_classes(host)
     DistributedTrainerMixin._run_deferred_grad_sweep(host)
 
 
