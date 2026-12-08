@@ -13,6 +13,7 @@ from torch import nn
 from torch.autograd.function import once_differentiable
 
 from halo.env import env_flag
+from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.upstream.upstream_guard import verify_upstream_parameters
 
 _FORWARD_ATTR = "_halo_lora_addmm"
@@ -104,4 +105,4 @@ def patch_lora_linear_forward() -> None:
     if getattr(LoraLinear.forward, _FORWARD_ATTR, False):
         return
     verify_upstream_parameters(LoraLinear.forward, ("self", "x", "args", "kwargs"), "patch_lora_linear_forward")
-    LoraLinear.forward = _lora_linear_forward(LoraLinear.forward)
+    patch_layer_forward(LoraLinear, _lora_linear_forward(LoraLinear.forward))
