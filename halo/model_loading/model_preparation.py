@@ -198,7 +198,7 @@ def apply_family_patches(model_config, attn_implementation: str | None) -> str |
     # Else its residual gates, which transformers keeps in fp32, mix the residual stream in bf16 after the run dtype cast.
     if model_type_matches(model_config, "muse_spark"):
         apply_muse_spark_patches()
-    # Else each decoder layer's four sandwich norms and its MLP's SiLU product run as chains of eager fp32 ops.
+    # Else each decoder layer's norms, rotary embedding and MLP's SiLU product run as chains of eager elementwise ops.
     if model_type_matches(model_config, "muse_glimmer"):
         apply_muse_glimmer_patches()
     # Else packed documents cross the Mamba scan, autocast runs its fp32 body in bf16, the trainer clamps a time step

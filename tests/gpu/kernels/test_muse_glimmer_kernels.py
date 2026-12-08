@@ -5,6 +5,7 @@ both checkpointing modes, and the kernels' compile count after the load-time war
 
 import contextlib
 import copy
+import inspect
 import os
 from unittest import mock
 
@@ -193,7 +194,7 @@ def test_runs_repeat_bitwise():
     assert all(torch.equal(first[2][name], second[2][name]) for name in first[2])
 
 
-UPSTREAM_ROTARY = modeling_muse_glimmer.apply_rotary_pos_emb.__wrapped__
+UPSTREAM_ROTARY = inspect.unwrap(modeling_muse_glimmer.apply_rotary_pos_emb)
 
 
 def _projections(batch: int, heads: int, kv_heads: int, positions: int, head_dim: int, dtype: torch.dtype):
