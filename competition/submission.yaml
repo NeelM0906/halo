@@ -31,10 +31,10 @@ track: "opt-inkling"
 partner_tracks: ["modal"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "Fused Triton kernels for Inkling 2's attention residuals, message gate, softcapped SwiGLU and per-head norms"
+title: "Triton kernels for Inkling 2's relative attention, short convolutions and elementwise chains"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "A profile of the row on one B200 at 4k tokens, batch 1, showed PyTorch elementwise kernels taking 46% of the GPU time and the GPU idle 55% of the step (competition/artifacts/phase1-b200-20261202), most of both from long eager chains in Inkling 2's attention residuals, message gates, expert activation and per-head norms. Each chain now runs as one Triton kernel pair in halo/kernels/: the block and message attention residuals (attention_residual.py), Mini's message gate (message_gate.py), the experts' softcapped SwiGLU as a new GluCombine of the shared fused-GLU kernel (fused_glu.py), and the L2 clips and RMS norm of the query, key, value and relative-logit heads (head_norm.py). halo/models/families/inkling2.py swaps in the kernels on CUDA and keeps upstream's forwards elsewhere, every kernel is compiled while the model loads, and each one rounds where upstream rounds, so the row's batch digests and loss checks pass on every repeat. The residual kernel keeps only its inputs and a few scalars a position for the backward, where upstream holds the stacked normalized states, so peak memory also falls at every point."
+description: "A profile of the row on one B200 at 4k tokens, batch 1, showed PyTorch elementwise kernels taking 46% of the GPU time and the GPU idle 55% of the step (competition/artifacts/phase1-b200-20261202), most of both from long eager chains in Inkling 2's attention residuals, message gates, expert activation and per-head norms. Each chain now runs as one Triton kernel pair in halo/kernels/: the block and message attention residuals (attention_residual.py), Mini's message gate (message_gate.py), the experts' softcapped SwiGLU as a new GluCombine of the shared fused-GLU kernel (fused_glu.py), and the L2 clips and RMS norm of the query, key, value and relative-logit heads (head_norm.py). With those in, FlexAttention took 45% of the GPU time at 16k tokens: its score_mod gather of the relative logits ran Mini's attention at 40 to 58 TF/s on an H200. relative_attention.py replaces it with a Triton kernel that reads the logits as a band, so one tile's bias is a strided rectangle the forward loads beside its keys and the backward writes in place, without atomics; one forward and backward at 16k drops from 106 ms to 17.6 ms. short_convolution.py runs the static and dynamic short convolutions in one fp32 pass each way and stops every tap at the document start and at padding, and sigmoid_gate.py runs the attention output gate as one kernel pair between its two projections. halo/models/families/inkling2.py swaps in the kernels on CUDA and keeps upstream's forwards elsewhere, every kernel is compiled while the model loads, and each kernel rounds where upstream rounds, so the row's batch digests and loss checks pass on every repeat. The kernels hold fewer activations for the backward than upstream does, so peak memory also falls at every point."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -72,10 +72,10 @@ result:
   unit: tokens/s/GPU
   repeats: 3
   seed: 42
-  baseline: 2417.4
-  value: 3576.5
+  baseline: 2444.6
+  value: 5537.6
   conditions: 'reference row inkling2-mini-sft-lora-1gpu (scripts/benchmarks/reference/rows.yaml), 25 steps, one discarded
-    warm-up launch per side, 3 interleaved repeats per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 1.4795 (+47.95%):
+    warm-up launch per side, 3 interleaved repeats per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 2.2653 (+126.53%):
     the geometric mean of the speedups of the 9 points both sides fit, a point within noise counted as 1.0 (none). Not measured:
     seq 32k, batch 1 does not fit on the base and head; seq 32k, largest batch that fits (1) does not fit on the base and
     head. Checks passed on every repeat: finite_loss, batch_digests, order, data, step1_loss, loss_band, loss_mean. Peak allocated
@@ -83,14 +83,14 @@ result:
     seq 2k, largest batch that fits (8) 119.2/104.6; seq 4k, batch 1 66.7/63.1; seq 4k, largest batch that fits (5) 136.6/118.4;
     seq 8k, batch 1 84.2/76.9; seq 8k, largest batch that fits (2) 119.2/104.6; seq 16k, batch 1 119.2/104.6; seq 16k, largest
     batch that fits (1) 119.2/104.6; seq 32k, batch 1 -/-; seq 32k, largest batch that fits (1) -/-. Median seconds from launch
-    to the end of step 1, base/head: seq 1k, batch 1 47.1/47.2; seq 1k, largest batch that fits (16) 53.1/50.9; seq 2k, batch
-    1 47.0/46.8; seq 2k, largest batch that fits (8) 51.8/50.4; seq 4k, batch 1 47.3/46.7; seq 4k, largest batch that fits
-    (5) 53.2/50.3; seq 8k, batch 1 48.9/47.8; seq 8k, largest batch that fits (2) 51.9/49.7; seq 16k, batch 1 52.7/50.8; seq
-    16k, largest batch that fits (1) 52.7/50.8; seq 32k, batch 1 -/-; seq 32k, largest batch that fits (1) -/-. Median seconds
-    from launch to the start of the measured window, base/head: seq 1k, batch 1 51.0/50.5; seq 1k, largest batch that fits
-    (16) 77.3/66.5; seq 2k, batch 1 50.8/50.0; seq 2k, largest batch that fits (8) 74.7/64.6; seq 4k, batch 1 53.4/50.6; seq
-    4k, largest batch that fits (5) 82.1/67.8; seq 8k, batch 1 60.9/55.3; seq 8k, largest batch that fits (2) 75.2/64.3; seq
-    16k, batch 1 77.7/67.2; seq 16k, largest batch that fits (1) 77.7/67.2; seq 32k, batch 1 -/-; seq 32k, largest batch that
+    to the end of step 1, base/head: seq 1k, batch 1 43.0/39.3; seq 1k, largest batch that fits (16) 48.6/40.2; seq 2k, batch
+    1 43.0/39.3; seq 2k, largest batch that fits (8) 47.9/40.6; seq 4k, batch 1 42.4/39.1; seq 4k, largest batch that fits
+    (5) 49.7/41.4; seq 8k, batch 1 42.0/39.4; seq 8k, largest batch that fits (2) 43.1/36.3; seq 16k, batch 1 46.6/37.2; seq
+    16k, largest batch that fits (1) 46.6/37.2; seq 32k, batch 1 -/-; seq 32k, largest batch that fits (1) -/-. Median seconds
+    from launch to the start of the measured window, base/head: seq 1k, batch 1 46.6/42.0; seq 1k, largest batch that fits
+    (16) 72.8/48.5; seq 2k, batch 1 46.7/41.9; seq 2k, largest batch that fits (8) 70.8/49.0; seq 4k, batch 1 48.6/42.0; seq
+    4k, largest batch that fits (5) 78.4/52.1; seq 8k, batch 1 53.9/44.1; seq 8k, largest batch that fits (2) 66.4/45.2; seq
+    16k, batch 1 71.7/46.4; seq 16k, largest batch that fits (1) 71.7/46.4; seq 32k, batch 1 -/-; seq 32k, largest batch that
     fits (1) -/-. Step-1 gradient norm, the base''s median and range and the head''s median, printed and not judged: seq 1k,
     batch 1 0.5 (0.5 to 0.5)/0.5; seq 1k, largest batch that fits (16) 0.3 (0.3 to 0.3)/0.3; seq 2k, batch 1 0.4 (0.4 to 0.4)/0.4;
     seq 2k, largest batch that fits (8) 0.2 (0.2 to 0.2)/0.2; seq 4k, batch 1 0.3 (0.3 to 0.3)/0.3; seq 4k, largest batch
@@ -106,35 +106,35 @@ result:
     batch that fits (1) 240/240, as the first base repeat.'
   points:
   - label: seq 1k, batch 1
-    baseline: 1072.2
-    value: 1241.4
+    baseline: 1162.8
+    value: 1532.2
   - label: seq 1k, largest batch that fits (16)
-    baseline: 2705.3
-    value: 4211.0
+    baseline: 2705.6
+    value: 7918.5
   - label: seq 2k, batch 1
-    baseline: 2161.8
-    value: 2541.7
+    baseline: 2195.3
+    value: 3183.3
   - label: seq 2k, largest batch that fits (8)
-    baseline: 2870.4
-    value: 4624.9
+    baseline: 2869.9
+    value: 7734.4
   - label: seq 4k, batch 1
-    baseline: 2671.3
-    value: 4244.5
+    baseline: 2683.8
+    value: 5870.0
   - label: seq 4k, largest batch that fits (5)
-    baseline: 2902.9
-    value: 4681.8
+    baseline: 2902.4
+    value: 7664.2
   - label: seq 8k, batch 1
-    baseline: 2742.1
-    value: 4372.5
+    baseline: 2742.6
+    value: 6913.2
   - label: seq 8k, largest batch that fits (2)
-    baseline: 2815.9
-    value: 4492.3
+    baseline: 2815.4
+    value: 7431.0
   - label: seq 16k, batch 1
-    baseline: 2616.4
-    value: 3991.6
+    baseline: 2615.1
+    value: 7092.4
   - label: seq 16k, largest batch that fits (1)
-    baseline: 2616.4
-    value: 3991.6
+    baseline: 2615.1
+    value: 7092.4
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -210,10 +210,10 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: ["competition/artifacts/full-h200-20261203", "competition/artifacts/reproduce-h200-20261203", "competition/artifacts/opt12345-h200-20261203", "competition/artifacts/opt1234-h200-20261203", "competition/artifacts/opt123-b200-20261202", "competition/artifacts/opt1-b200-20261202", "competition/artifacts/phase1-b200-20261202"]       # paths with logs, traces or profiles
+artifacts: ["competition/artifacts/full-h200-20261208", "competition/artifacts/full-h200-20261203", "competition/artifacts/reproduce-h200-20261203", "competition/artifacts/opt12345-h200-20261203", "competition/artifacts/opt1234-h200-20261203", "competition/artifacts/opt123-b200-20261202", "competition/artifacts/opt1-b200-20261202", "competition/artifacts/phase1-b200-20261202"]       # paths with logs, traces or profiles
 agents: [{name: "Claude Code", model: "claude-opus-5-5"}, {name: "Devin", model: "gemini-4-neon-high"}]  # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "The judged numbers are the full 12-point compare.py run on one H200 (Hugging Face Jobs, image public.ecr.aws/whitecircle/halo:hopper-1.3.0, head 8640182e; the later commits change only tooling and competition/, and a fused LoRA linear that landed after the run was reverted for no measured gain). Optimizations 1 to 3 were first measured on one B200 on Modal at 1k, 4k and 8k tokens, batch 1 (competition/artifacts/opt123-b200-20261202); those runs are history and are not the result. The runners and the profile summary in scripts/opt_inkling/ are tooling for this work, not part of the change to Halo."           # free form: anything else the judges should know
-limitations: "Seq 32k does not fit on one H200 on either side, so it has no number. The gain is smallest at 1k and 2k tokens, batch 1 (1.158 and 1.176), where the step is bound by host-side launch overhead that these kernels only partly remove. The kernels run on CUDA only; on CPU the upstream forwards run. The message-gate kernel serves Inkling-2-Mini only; the other four also run on Inkling-2-Small, which was checked by GPU parity tests at its widths and by Halo's EP and EP+ETP tests on four H200s, not by its reference row. Not measured on H100, B300 or RTX 6000 PRO, and the full 12-point sweep was not run on B200."     # free form: where it does not help, what it costs, what you did not test
+notes: "The judged numbers are the full 12-point compare.py run on one H200 (Hugging Face Jobs, image public.ecr.aws/whitecircle/halo:hopper-1.3.0, head 5f31b832, competition/artifacts/full-h200-20261208); the later commits change only competition/. The earlier full run at head 8640182e (gain 1.4795, competition/artifacts/full-h200-20261203) measured the elementwise kernels alone, before the relative-attention, short-convolution and output-gate kernels landed; a fused LoRA linear that landed between the two runs was reverted for no measured gain. Optimizations 1 to 3 were first measured on one B200 on Modal at 1k, 4k and 8k tokens, batch 1 (competition/artifacts/opt123-b200-20261202); those runs are history and are not the result. The runners, microbenchmarks and profile summary in scripts/opt_inkling/ are tooling for this work, not part of the change to Halo."           # free form: anything else the judges should know
+limitations: "Seq 32k does not fit on one H200 on either side, so it has no number. The gain is smallest at 1k and 2k tokens, batch 1 (1.318 and 1.450), where host-side launch overhead still bounds the step. The kernels run on CUDA only; on CPU the upstream forwards run, fp32 attention stays on FlexAttention, and cached decoding keeps upstream's short convolutions. The message-gate kernel serves Inkling-2-Mini only. The attention-residual, SwiGLU and head-norm kernels also run on Inkling-2-Small, which GPU parity tests at its widths and Halo's EP and EP+ETP tests on four H200s checked; the relative-attention, short-convolution and output-gate kernels were tested at Mini's widths only. No reference row of Inkling-2-Small was measured. Not measured on H100, B300 or RTX 6000 PRO, and the full 12-point sweep was not run on B200."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
