@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -257,7 +258,8 @@ def main() -> None:
     commit = _git("rev-parse", "HEAD").strip()
     if dirty := _git("status", "--porcelain", "--untracked-files=no"):
         print(f"warning: uncommitted changes are not shipped; the job runs {commit[:12]}:\n{dirty}", file=sys.stderr)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
+    # The process id keeps jobs launched in the same second apart, in the bucket and locally.
+    stamp = f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
     remote = f"opt-gemma/{args.stage}/{stamp}-{commit[:12]}"
     results = f"/outputs/{remote}"
     stage = _stage(commit)
