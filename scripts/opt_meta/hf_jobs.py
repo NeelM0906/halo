@@ -110,21 +110,23 @@ def _render_profile_configs(stage: Path, seqs: list[int]) -> None:
         (stage / f"profile-{seq}.yaml").write_text(rendered)
 
 
-def _profile(results: str, seq: int) -> str:
-    """A short run with TorchProfilerCallback and a CUDA memory snapshot on rank 0, then its summary."""
+def _profile(results: str, seq: int, snapshot: bool) -> str:
+    """A short run with TorchProfilerCallback (and, with ``snapshot``, a CUDA memory snapshot) on rank 0, then its
+    summary."""
     _, revision = _row_model()
     trace = f"{SCRATCH}/profile/{seq}/trace"
     train = (
         f"PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/sft.py "
         f"/overlay/profile-{seq}.yaml --model_revision={revision} --enable_torch_profiler=true "
         f"--profiler_wait={PROFILE_WAIT} --profiler_warmup={PROFILE_WARMUP} --profiler_active={PROFILE_ACTIVE} "
-        f"--profiler_record_memory_snapshot=true --profiler_output_dir={trace}"
+        f"--profiler_record_memory_snapshot={str(snapshot).lower()} --profiler_output_dir={trace}"
     )
     summary = (
         f"python scripts/opt_meta/profile_summary.py --trace $(ls {trace}/*.trace.json.gz | tail -1) "
-        f"--snapshot $(ls {trace}/mem-*.pickle | tail -1) --steps {PROFILE_ACTIVE} --out {results}/summary-{seq}"
+        + (f"--snapshot $(ls {trace}/mem-*.pickle | tail -1) " if snapshot else "")
+        + f"--steps {PROFILE_ACTIVE} --out {results}/summary-{seq}"
     )
-    keep = f"mkdir -p {results}/trace-{seq} && cp {trace}/*.trace.json.gz {trace}/mem-*.pickle {results}/trace-{seq}/"
+    keep = f"mkdir -p {results}/trace-{seq} && cp {trace}/*.trace.json.gz {trace}/mem-*.pickle {results}/trace-{seq}/ 2>/dev/null"
     return "; ".join(
         [_step(results, f"profile-{seq}", train), _step(results, f"summary-{seq}", summary), f"{keep} || true"]
     )
@@ -139,7 +141,7 @@ def _measure(results: str, point: str) -> str:
     return f"{_step(results, f'measure-{point}', command)}; {keep} 2>/dev/null || true"
 
 
-def _phase1_script(stage: Path, points: list[str], probes: list[str], results: str) -> str:
+def _phase1_script(stage: Path, points: list[str], probes: list[str], results: str, snapshot: bool) -> str:
     """Data, then per point a profiled run (which also warms the kernel caches) and a kit ``measure``; a point that
     does not fit stops its own profile; each probe is one ``measure`` to see whether it fits."""
     seqs = sorted({int(p.split("x")[0]) for p in points + probes})
@@ -149,7 +151,7 @@ def _phase1_script(stage: Path, points: list[str], probes: list[str], results: s
     )
     steps = [f"mkdir -p {results}", _step(results, "download", _download()), _step(results, "data", data)]
     for point in points:
-        steps.append(f"{_profile(results, int(point.split('x')[0]))}; {_measure(results, point)}")
+        steps.append(f"{_profile(results, int(point.split('x')[0]), snapshot)}; {_measure(results, point)}")
     steps += [_measure(results, probe) for probe in probes]
     steps.append("nvidia-smi")
     return "; ".join(steps)
@@ -226,6 +228,7 @@ def main() -> None:
     parser.add_argument("--tests", default="", help="shell commands separated by ';'")
     parser.add_argument("--points", default="1024x1,4096x1,8192x1")
     parser.add_argument("--probe", default="", help="phase1: points measured only to see whether they fit")
+    parser.add_argument("--no-snapshot", action="store_true", help="phase1: profile without the memory snapshot")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--timeout", default="")
     parser.add_argument("--bucket", default="LordNeel/halo-runs")
@@ -243,7 +246,7 @@ def main() -> None:
     stage = _stage(commit)
     if args.stage == "phase1":
         probes = [p for p in args.probe.split(",") if p]
-        script = _phase1_script(stage, args.points.split(","), probes, results)
+        script = _phase1_script(stage, args.points.split(","), probes, results, not args.no_snapshot)
     elif args.stage == "tests":
         script = _tests_script([c.strip() for c in args.tests.split(";") if c.strip()], results)
     elif args.stage == "preview":
