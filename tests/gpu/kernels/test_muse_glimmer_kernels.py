@@ -1,7 +1,7 @@
 #!/usr/bin/env python
-"""Muse Glimmer's decoder kernels against an fp64 copy of upstream's sandwich norm and MLP and upstream's own forwards,
-forward and backward, then the tiny model with the kernels on and off under LoRA and both checkpointing modes, and
-the kernels' compile count after the load-time warm-up."""
+"""Muse Glimmer's decoder kernels against an fp64 copy of upstream's sandwich norm, MLP, q/k norm and rotary and
+against upstream's own forwards, forward and backward, then the tiny model with the kernels on and off under LoRA and
+both checkpointing modes, and the kernels' compile count after the load-time warm-up."""
 
 import contextlib
 import copy
@@ -14,11 +14,14 @@ from transformers.models.muse_glimmer import MuseGlimmerTextConfig, modeling_mus
 
 from halo.kernels import fused_glu
 from halo.kernels import gated_residual as norm_kernels
+from halo.kernels import rotary_embedding as rotary_kernels
 from halo.kernels.gated_residual import grouped_rms_norm
+from halo.kernels.rotary_embedding import rotary_embedding
 from halo.model_loading.finalization import finalize_loaded_model
 from halo.models import kernel_warmups
 from halo.models.families import muse_glimmer as family
 from halo.models.families.muse_glimmer import apply_muse_glimmer_patches, warm_muse_glimmer_kernels
+from halo.models.introspection.unwrapping import base_transformers_model
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.numerics import fro_rel_err
 from tests.common.tiny_models import TINY_DENSE_FAMILIES, tiny_family_model
@@ -46,7 +49,11 @@ _KERNEL_FUNCTIONS = (
     norm_kernels._norm_bwd_kernel,
     fused_glu._glu_fwd_kernel,
     fused_glu._glu_bwd_kernel,
+    rotary_kernels._rotary_kernel,
 )
+# The release's attention: 32 query heads over 2 KV heads of 128, and the tiny model's.
+HEAD_LAYOUTS = ((32, 2, 128), (4, 2, 32))
+POSITIONS = (1, 7, 300)
 
 
 @contextlib.contextmanager
@@ -64,7 +71,13 @@ def knob(value: str):
 
 def _block(hidden: int, width: int, eps: float, dtype: torch.dtype, *, trained: bool = True) -> torch.nn.Module:
     """A sandwich norm feeding the MLP, as a decoder layer's feed-forward half runs them."""
-    config = MuseGlimmerTextConfig(hidden_size=hidden, intermediate_size=width, hidden_activation="silu")
+    config = MuseGlimmerTextConfig(
+        hidden_size=hidden,
+        intermediate_size=width,
+        hidden_activation="silu",
+        num_attention_heads=1,
+        num_key_value_heads=1,
+    )
     torch.manual_seed(hidden + width)
     block = torch.nn.Sequential(
         modeling_muse_glimmer.MuseGlimmerTextCenteredRMSNorm(hidden, eps=eps),
@@ -92,7 +105,8 @@ def _vjp(block: torch.nn.Module, x: torch.Tensor, mode: str):
 
 def _inputs(hidden: int, rows: tuple[int, int], dtype: torch.dtype) -> torch.Tensor:
     x = torch.randn(*rows, hidden, generator=torch.Generator(device="cuda").manual_seed(3), device="cuda")
-    x[0, 0] = 0  # A row of zeros, which the norm's epsilon alone keeps finite.
+    if x.shape[1] > 1:
+        x[0, 0] = 0  # A row of zeros, which the norm's epsilon alone keeps finite.
     return x.to(dtype)
 
 
@@ -179,6 +193,96 @@ def test_runs_repeat_bitwise():
     assert all(torch.equal(first[2][name], second[2][name]) for name in first[2])
 
 
+UPSTREAM_ROTARY = modeling_muse_glimmer.apply_rotary_pos_emb.__wrapped__
+
+
+def _projections(batch: int, heads: int, kv_heads: int, positions: int, head_dim: int, dtype: torch.dtype):
+    """Query and key as the attention hands them on: ``[batch, positions, heads, head_dim]`` projections transposed
+    to ``[batch, heads, positions, head_dim]``, and a ``[1, positions, head_dim]`` table pair broadcast over the batch."""
+    generator = torch.Generator(device="cuda").manual_seed(heads * positions)
+
+    def draw(*shape):
+        return torch.randn(*shape, generator=generator, device="cuda").to(dtype)
+
+    q = draw(batch, positions, heads, head_dim).transpose(1, 2)
+    k = draw(batch, positions, kv_heads, head_dim).transpose(1, 2)
+    angles = torch.arange(positions, device="cuda")[:, None] * torch.rand(
+        head_dim // 2, generator=generator, device="cuda"
+    )
+    angles = torch.cat((angles, angles), dim=-1)[None]
+    return q, k, angles.cos().to(dtype), angles.sin().to(dtype)
+
+
+def _attention_prep(q, k, cos, sin, mode: str, eps: float = 1e-5):
+    """The decoder's q/k norm, query scale and rotary, then a fixed cotangent's gradients of q and k."""
+    norm = modeling_muse_glimmer.MuseGlimmerRMSNorm(eps=eps, with_scale=False)
+    q, k = q.detach().clone().requires_grad_(), k.detach().clone().requires_grad_()
+    with knob(mode):
+        q_out, k_out = modeling_muse_glimmer.apply_rotary_pos_emb(norm(q) * 3.87, norm(k), cos, sin)
+    generator = torch.Generator(device="cuda").manual_seed(2)
+    cotangents = [torch.randn(t.shape, generator=generator, device="cuda").to(t.dtype) for t in (q_out, k_out)]
+    torch.autograd.backward((q_out, k_out), cotangents)
+    return q_out.detach(), k_out.detach(), q.grad, k.grad
+
+
+def _prep_error(candidate, reference) -> float:
+    return max(fro_rel_err(a, r) for a, r in zip(candidate, reference, strict=True))
+
+
+def test_rotary_forward_is_the_eager_form_bit_for_bit():
+    for heads, kv_heads, head_dim in HEAD_LAYOUTS:
+        for positions in POSITIONS:
+            for dtype in (torch.bfloat16, torch.float32):
+                q, k, cos, sin = _projections(2, heads, kv_heads, positions, head_dim, dtype)
+                fused = rotary_embedding(q, k, cos, sin)
+                stock = UPSTREAM_ROTARY(q, k, cos, sin)
+                for a, b in zip(fused, stock, strict=True):
+                    assert torch.equal(a, b), f"H={heads} S={positions} {dtype}: {fro_rel_err(a, b):.2e}"
+
+
+def test_attention_prep_matches_fp64_no_worse_than_upstream(dtype):
+    for heads, kv_heads, head_dim in HEAD_LAYOUTS:
+        for positions in POSITIONS:
+            q, k, cos, sin = _projections(2, heads, kv_heads, positions, head_dim, dtype)
+            reference = _attention_prep(q.double(), k.double(), cos.double(), sin.double(), "0")
+            stock = _attention_prep(q, k, cos, sin, "0")
+            with (
+                mock.patch.object(family, "grouped_rms_norm", wraps=grouped_rms_norm) as norm,
+                mock.patch.object(family, "rotary_embedding", wraps=rotary_embedding) as rotary,
+            ):
+                fused = _attention_prep(q, k, cos, sin, "1")
+            assert norm.call_count == 2 and rotary.call_count == 1, "the kernel path did not run"
+            worst = _prep_error(fused, reference)
+            bound = max(FLOORS[dtype], STOCK_ERROR_RATIO * _prep_error(stock, reference))
+            assert worst <= bound, f"H={heads} S={positions} {dtype}: {worst:.2e} > {bound:.2e}"
+
+
+def test_a_lost_rotary_backward_fails_the_comparison():
+    q, k, cos, sin = _projections(2, 32, 2, 7, 128, torch.bfloat16)
+    reference = _attention_prep(q.double(), k.double(), cos.double(), sin.double(), "0")
+    stock = _attention_prep(q, k, cos, sin, "0")
+    bound = max(FLOORS[torch.bfloat16], STOCK_ERROR_RATIO * _prep_error(stock, reference))
+    real_rotate = rotary_kernels._rotate
+
+    def unrotated_backward(q, k, cos, sin, q_out, k_out, *, backward):
+        if backward:
+            cos, sin = torch.ones_like(cos), torch.zeros_like(sin)
+        real_rotate(q, k, cos, sin, q_out, k_out, backward=backward)
+
+    with mock.patch.object(rotary_kernels, "_rotate", unrotated_backward):
+        broken = _attention_prep(q, k, cos, sin, "1")
+    worst = _prep_error(broken, reference)
+    assert worst > CONTROL_MARGIN * bound, f"an unrotated backward scored {worst:.2e} against {bound:.2e}"
+
+
+def test_a_wider_table_runs_upstream():
+    """Eager promotes a bf16 projection times an fp32 table to fp32, which the kernel's rounding would not."""
+    q, k, cos, sin = _projections(1, 4, 2, 7, 32, torch.bfloat16)
+    with knob("1"), mock.patch.object(family, "rotary_embedding", wraps=rotary_embedding) as rotary:
+        q_out, _ = modeling_muse_glimmer.apply_rotary_pos_emb(q, k, cos.float(), sin.float())
+    assert rotary.call_count == 0 and q_out.dtype == torch.float32
+
+
 def _compiled_binaries() -> int:
     device = torch.cuda.current_device()
     return sum(len(fn.device_caches[device][0]) for fn in _KERNEL_FUNCTIONS)
@@ -237,20 +341,31 @@ def _batch(model) -> dict:
     return {"input_ids": ids, "attention_mask": attention_mask, "labels": labels}
 
 
-def _decoder_counts(model) -> int:
-    return sum(isinstance(m, modeling_muse_glimmer.MuseGlimmerTextDecoderLayer) for m in model.modules())
+def _kernel_calls(model) -> tuple[int, int]:
+    """Row-norm and rotary kernel calls of one forward: each decoder layer's four sandwich norms and its q and k norm,
+    the embedding's norm, and one rotary call per layer the decoder hands position embeddings."""
+    text_config = model.config.text_config
+    layers = text_config.num_hidden_layers
+    return 6 * layers + 1, sum(1 for theta in text_config.layer_rope_theta if theta)
 
 
 def _loss_and_grads(model, batch: dict, mode: str, *, recomputed: bool = False):
     """Loss and gradients of one step. In mode ``1`` every sandwich norm and MLP must have run the kernels (again in
     its layer's checkpoint recompute when ``recomputed``), so a silent fallback cannot make the modes agree."""
     model.zero_grad()
-    with knob(mode), mock.patch.object(family, "grouped_rms_norm", wraps=grouped_rms_norm) as norm:
+    with (
+        knob(mode),
+        mock.patch.object(family, "grouped_rms_norm", wraps=grouped_rms_norm) as norm,
+        mock.patch.object(family, "rotary_embedding", wraps=rotary_embedding) as rotary,
+    ):
         loss = model(use_cache=False, **batch).loss
         loss.backward()
     if mode == "1":
-        expected = 4 * _decoder_counts(model) * (2 if recomputed else 1)
-        assert norm.call_count == expected, f"{norm.call_count} of {expected} sandwich norms ran the kernels"
+        norms, rotaries = _kernel_calls(base_transformers_model(model))
+        if recomputed:
+            norms, rotaries = 2 * norms - 1, 2 * rotaries
+        assert norm.call_count == norms, f"{norm.call_count} of {norms} norms ran the kernels"
+        assert rotary.call_count == rotaries, f"{rotary.call_count} of {rotaries} rotary calls ran the kernel"
     grads = {n: p.grad.detach().clone() for n, p in model.named_parameters() if p.grad is not None}
     return loss.item(), grads
 
@@ -315,6 +430,13 @@ def run(ctx) -> dict:
     record_check(checks, "unserved_calls", test_calls_the_kernels_cannot_serve_run_upstream)
     record_check(checks, "negative_controls", test_negative_controls_fail_the_comparison)
     record_check(checks, "repeatable", test_runs_repeat_bitwise)
+    record_check(checks, "rotary_bitwise", test_rotary_forward_is_the_eager_form_bit_for_bit)
+    for dtype in FLOORS:
+        record_check(
+            checks, f"attention_prep[{dtype}]", lambda: test_attention_prep_matches_fp64_no_worse_than_upstream(dtype)
+        )
+    record_check(checks, "rotary_negative_control", test_a_lost_rotary_backward_fails_the_comparison)
+    record_check(checks, "wider_table", test_a_wider_table_runs_upstream)
     record_check(checks, "no_compile_after_warm_up", test_no_compile_after_the_warm_up_for_any_row_count)
     record_check(checks, "no_warm_up_compiles_in_a_step", test_a_removed_warm_up_is_caught_by_the_count)
     model = _model(torch.float32).eval()
