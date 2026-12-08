@@ -1,0 +1,7 @@
+{
+ "job": "6b18702e6c85904311529363",
+ "commit": "d2fd897713ee7fcaca43f427bc4f585088fc676f",
+ "stage": "compare",
+ "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+ "flavor": "h200"
+}

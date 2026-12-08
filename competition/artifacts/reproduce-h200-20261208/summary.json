@@ -1,0 +1,37 @@
+{
+ "command": "python scripts/benchmarks/reference/compare.py measure inkling2-mini-sft-lora-1gpu --point 4096x1",
+ "runs": [
+  {
+   "run": "base db5cca3f, cold (empty scratch root, HF cache and kernel caches)",
+   "wall_seconds": 201.4,
+   "rate": 2667.434622308016,
+   "batch_digests_sha256": "979e095fce3753e625767aaad8a5210691398d2d988b078601aea163f21d0756",
+   "step1_loss": 1.2130169868469238,
+   "gpu_name": "NVIDIA H200"
+  },
+  {
+   "run": "base db5cca3f, second launch",
+   "wall_seconds": 90.2,
+   "rate": 2664.342303460673,
+   "batch_digests_sha256": "979e095fce3753e625767aaad8a5210691398d2d988b078601aea163f21d0756",
+   "step1_loss": 1.2130169868469238,
+   "gpu_name": "NVIDIA H200"
+  },
+  {
+   "run": "head d2fd8977, cold (empty scratch root, HF cache and kernel caches)",
+   "wall_seconds": 207.4,
+   "rate": 6501.933614718959,
+   "batch_digests_sha256": "979e095fce3753e625767aaad8a5210691398d2d988b078601aea163f21d0756",
+   "step1_loss": 1.215436339378357,
+   "gpu_name": "NVIDIA H200"
+  },
+  {
+   "run": "head d2fd8977, second launch",
+   "wall_seconds": 64.4,
+   "rate": 6500.279663040718,
+   "batch_digests_sha256": "979e095fce3753e625767aaad8a5210691398d2d988b078601aea163f21d0756",
+   "step1_loss": 1.215436339378357,
+   "gpu_name": "NVIDIA H200"
+  }
+ ]
+}
