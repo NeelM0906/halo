@@ -1,0 +1,95 @@
+
+Downloading bytes:           |  0.00B            [A
+Reconstructing (incomplete total...): |          |  0.00B /  0.00B            [A
+Fetching 14 files:   0%|          | 0/14 [00:00<?, ?it/s][A
+Reconstructing (incomplete total...):   0%|          |  0.00B / 1.57kB            [A
+Reconstructing (incomplete total...):   0%|          | 1.57kB / 50.0GB            [A
+Reconstructing (incomplete total...):   0%|          | 1.57kB / 50.0GB            [A
+Reconstructing (incomplete total...):   0%|          | 12.9kB / 59.6GB            [A
+Reconstructing (incomplete total...):   0%|          | 12.9kB / 59.6GB            [A
+Reconstructing (incomplete total...):   0%|          | 30.2kB / 59.6GB            [A
+Reconstructing (incomplete total...):   0%|          | 40.8kB / 59.6GB            [A
+Reconstructing (incomplete total...):   0%|          | 46.0kB / 59.6GB            [A
+Reconstructing (incomplete total...):   0%|          | 46.0kB / 59.6GB            [A
+Reconstructing (incomplete total...):   0%|          | 51.2kB / 59.6GB            [A
+Reconstructing (incomplete total...):   0%|          | 52.4kB / 59.6GB            [A
+Reconstructing (incomplete total...):   0%|          | 52.6kB / 59.6GB            [A
+Reconstructing (incomplete total...):   0%|          | 52.6kB / 59.6GB            [A
+Reconstructing (incomplete total...):   0%|          | 53.7kB / 59.6GB            [A
+Downloading bytes:           |  536kB,   ???B/s  [A
+Reconstructing (incomplete total...):   0%|          |  403kB / 59.6GB            [A
+Downloading bytes:           |  553MB,  515kB/s  [A
+Reconstructing (incomplete total...):   0%|          | 54.2MB / 59.6GB,  325kB/s  [A
+Fetching 14 files:  86%|████████▌ | 12/14 [00:02<00:00,  4.97it/s][A
+Downloading bytes: ▏         | 1.37GB,  319MB/s  [A
+Reconstructing (incomplete total...):   2%|▏         | 1.26GB / 59.6GB, 26.6MB/s  [A
+Downloading bytes: ▍         | 2.27GB,  545MB/s  [A
+Reconstructing (incomplete total...):   4%|▍         | 2.46GB / 59.6GB,  484MB/s  [A
+Downloading bytes: ▍         | 2.97GB,  675MB/s  [A
+Reconstructing (incomplete total...):   7%|▋         | 3.89GB / 59.6GB,  614MB/s  [A
+Downloading bytes: ▋         | 4.07GB,  674MB/s  [A
+Reconstructing (incomplete total...):   9%|▊         | 5.16GB / 59.6GB,  857MB/s  [A
+Downloading bytes: ▉         | 5.31GB,  816MB/s  [A
+Downloading bytes: █         | 6.32GB,  948MB/s  [A
+Reconstructing (incomplete total...):  11%|█         | 6.67GB / 59.6GB,  978MB/s  [A
+Downloading bytes: █▎        | 7.65GB,  943MB/s  [A
+Reconstructing (incomplete total...):  13%|█▎        | 7.95GB / 59.6GB, 1.08GB/s  [A
+Downloading bytes: █▌        | 9.17GB, 1.05GB/s  [A
+Reconstructing (incomplete total...):  16%|█▌        | 9.58GB / 59.6GB, 1.09GB/s  [A
+Downloading bytes: █▊        | 10.6GB, 1.19GB/s  [A
+Reconstructing (incomplete total...):  18%|█▊        | 10.9GB / 59.6GB, 1.21GB/s  [A
+Downloading bytes: ██        | 12.0GB, 1.26GB/s  [A
+Reconstructing (incomplete total...):  24%|██▎       | 14.0GB / 59.6GB, 1.05GB/s  [A
+Downloading bytes: ██▎       | 13.7GB, 1.27GB/s  [A
+Downloading bytes: ██▌       | 15.4GB, 1.38GB/s  [A
+Reconstructing (incomplete total...):  27%|██▋       | 15.9GB / 59.6GB, 1.54GB/s  [A
+Downloading bytes: ██▊       | 17.1GB, 1.46GB/s  [A
+Downloading bytes: ███▏      | 18.9GB, 1.54GB/s  [A
+Downloading bytes: ███▍      | 20.8GB, 1.62GB/s  [A
+Downloading bytes: ███▊      | 22.8GB, 1.69GB/s  [A
+Downloading bytes: ████▏     | 24.8GB, 1.78GB/s  [A
+Fetching 14 files:  93%|█████████▎| 13/14 [00:20<00:00,  4.97it/s][A
+Downloading bytes: ████▌     | 26.9GB, 1.86GB/s  [A
+Downloading bytes: ████▊     | 29.0GB, 1.93GB/s  [A
+Reconstructing (incomplete total...):  29%|██▊       | 17.0GB / 59.6GB, 1.29GB/s  [A
+Reconstructing (incomplete total...):  29%|██▉       | 17.1GB / 59.6GB, 1.29GB/s  [A
+Reconstructing (incomplete total...):  32%|███▏      | 19.0GB / 59.6GB,  302MB/s  [A
+Downloading bytes: █████▏    | 31.0GB, 1.97GB/s  [A
+Downloading bytes: █████▍    | 32.3GB,  502MB/s  [A
+Reconstructing (incomplete total...):  35%|███▌      | 21.0GB / 59.6GB,  403MB/s  [A
+Reconstructing (incomplete total...):  38%|███▊      | 22.8GB / 59.6GB,  515MB/s  [A
+Downloading bytes: █████▋    | 34.1GB,  575MB/s  [A
+Reconstructing (incomplete total...):  40%|████      | 24.1GB / 59.6GB,  616MB/s  [A
+Downloading bytes: █████▉    | 35.6GB,  653MB/s  [A
+Reconstructing (incomplete total...):  43%|████▎     | 25.8GB / 59.6GB,  689MB/s  [A
+Downloading bytes: ██████▏   | 37.0GB,  732MB/s  [A
+Reconstructing (incomplete total...):  46%|████▋     | 27.6GB / 59.6GB,  814MB/s  [A
+Downloading bytes: ██████▍   | 38.4GB,  824MB/s  [A
+Downloading bytes: ██████▋   | 39.7GB,  868MB/s  [A
+Reconstructing (incomplete total...):  50%|████▉     | 29.7GB / 59.6GB,  924MB/s  [A
+Downloading bytes: ██████▉   | 41.0GB,  927MB/s  [A
+Reconstructing (incomplete total...):  53%|█████▎    | 31.5GB / 59.6GB, 1.02GB/s  [A
+Downloading bytes: ███████   | 42.4GB,  963MB/s  [A
+Reconstructing (incomplete total...):  56%|█████▋    | 33.6GB / 59.6GB, 1.13GB/s  [A
+Downloading bytes: ███████▍  | 44.4GB, 1.06GB/s  [A
+Reconstructing (incomplete total...):  60%|█████▉    | 35.6GB / 59.6GB, 1.31GB/s  [A
+Downloading bytes: ███████▊  | 46.3GB, 1.27GB/s  [A
+Reconstructing (incomplete total...):  64%|██████▍   | 38.1GB / 59.6GB, 1.46GB/s  [A
+Downloading bytes: ████████  | 48.0GB, 1.43GB/s  [A
+Downloading bytes: ████████▎ | 49.6GB, 1.49GB/s  [A
+Reconstructing (incomplete total...):  68%|██████▊   | 40.3GB / 59.6GB, 1.63GB/s  [A
+Reconstructing (incomplete total...):  71%|███████   | 42.3GB / 59.6GB, 1.48GB/s  [A
+Downloading bytes: ████████▌ | 51.3GB, 1.45GB/s  [A
+Reconstructing (incomplete total...):  76%|███████▌  | 45.2GB / 59.6GB, 1.60GB/s  [A
+Reconstructing (incomplete total...):  79%|███████▉  | 47.2GB / 59.6GB, 1.77GB/s  [A
+Reconstructing (incomplete total...):  84%|████████▍ | 50.1GB / 59.6GB, 1.82GB/s  [A
+Reconstructing (incomplete total...):  88%|████████▊ | 52.4GB / 59.6GB, 1.99GB/s  [A
+Reconstructing (incomplete total...):  94%|█████████▎| 55.8GB / 59.6GB, 2.02GB/s  [A
+Reconstructing (incomplete total...): 100%|██████████| 59.6GB / 59.6GB, 2.32GB/s  [A
+Fetching 14 files: 100%|██████████| 14/14 [00:54<00:00,  5.19s/it][AFetching 14 files: 100%|██████████| 14/14 [00:54<00:00,  3.91s/it]
+
+Downloading bytes: ██████████| 51.8GB, 1.39GB/s  [A
+Download complete: ██████████| 51.8GB, 1.39GB/s  [A
+Reconstruction complete: 100%|██████████| 59.6GB / 59.6GB, 2.66GB/s               [A/scratch/hf/hub/models--meta-models--Muse-Glimmer-30B/snapshots/1297fd7dfeac4598948a5d15886968435c81c2b7
+Download complete: ██████████| 51.8GB, 1.39GB/s  
+Reconstruction complete: 100%|██████████| 59.6GB / 59.6GB, 2.66GB/s  

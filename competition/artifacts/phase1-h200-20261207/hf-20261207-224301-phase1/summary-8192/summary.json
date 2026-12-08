@@ -1,0 +1,985 @@
+{
+ "trace_summary": {
+  "trace": "/scratch/profile/8192/trace/trace-cycle1-rank00.trace.json.gz",
+  "profiled_steps": 2,
+  "window_ms": 5629.673,
+  "gpu_busy_ms": 5167.488,
+  "gpu_idle_fraction": 0.0821,
+  "gpu_kernel_ms_total": 5168.11,
+  "gpu_kernel_ms_per_step": 2584.055,
+  "by_phase_ms": {
+   "backward": 3500.832,
+   "forward": 1636.272,
+   "optimizer": 31.005
+  },
+  "top_kernels": [
+   [
+    "nvjet_sm90_tst_192x192_64x4_2x1_v_bz_coopB_TNN",
+    1278.955,
+    418,
+    24.75
+   ],
+   [
+    "nvjet_sm90_tst_256x128_64x4_1x2_h_bz_coopA_TNT",
+    1060.974,
+    1872,
+    20.53
+   ],
+   [
+    "nvjet_sm90_tst_256x128_64x4_1x2_h_bz_coopA_NNT",
+    922.044,
+    1458,
+    17.84
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel",
+    557.213,
+    7482,
+    10.78
+   ],
+   [
+    "nvjet_sm90_tst_192x192_64x3_2x1_v_bz_coopB_NNN",
+    313.961,
+    104,
+    6.07
+   ],
+   [
+    "void cutlass::device_kernel",
+    302.93,
+    728,
+    5.86
+   ],
+   [
+    "void at::native::(anonymous namespace)::fused_dropout_kernel_vec",
+    184.648,
+    1456,
+    3.57
+   ],
+   [
+    "_norm_fwd_kernel",
+    103.154,
+    1250,
+    2.0
+   ],
+   [
+    "_norm_bwd_kernel",
+    82.194,
+    624,
+    1.59
+   ],
+   [
+    "_glu_fwd_kernel",
+    49.92,
+    208,
+    0.97
+   ],
+   [
+    "_glu_bwd_kernel",
+    42.314,
+    104,
+    0.82
+   ],
+   [
+    "nvjet_sm90_tst_64x80_64x11_1x4_h_bz_TNT",
+    39.883,
+    1248,
+    0.77
+   ],
+   [
+    "_adam_bf16_sr_kernel",
+    28.094,
+    1456,
+    0.54
+   ],
+   [
+    "nvjet_sm90_tst_128x128_64x6_2x1_v_bz_TNT",
+    20.173,
+    832,
+    0.39
+   ],
+   [
+    "_rotary_kernel",
+    19.212,
+    234,
+    0.37
+   ],
+   [
+    "nvjet_sm90_tst_64x160_64x6_1x2_h_bz_NTT",
+    18.718,
+    208,
+    0.36
+   ],
+   [
+    "nvjet_sm90_tst_64x128_64x8_1x2_h_bz_splitK_TNN",
+    18.177,
+    208,
+    0.35
+   ],
+   [
+    "nvjet_sm90_tst_64x192_64x6_1x2_h_bz_splitK_NNN",
+    17.768,
+    208,
+    0.34
+   ],
+   [
+    "nvjet_sm90_tst_64x64_64x13_4x1_v_bz_NTT",
+    16.77,
+    520,
+    0.32
+   ],
+   [
+    "void at::native::(anonymous namespace)::cunn_SoftMaxBackward",
+    13.346,
+    2,
+    0.26
+   ],
+   [
+    "void at::native::(anonymous namespace)::cunn_SoftMaxForward",
+    12.569,
+    2,
+    0.24
+   ],
+   [
+    "void at::native::unrolled_elementwise_kernel",
+    11.722,
+    58,
+    0.23
+   ],
+   [
+    "nvjet_sm90_tst_192x64_64x6_4x1_v_bz_NTT",
+    8.438,
+    104,
+    0.16
+   ],
+   [
+    "nvjet_sm90_tst_64x80_64x11_1x4_h_bz_NNT",
+    8.006,
+    312,
+    0.15
+   ],
+   [
+    "nvjet_sm90_tst_64x64_64x13_1x4_h_bz_NTT",
+    7.496,
+    208,
+    0.15
+   ],
+   [
+    "void at::native::reduce_kernel",
+    4.411,
+    34,
+    0.09
+   ],
+   [
+    "Memset (Device)",
+    4.31,
+    3852,
+    0.08
+   ],
+   [
+    "_forward_kernel",
+    3.604,
+    2,
+    0.07
+   ],
+   [
+    "Memcpy HtoD (Pinned -> Device)",
+    2.944,
+    2926,
+    0.06
+   ],
+   [
+    "void cublasLt::splitKreduce_kernel",
+    2.739,
+    832,
+    0.05
+   ],
+   [
+    "nvjet_sm90_tst_64x64_64x13_1x2_h_bz_splitK_NTT",
+    2.493,
+    104,
+    0.05
+   ],
+   [
+    "nvjet_sm90_tst_64x64_64x13_2x1_v_bz_splitK_NTT",
+    2.098,
+    104,
+    0.04
+   ],
+   [
+    "void at::native::(anonymous namespace)::multi_tensor_apply_kernel",
+    1.797,
+    80,
+    0.03
+   ],
+   [
+    "void at::native::elementwise_kernel",
+    1.676,
+    12,
+    0.03
+   ],
+   [
+    "nvjet_sm90_tst_32x64_64x16_2x4_h_bz_splitK_NTN",
+    1.248,
+    208,
+    0.02
+   ],
+   [
+    "nvjet_sm90_tst_64x64_64x13_1x2_h_bz_NNT",
+    0.92,
+    208,
+    0.02
+   ],
+   [
+    "void flash::prepare_varlen_num_blocks_kernel",
+    0.718,
+    208,
+    0.01
+   ],
+   [
+    "Memcpy DtoD (Device -> Device)",
+    0.219,
+    10,
+    0.0
+   ],
+   [
+    "void at::native::vectorized_gather_kernel<16, long>(char*, char*, long*, int, long, long, long, long, bool)",
+    0.085,
+    2,
+    0.0
+   ],
+   [
+    "void at::native::(anonymous namespace)::nll_loss_forward_reduce_cuda_kernel_2d",
+    0.044,
+    2,
+    0.0
+   ]
+  ],
+  "by_module_ms": [
+   [
+    "?_GroupedRMSNormBackward",
+    1672.427
+   ],
+   [
+    "Linear",
+    1327.036
+   ],
+   [
+    "?MmBackward0",
+    1323.568
+   ],
+   [
+    "?FlashAttnVarlenFuncBackward",
+    179.618
+   ],
+   [
+    "?NativeDropoutBackward0",
+    92.012
+   ],
+   [
+    "Dropout",
+    90.248
+   ],
+   [
+    "?ViewBackward0",
+    82.061
+   ],
+   [
+    "MuseGlimmerTextAttention",
+    79.239
+   ],
+   [
+    "?MulBackward0",
+    67.452
+   ],
+   [
+    "?_FusedGLUBackward",
+    42.314
+   ],
+   [
+    "(none)",
+    40.877
+   ],
+   [
+    "MuseGlimmerForConditionalGeneration",
+    36.608
+   ],
+   [
+    "MuseGlimmerTextCenteredRMSNorm",
+    29.228
+   ],
+   [
+    "MuseGlimmerTextMLP",
+    24.875
+   ],
+   [
+    "MuseGlimmerRMSNorm",
+    23.134
+   ],
+   [
+    "MuseGlimmerTextDecoderLayer",
+    15.855
+   ],
+   [
+    "?LogSoftmaxBackward0",
+    13.346
+   ],
+   [
+    "?_RotaryEmbeddingBackward",
+    6.352
+   ],
+   [
+    "?ToCopyBackward0",
+    5.001
+   ],
+   [
+    "?SigmoidBackward0",
+    4.936
+   ],
+   [
+    "?TanhBackward0",
+    4.505
+   ],
+   [
+    "?DivBackward0",
+    3.088
+   ],
+   [
+    "?NllLossBackward0",
+    2.85
+   ],
+   [
+    "?PowBackward0",
+    1.042
+   ],
+   [
+    "?MeanBackward1",
+    0.261
+   ],
+   [
+    "MuseGlimmerTextNormedEmbedding",
+    0.085
+   ],
+   [
+    "MuseGlimmerTextRotaryEmbedding",
+    0.044
+   ],
+   [
+    "MuseGlimmerTextModel",
+    0.038
+   ],
+   [
+    "MuseGlimmerModel",
+    0.011
+   ]
+  ],
+  "by_module_launches": [
+   [
+    "?_GroupedRMSNormBackward",
+    7774
+   ],
+   [
+    "?MmBackward0",
+    5932
+   ],
+   [
+    "Linear",
+    4996
+   ],
+   [
+    "(none)",
+    4674
+   ],
+   [
+    "?NativeDropoutBackward0",
+    1144
+   ],
+   [
+    "?MulBackward0",
+    1056
+   ],
+   [
+    "?ViewBackward0",
+    936
+   ],
+   [
+    "Dropout",
+    728
+   ],
+   [
+    "?FlashAttnVarlenFuncBackward",
+    728
+   ],
+   [
+    "MuseGlimmerTextAttention",
+    598
+   ],
+   [
+    "MuseGlimmerTextCenteredRMSNorm",
+    416
+   ],
+   [
+    "MuseGlimmerRMSNorm",
+    228
+   ],
+   [
+    "MuseGlimmerTextDecoderLayer",
+    208
+   ],
+   [
+    "MuseGlimmerTextMLP",
+    104
+   ],
+   [
+    "?_FusedGLUBackward",
+    104
+   ],
+   [
+    "?SigmoidBackward0",
+    104
+   ],
+   [
+    "?_RotaryEmbeddingBackward",
+    78
+   ],
+   [
+    "MuseGlimmerForConditionalGeneration",
+    32
+   ],
+   [
+    "MuseGlimmerTextRotaryEmbedding",
+    18
+   ],
+   [
+    "MuseGlimmerTextModel",
+    16
+   ],
+   [
+    "?PowBackward0",
+    14
+   ],
+   [
+    "?ToCopyBackward0",
+    12
+   ],
+   [
+    "MuseGlimmerModel",
+    10
+   ],
+   [
+    "?NllLossBackward0",
+    10
+   ],
+   [
+    "?DivBackward0",
+    8
+   ],
+   [
+    "?TanhBackward0",
+    4
+   ],
+   [
+    "MuseGlimmerTextNormedEmbedding",
+    2
+   ],
+   [
+    "?LogSoftmaxBackward0",
+    2
+   ],
+   [
+    "?MeanBackward1",
+    2
+   ]
+  ],
+  "by_phase_module_ms": [
+   [
+    "backward | ?_GroupedRMSNormBackward",
+    1672.427
+   ],
+   [
+    "forward | Linear",
+    1327.036
+   ],
+   [
+    "backward | ?MmBackward0",
+    1323.568
+   ],
+   [
+    "backward | ?FlashAttnVarlenFuncBackward",
+    179.618
+   ],
+   [
+    "backward | ?NativeDropoutBackward0",
+    92.012
+   ],
+   [
+    "forward | Dropout",
+    90.248
+   ],
+   [
+    "backward | ?ViewBackward0",
+    82.061
+   ],
+   [
+    "forward | MuseGlimmerTextAttention",
+    79.239
+   ],
+   [
+    "backward | ?MulBackward0",
+    67.452
+   ],
+   [
+    "backward | ?_FusedGLUBackward",
+    42.314
+   ],
+   [
+    "forward | MuseGlimmerForConditionalGeneration",
+    36.608
+   ],
+   [
+    "optimizer | (none)",
+    31.005
+   ],
+   [
+    "forward | MuseGlimmerTextCenteredRMSNorm",
+    29.228
+   ],
+   [
+    "forward | MuseGlimmerTextMLP",
+    24.875
+   ],
+   [
+    "forward | MuseGlimmerRMSNorm",
+    23.134
+   ],
+   [
+    "forward | MuseGlimmerTextDecoderLayer",
+    15.855
+   ],
+   [
+    "backward | ?LogSoftmaxBackward0",
+    13.346
+   ],
+   [
+    "forward | (none)",
+    9.872
+   ],
+   [
+    "backward | ?_RotaryEmbeddingBackward",
+    6.352
+   ],
+   [
+    "backward | ?ToCopyBackward0",
+    5.001
+   ],
+   [
+    "backward | ?SigmoidBackward0",
+    4.936
+   ],
+   [
+    "backward | ?TanhBackward0",
+    4.505
+   ],
+   [
+    "backward | ?DivBackward0",
+    3.088
+   ],
+   [
+    "backward | ?NllLossBackward0",
+    2.85
+   ],
+   [
+    "backward | ?PowBackward0",
+    1.042
+   ],
+   [
+    "backward | ?MeanBackward1",
+    0.261
+   ],
+   [
+    "forward | MuseGlimmerTextNormedEmbedding",
+    0.085
+   ],
+   [
+    "forward | MuseGlimmerTextRotaryEmbedding",
+    0.044
+   ],
+   [
+    "forward | MuseGlimmerTextModel",
+    0.038
+   ],
+   [
+    "forward | MuseGlimmerModel",
+    0.011
+   ]
+  ],
+  "by_halo_or_modeling_frame_ms": [
+   [
+    "halo/models/families/muse_glimmer.py(100): forward",
+    2208.65
+   ],
+   [
+    "halo/kernels/gated_residual.py(126): backward",
+    459.431
+   ],
+   [
+    "halo/models/gradient_checkpointing.py(256): _call_with_gradient_carrying_input",
+    368.028
+   ],
+   [
+    "halo/kernels/gated_residual.py(113): forward",
+    103.154
+   ],
+   [
+    "halo/trainers/sft.py(152): compute_loss",
+    95.222
+   ],
+   [
+    "halo/kernels/fused_glu.py(224): _glu_forward",
+    49.92
+   ],
+   [
+    "halo/kernels/fused_glu.py(232): _glu_backward",
+    42.314
+   ],
+   [
+    "halo/optimizers/adamw_bf16.py(290): _launch_fused",
+    28.094
+   ],
+   [
+    "halo/kernels/rotary_embedding.py(82): _rotate",
+    19.212
+   ],
+   [
+    "halo/trainers/sft.py(72): _record_loss_metrics",
+    7.771
+   ],
+   [
+    "halo/optimizers/adamw_bf16.py(333): _fused_adam_bf16_step",
+    2.911
+   ],
+   [
+    "halo/trainers/loop/dataloaders.py(219): _run_epoch",
+    1.846
+   ],
+   [
+    "halo/models/families/muse_glimmer.py(59): forward",
+    1.552
+   ],
+   [
+    "halo/trainers/metrics/world_metrics.py(102): _compensated_sum",
+    0.043
+   ],
+   [
+    "halo/trainers/metrics/world_metrics.py(88): _column",
+    0.03
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py(65): __next__",
+    0.029
+   ],
+   [
+    "halo/models/attention/layout.py(113): flops_for_documents",
+    0.025
+   ],
+   [
+    "halo/trainers/loop/step_guard.py(119): _copy_norm_to_host",
+    0.024
+   ],
+   [
+    "halo/trainers/loop/step_guard.py(205): _maybe_log_save_evaluate",
+    0.016
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py(204): _extract_output_token_count",
+    0.015
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py(166): _accumulate_attention_flops",
+    0.013
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py(31): count_attended_tokens",
+    0.012
+   ],
+   [
+    "halo/models/attention/backend_setup.py(192): preprocess",
+    0.012
+   ],
+   [
+    "halo/trainers/metrics/world_metrics.py(308): world_sums",
+    0.011
+   ],
+   [
+    "halo/trainers/distributed_trainer.py(619): training_step",
+    0.007
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py(188): drain_step_work",
+    0.005
+   ],
+   [
+    "halo/trainers/metrics/world_metrics.py(219): _all_reduce_columns",
+    0.005
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py(133): _extract_document_lengths",
+    0.005
+   ],
+   [
+    "halo/trainers/metrics/world_metrics.py(82): _staged",
+    0.003
+   ],
+   [
+    "halo/trainers/loop/step_guard.py(85): _hand_over_verdict",
+    0.003
+   ]
+  ],
+  "host_syncs": {
+   "cudaEventSynchronize": [
+    0.014,
+    2
+   ],
+   "cudaStreamSynchronize": [
+    0.091,
+    16
+   ],
+   "cudaDeviceSynchronize": [
+    0.017,
+    1
+   ]
+  },
+  "host_sync_sites": [
+   [
+    "halo/trainers/loop/step_guard.py(205): _maybe_log_save_evaluate <- aten::_local_scalar_dense",
+    4
+   ],
+   [
+    "halo/trainers/metrics/world_metrics.py(308): world_sums <- aten::copy_",
+    4
+   ],
+   [
+    "halo/trainers/sft.py(152): compute_loss <- aten::_local_scalar_dense",
+    4
+   ],
+   [
+    "halo/trainers/loop/step_guard.py(133): _settle_device_verdict <- ?",
+    2
+   ],
+   [
+    "halo/trainers/metrics/world_metrics.py(219): _all_reduce_columns <- aten::copy_",
+    2
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py(188): drain_step_work <- aten::copy_",
+    2
+   ],
+   [
+    "halo/callbacks/torch_profiler.py(95): on_step_end <- ?",
+    1
+   ]
+  ],
+  "top_cpu_ops_inclusive_ms": [
+   [
+    "aten::mm",
+    2347.033,
+    8324
+   ],
+   [
+    "autograd::engine::evaluate_function: _GroupedRMSNormBackward",
+    1712.358,
+    624
+   ],
+   [
+    "_GroupedRMSNormBackward",
+    1703.423,
+    624
+   ],
+   [
+    "autograd::engine::evaluate_function: MmBackward0",
+    1282.722,
+    2290
+   ],
+   [
+    "MmBackward0",
+    1266.311,
+    2290
+   ],
+   [
+    "aten::linear",
+    1249.407,
+    4578
+   ],
+   [
+    "aten::matmul",
+    1205.205,
+    4578
+   ],
+   [
+    "aten::mul",
+    429.236,
+    2966
+   ],
+   [
+    "aten::dropout",
+    296.212,
+    1456
+   ],
+   [
+    "aten::native_dropout",
+    291.202,
+    1456
+   ],
+   [
+    "autograd::engine::evaluate_function: MulBackward0",
+    227.351,
+    944
+   ],
+   [
+    "MulBackward0",
+    222.008,
+    944
+   ],
+   [
+    "_GroupedRMSNorm",
+    211.557,
+    1250
+   ],
+   [
+    "aten::to",
+    115.443,
+    9274
+   ],
+   [
+    "FlashAttnVarlenFunc",
+    111.563,
+    208
+   ],
+   [
+    "aten::_to_copy",
+    108.773,
+    3404
+   ],
+   [
+    "autograd::engine::evaluate_function: NativeDropoutBackward0",
+    89.719,
+    728
+   ],
+   [
+    "flash_attn_3::_flash_attn_forward",
+    89.594,
+    208
+   ],
+   [
+    "autograd::engine::evaluate_function: ViewBackward0",
+    88.04,
+    4372
+   ],
+   [
+    "aten::copy_",
+    87.715,
+    6326
+   ],
+   [
+    "aten::add_",
+    84.186,
+    1254
+   ],
+   [
+    "aten::add",
+    73.281,
+    1894
+   ],
+   [
+    "autograd::engine::evaluate_function: FlashAttnVarlenFuncBackward",
+    57.478,
+    104
+   ],
+   [
+    "FlashAttnVarlenFuncBackward",
+    56.207,
+    104
+   ],
+   [
+    "aten::t",
+    55.834,
+    11236
+   ],
+   [
+    "flash_attn_3::fwd",
+    50.817,
+    208
+   ],
+   [
+    "aten::pin_memory",
+    46.921,
+    2912
+   ],
+   [
+    "_FusedGLU",
+    45.604,
+    208
+   ],
+   [
+    "aten::empty_like",
+    44.89,
+    6514
+   ],
+   [
+    "NativeDropoutBackward0",
+    44.331,
+    728
+   ],
+   [
+    "flash_attn_3::_flash_attn_backward",
+    42.077,
+    104
+   ],
+   [
+    "aten::reshape",
+    41.852,
+    13346
+   ],
+   [
+    "aten::transpose",
+    37.754,
+    13108
+   ],
+   [
+    "aten::empty_strided",
+    37.53,
+    8986
+   ],
+   [
+    "aten::native_dropout_backward",
+    34.715,
+    728
+   ],
+   [
+    "autograd::engine::evaluate_function: SigmoidBackward0",
+    31.707,
+    104
+   ],
+   [
+    "aten::view",
+    31.299,
+    16272
+   ],
+   [
+    "SigmoidBackward0",
+    31.147,
+    104
+   ],
+   [
+    "aten::sigmoid_backward",
+    29.837,
+    104
+   ],
+   [
+    "flash_attn_3::bwd",
+    28.609,
+    104
+   ]
+  ],
+  "kernel_launches": 29938
+ }
+}

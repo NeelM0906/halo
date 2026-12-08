@@ -1,0 +1,166 @@
+profiled steps 2, window 3852 ms, GPU busy 3263 ms (idle 15.3%), kernels 50902
+GPU ms by phase: backward 2245, forward 990, optimizer 29
+
+Top kernels (total ms, count, % of GPU time):
+       722.6     1456   22.1%  nvjet_sm90_tst_256x128_64x4_1x2_h_bz_coopA_TNT
+       606.1    18958   18.6%  void at::native::vectorized_elementwise_kernel
+       410.5      626   12.6%  nvjet_sm90_tst_192x192_64x3_1x2_h_bz_coopB_NNN
+       366.5      416   11.2%  nvjet_sm90_tst_192x192_64x4_1x2_h_bz_coopB_TNN
+       334.2     6410   10.2%  void at::native::elementwise_kernel
+       185.3      416    5.7%  nvjet_sm90_tst_256x128_64x4_1x2_h_bz_coopA_NNT
+       134.7     2760    4.1%  void at::native::unrolled_elementwise_kernel
+       112.0      728    3.4%  void cutlass::device_kernel
+        90.3     1456    2.8%  void at::native::(anonymous namespace)::fused_dropout_kernel_vec
+        66.9     1906    2.0%  void at::native::reduce_kernel
+        28.1        2    0.9%  nvjet_sm90_tst_320x128_64x3_1x2_h_bz_coopB_TNT
+        26.6     1456    0.8%  _adam_bf16_sr_kernel
+        26.2      634    0.8%  Memcpy DtoD (Device -> Device)
+        22.7     1248    0.7%  nvjet_sm90_tst_32x64_64x16_2x1_v_bz_TNN
+        13.5      312    0.4%  void at::native::(anonymous namespace)::CatArrayBatchedCopy
+        12.6      832    0.4%  nvjet_sm90_tst_128x64_64x8_1x2_h_bz_TNT
+        11.0      416    0.3%  nvjet_sm90_tst_168x128_64x5_1x2_h_bz_TNN
+        10.5      208    0.3%  nvjet_sm90_tst_64x160_64x6_1x2_h_bz_NTT
+        10.3      208    0.3%  nvjet_sm90_tst_64x128_64x8_1x2_h_bz_splitK_TNN
+        10.3      520    0.3%  nvjet_sm90_tst_128x128_64x6_2x1_v_bz_NNT
+        10.0      520    0.3%  nvjet_sm90_tst_64x64_64x13_4x1_v_bz_NTT
+         9.0      208    0.3%  nvjet_sm90_tst_64x128_64x8_1x2_h_bz_splitK_NNN
+         6.7        2    0.2%  void at::native::(anonymous namespace)::cunn_SoftMaxBackward
+         6.4        2    0.2%  void at::native::(anonymous namespace)::cunn_SoftMaxForward
+         4.6      104    0.1%  nvjet_sm90_tst_192x64_64x6_4x1_v_bz_NTT
+
+Kernel launches by module (2 steps):
+       16756  ?MulBackward0
+        5932  ?MmBackward0
+        4996  Linear
+        4672  (none)
+        4160  MuseGlimmerTextCenteredRMSNorm
+        3134  ?PowBackward0
+        1488  MuseGlimmerRMSNorm
+        1464  ?ToCopyBackward0
+        1300  MuseGlimmerTextAttention
+        1248  ?RsqrtBackward0
+        1144  ?NativeDropoutBackward0
+         884  ?ViewBackward0
+         780  ?SliceBackward0
+         728  Dropout
+         728  ?FlashAttnVarlenFuncBackward
+         626  ?MeanBackward1
+         208  MuseGlimmerTextDecoderLayer
+         156  ?NegBackward0
+         104  SiLUActivation
+         104  MuseGlimmerTextMLP
+         104  ?SiluBackward0
+         104  ?SigmoidBackward0
+          20  MuseGlimmerForConditionalGeneration
+          18  MuseGlimmerTextRotaryEmbedding
+          16  MuseGlimmerTextModel
+          10  MuseGlimmerModel
+           6  ?DivBackward0
+           6  ?NllLossBackward0
+           2  MuseGlimmerTextNormedEmbedding
+           2  ?LogSoftmaxBackward0
+
+GPU ms by phase | module:
+      1160.1  backward | ?MulBackward0
+       656.6  backward | ?MmBackward0
+       651.7  forward | Linear
+       164.0  forward | MuseGlimmerTextCenteredRMSNorm
+       130.7  backward | ?PowBackward0
+        72.8  backward | ?ToCopyBackward0
+        66.8  backward | ?FlashAttnVarlenFuncBackward
+        50.8  forward | MuseGlimmerTextAttention
+        47.5  backward | ?NativeDropoutBackward0
+        44.4  forward | Dropout
+        37.7  backward | ?ViewBackward0
+        32.9  backward | ?MeanBackward1
+        29.1  optimizer | (none)
+        25.7  forward | MuseGlimmerRMSNorm
+        17.9  forward | MuseGlimmerForConditionalGeneration
+        13.5  backward | ?SiluBackward0
+        11.7  forward | MuseGlimmerTextMLP
+         9.3  forward | SiLUActivation
+         8.5  backward | ?SliceBackward0
+         8.2  forward | MuseGlimmerTextDecoderLayer
+         6.7  backward | ?LogSoftmaxBackward0
+         5.8  forward | (none)
+         2.6  backward | ?SigmoidBackward0
+         2.3  backward | ?TanhBackward0
+         2.1  backward | ?NegBackward0
+         1.6  backward | ?RsqrtBackward0
+         1.5  backward | ?DivBackward0
+         1.4  backward | ?NllLossBackward0
+         0.0  forward | MuseGlimmerTextNormedEmbedding
+         0.0  forward | MuseGlimmerTextModel
+         0.0  forward | MuseGlimmerTextRotaryEmbedding
+         0.0  forward | MuseGlimmerModel
+
+GPU ms by innermost toolkit or modeling frame:
+       936.3  halo/models/gradient_checkpointing.py(256): _call_with_gradient_carrying_input
+        47.5  halo/trainers/sft.py(152): compute_loss
+        26.6  halo/optimizers/adamw_bf16.py(290): _launch_fused
+         3.8  halo/trainers/sft.py(72): _record_loss_metrics
+         2.5  halo/optimizers/adamw_bf16.py(333): _fused_adam_bf16_step
+         1.8  halo/trainers/loop/dataloaders.py(219): _run_epoch
+         0.0  halo/trainers/metrics/world_metrics.py(102): _compensated_sum
+         0.0  halo/trainers/metrics/world_metrics.py(88): _column
+         0.0  halo/models/attention/layout.py(113): flops_for_documents
+         0.0  halo/trainers/metrics/token_metrics.py(65): __next__
+         0.0  halo/trainers/loop/step_guard.py(119): _copy_norm_to_host
+         0.0  halo/trainers/loop/step_guard.py(205): _maybe_log_save_evaluate
+         0.0  halo/trainers/metrics/token_metrics.py(166): _accumulate_attention_flops
+         0.0  halo/trainers/metrics/token_metrics.py(204): _extract_output_token_count
+         0.0  halo/models/attention/backend_setup.py(192): preprocess
+         0.0  halo/trainers/metrics/world_metrics.py(308): world_sums
+         0.0  halo/trainers/metrics/token_metrics.py(31): count_attended_tokens
+         0.0  halo/trainers/distributed_trainer.py(619): training_step
+         0.0  halo/trainers/metrics/token_metrics.py(188): drain_step_work
+         0.0  halo/trainers/metrics/world_metrics.py(219): _all_reduce_columns
+
+Host syncs (ms, count): {"cudaEventSynchronize": [0.013, 2], "cudaStreamSynchronize": [0.093, 16], "cudaDeviceSynchronize": [0.012, 1]}
+       4  halo/trainers/loop/step_guard.py(205): _maybe_log_save_evaluate <- aten::_local_scalar_dense
+       4  halo/trainers/metrics/world_metrics.py(308): world_sums <- aten::copy_
+       4  halo/trainers/sft.py(152): compute_loss <- aten::_local_scalar_dense
+       2  halo/trainers/loop/step_guard.py(133): _settle_device_verdict <- ?
+       2  halo/trainers/metrics/world_metrics.py(219): _all_reduce_columns <- aten::copy_
+       2  halo/trainers/metrics/token_metrics.py(188): drain_step_work <- aten::copy_
+       1  halo/callbacks/torch_profiler.py(95): on_step_end <- ?
+
+Top CPU ops, inclusive ms (count):
+      1033.0     2400  autograd::engine::evaluate_function: MulBackward0
+       967.1     2400  MulBackward0
+       679.1    11808  aten::mul
+       620.6     8324  aten::mm
+       414.0     4578  aten::linear
+       377.7     4578  aten::matmul
+       359.9     2290  autograd::engine::evaluate_function: MmBackward0
+       346.5     2290  MmBackward0
+       286.9      836  autograd::engine::evaluate_function: PowBackward0
+       251.8      836  PowBackward0
+       172.2    16666  aten::to
+       163.8     2924  aten::pow
+       158.7     7880  aten::_to_copy
+       148.6     4288  aten::add
+       136.4    11894  aten::copy_
+       109.9      104  autograd::engine::evaluate_function: FlashAttnVarlenFuncBackward
+       108.7      104  FlashAttnVarlenFuncBackward
+       106.3     2190  aten::add_
+        95.8      104  flash_attn_3::_flash_attn_backward
+        90.5     3124  autograd::engine::evaluate_function: ViewBackward0
+        83.1      104  flash_attn_3::bwd
+        77.8     1456  aten::dropout
+        74.3      468  aten::neg
+        71.3     1456  aten::native_dropout
+        70.5      312  autograd::engine::evaluate_function: SliceBackward0
+
+Memory snapshot: peak 71.203 GiB allocated in the window, 57.668 GiB of it allocated before the window (weights, LoRA, optimizer, ...), reserved at end 73.525 GiB
+     7.369 GiB      59  transformers/models/muse_glimmer/modeling_muse_glimmer.py:forward
+     6.166 GiB       2  torch::unwind::unwind()
+     0.000 GiB       5  halo/trainers/metrics/token_metrics.py:__next__
+     0.000 GiB       2  transformers/models/muse_glimmer/modeling_muse_glimmer.py:_norm
+     0.000 GiB       4  halo/trainers/sft.py:_record_loss_metrics
+     0.000 GiB       1  halo/trainers/metrics/token_metrics.py:_accumulate_attention_flops
+     0.000 GiB       3  transformers/trainer.py:training_step
+     0.000 GiB       1  halo/trainers/metrics/token_metrics.py:_extract_output_token_count
+     0.000 GiB       1  halo/trainers/loop/step_guard.py:get_batch_samples
+     0.000 GiB       1  transformers/trainer.py:_clip_grad_norm
+

@@ -1,0 +1,1059 @@
+{
+ "trace_summary": {
+  "trace": "/scratch/profile/1024/trace/trace-cycle1-rank00.trace.json.gz",
+  "profiled_steps": 2,
+  "window_ms": 2813.759,
+  "gpu_busy_ms": 861.84,
+  "gpu_idle_fraction": 0.6937,
+  "gpu_kernel_ms_total": 861.983,
+  "gpu_kernel_ms_per_step": 430.992,
+  "by_phase_ms": {
+   "backward": 574.376,
+   "forward": 258.865,
+   "optimizer": 28.743
+  },
+  "top_kernels": [
+   [
+    "void at::native::vectorized_elementwise_kernel",
+    152.277,
+    18954,
+    17.67
+   ],
+   [
+    "nvjet_sm90_tst_320x128_64x3_1x2_h_bz_coopB_TNT",
+    151.573,
+    418,
+    17.58
+   ],
+   [
+    "nvjet_sm90_tst_256x128_64x4_2x4_h_bz_coopA_NNT",
+    107.193,
+    626,
+    12.44
+   ],
+   [
+    "nvjet_sm90_tst_144x128_64x6_1x2_h_bz_TNN",
+    89.319,
+    416,
+    10.36
+   ],
+   [
+    "void at::native::elementwise_kernel",
+    84.437,
+    6410,
+    9.8
+   ],
+   [
+    "void at::native::reduce_kernel",
+    36.941,
+    1906,
+    4.29
+   ],
+   [
+    "nvjet_sm90_tst_320x128_64x3_1x2_h_bz_coopB_NNT",
+    36.524,
+    104,
+    4.24
+   ],
+   [
+    "nvjet_sm90_tst_256x128_64x4_1x2_h_bz_coopA_TNT",
+    36.487,
+    1040,
+    4.23
+   ],
+   [
+    "void at::native::unrolled_elementwise_kernel",
+    30.718,
+    2758,
+    3.56
+   ],
+   [
+    "_adam_bf16_sr_kernel",
+    26.278,
+    1456,
+    3.05
+   ],
+   [
+    "void at::native::(anonymous namespace)::fused_dropout_kernel_vec",
+    23.63,
+    1456,
+    2.74
+   ],
+   [
+    "void cutlass::device_kernel",
+    12.778,
+    728,
+    1.48
+   ],
+   [
+    "nvjet_sm90_tst_256x128_64x4_1x2_h_bz_coopA_NNT",
+    9.339,
+    312,
+    1.08
+   ],
+   [
+    "nvjet_sm90_tst_32x64_64x16_2x4_h_bz_splitK_TNN",
+    7.9,
+    1248,
+    0.92
+   ],
+   [
+    "Memcpy DtoD (Device -> Device)",
+    7.269,
+    634,
+    0.84
+   ],
+   [
+    "nvjet_sm90_tst_64x64_64x13_2x1_v_bz_splitK_TNT",
+    4.345,
+    416,
+    0.5
+   ],
+   [
+    "void cublasLt::splitKreduce_kernel",
+    4.32,
+    2392,
+    0.5
+   ],
+   [
+    "nvjet_sm90_tst_64x64_64x13_4x1_v_bz_NTT",
+    3.765,
+    520,
+    0.44
+   ],
+   [
+    "nvjet_sm90_tst_256x128_64x4_4x2_h_bz_coopA_NNT",
+    3.594,
+    520,
+    0.42
+   ],
+   [
+    "void at::native::(anonymous namespace)::CatArrayBatchedCopy",
+    3.381,
+    312,
+    0.39
+   ],
+   [
+    "nvjet_sm90_tst_32x64_64x16_2x1_v_bz_splitK_TNN",
+    3.126,
+    208,
+    0.36
+   ],
+   [
+    "nvjet_sm90_tst_64x160_64x6_1x2_h_bz_NTT",
+    2.983,
+    208,
+    0.35
+   ],
+   [
+    "nvjet_sm90_tst_112x128_64x7_2x1_v_bz_TNN",
+    2.702,
+    416,
+    0.31
+   ],
+   [
+    "Memcpy HtoD (Pinned -> Device)",
+    2.478,
+    2926,
+    0.29
+   ],
+   [
+    "nvjet_sm90_tst_64x64_64x13_1x2_h_bz_splitK_NNT",
+    2.281,
+    208,
+    0.26
+   ],
+   [
+    "void at::native::(anonymous namespace)::multi_tensor_apply_kernel",
+    1.726,
+    80,
+    0.2
+   ],
+   [
+    "nvjet_sm90_tst_160x64_64x6_2x1_v_bz_NTN",
+    1.697,
+    104,
+    0.2
+   ],
+   [
+    "void at::native::(anonymous namespace)::cunn_SoftMaxBackward",
+    1.669,
+    2,
+    0.19
+   ],
+   [
+    "void at::native::(anonymous namespace)::cunn_SoftMaxForward",
+    1.603,
+    2,
+    0.19
+   ],
+   [
+    "Memset (Device)",
+    1.541,
+    1874,
+    0.18
+   ],
+   [
+    "nvjet_sm90_tst_32x64_64x16_2x1_v_bz_splitK_NNN",
+    1.389,
+    208,
+    0.16
+   ],
+   [
+    "nvjet_sm90_tst_64x64_64x13_1x4_h_bz_NTT",
+    1.119,
+    208,
+    0.13
+   ],
+   [
+    "nvjet_sm90_tst_64x48_64x15_2x4_h_bz_TNT",
+    1.117,
+    416,
+    0.13
+   ],
+   [
+    "nvjet_sm90_tst_32x64_64x16_2x4_h_bz_NTN",
+    0.824,
+    208,
+    0.1
+   ],
+   [
+    "nvjet_sm90_tst_64x8_64x16_1x2_h_bz_NNT",
+    0.656,
+    208,
+    0.08
+   ],
+   [
+    "void flash::prepare_varlen_num_blocks_kernel",
+    0.631,
+    208,
+    0.07
+   ],
+   [
+    "nvjet_sm90_tst_64x32_64x16_1x2_h_bz_NTT",
+    0.628,
+    104,
+    0.07
+   ],
+   [
+    "nvjet_sm90_tst_32x64_64x16_2x1_v_bz_NTN",
+    0.546,
+    104,
+    0.06
+   ],
+   [
+    "nvjet_sm90_tst_32x64_64x16_2x4_h_bz_splitK_NNN",
+    0.54,
+    104,
+    0.06
+   ],
+   [
+    "_forward_kernel",
+    0.505,
+    2,
+    0.06
+   ]
+  ],
+  "by_module_ms": [
+   [
+    "?MulBackward0",
+    303.192
+   ],
+   [
+    "?MmBackward0",
+    174.172
+   ],
+   [
+    "Linear",
+    169.273
+   ],
+   [
+    "MuseGlimmerTextCenteredRMSNorm",
+    45.773
+   ],
+   [
+    "?PowBackward0",
+    33.533
+   ],
+   [
+    "(none)",
+    31.726
+   ],
+   [
+    "?ToCopyBackward0",
+    15.08
+   ],
+   [
+    "Dropout",
+    11.809
+   ],
+   [
+    "?NativeDropoutBackward0",
+    10.817
+   ],
+   [
+    "MuseGlimmerTextAttention",
+    10.292
+   ],
+   [
+    "?ViewBackward0",
+    9.402
+   ],
+   [
+    "?MeanBackward1",
+    8.733
+   ],
+   [
+    "?FlashAttnVarlenFuncBackward",
+    8.085
+   ],
+   [
+    "MuseGlimmerRMSNorm",
+    7.035
+   ],
+   [
+    "MuseGlimmerForConditionalGeneration",
+    4.391
+   ],
+   [
+    "?SiluBackward0",
+    3.317
+   ],
+   [
+    "MuseGlimmerTextMLP",
+    3.083
+   ],
+   [
+    "?SliceBackward0",
+    2.535
+   ],
+   [
+    "SiLUActivation",
+    2.314
+   ],
+   [
+    "MuseGlimmerTextDecoderLayer",
+    1.829
+   ],
+   [
+    "?LogSoftmaxBackward0",
+    1.669
+   ],
+   [
+    "?RsqrtBackward0",
+    1.317
+   ],
+   [
+    "?NegBackward0",
+    0.647
+   ],
+   [
+    "?TanhBackward0",
+    0.572
+   ],
+   [
+    "?SigmoidBackward0",
+    0.548
+   ],
+   [
+    "?DivBackward0",
+    0.388
+   ],
+   [
+    "?NllLossBackward0",
+    0.37
+   ],
+   [
+    "MuseGlimmerTextModel",
+    0.032
+   ],
+   [
+    "MuseGlimmerTextRotaryEmbedding",
+    0.027
+   ],
+   [
+    "MuseGlimmerTextNormedEmbedding",
+    0.014
+   ],
+   [
+    "MuseGlimmerModel",
+    0.01
+   ]
+  ],
+  "by_module_launches": [
+   [
+    "?MulBackward0",
+    17276
+   ],
+   [
+    "Linear",
+    5516
+   ],
+   [
+    "(none)",
+    4672
+   ],
+   [
+    "?MmBackward0",
+    4474
+   ],
+   [
+    "MuseGlimmerTextCenteredRMSNorm",
+    4160
+   ],
+   [
+    "?PowBackward0",
+    3134
+   ],
+   [
+    "MuseGlimmerRMSNorm",
+    1488
+   ],
+   [
+    "?ToCopyBackward0",
+    1462
+   ],
+   [
+    "MuseGlimmerTextAttention",
+    1300
+   ],
+   [
+    "?RsqrtBackward0",
+    1248
+   ],
+   [
+    "?NativeDropoutBackward0",
+    1144
+   ],
+   [
+    "?ViewBackward0",
+    884
+   ],
+   [
+    "?SliceBackward0",
+    780
+   ],
+   [
+    "Dropout",
+    728
+   ],
+   [
+    "?FlashAttnVarlenFuncBackward",
+    728
+   ],
+   [
+    "?MeanBackward1",
+    626
+   ],
+   [
+    "MuseGlimmerTextDecoderLayer",
+    208
+   ],
+   [
+    "?NegBackward0",
+    156
+   ],
+   [
+    "SiLUActivation",
+    104
+   ],
+   [
+    "MuseGlimmerTextMLP",
+    104
+   ],
+   [
+    "?SiluBackward0",
+    104
+   ],
+   [
+    "?SigmoidBackward0",
+    104
+   ],
+   [
+    "MuseGlimmerTextRotaryEmbedding",
+    18
+   ],
+   [
+    "MuseGlimmerForConditionalGeneration",
+    18
+   ],
+   [
+    "MuseGlimmerTextModel",
+    16
+   ],
+   [
+    "MuseGlimmerModel",
+    10
+   ],
+   [
+    "?DivBackward0",
+    6
+   ],
+   [
+    "?NllLossBackward0",
+    4
+   ],
+   [
+    "MuseGlimmerTextNormedEmbedding",
+    2
+   ],
+   [
+    "?LogSoftmaxBackward0",
+    2
+   ],
+   [
+    "?TanhBackward0",
+    2
+   ]
+  ],
+  "by_phase_module_ms": [
+   [
+    "backward | ?MulBackward0",
+    303.192
+   ],
+   [
+    "backward | ?MmBackward0",
+    174.172
+   ],
+   [
+    "forward | Linear",
+    169.273
+   ],
+   [
+    "forward | MuseGlimmerTextCenteredRMSNorm",
+    45.773
+   ],
+   [
+    "backward | ?PowBackward0",
+    33.533
+   ],
+   [
+    "optimizer | (none)",
+    28.743
+   ],
+   [
+    "backward | ?ToCopyBackward0",
+    15.08
+   ],
+   [
+    "forward | Dropout",
+    11.809
+   ],
+   [
+    "backward | ?NativeDropoutBackward0",
+    10.817
+   ],
+   [
+    "forward | MuseGlimmerTextAttention",
+    10.292
+   ],
+   [
+    "backward | ?ViewBackward0",
+    9.402
+   ],
+   [
+    "backward | ?MeanBackward1",
+    8.733
+   ],
+   [
+    "backward | ?FlashAttnVarlenFuncBackward",
+    8.085
+   ],
+   [
+    "forward | MuseGlimmerRMSNorm",
+    7.035
+   ],
+   [
+    "forward | MuseGlimmerForConditionalGeneration",
+    4.391
+   ],
+   [
+    "backward | ?SiluBackward0",
+    3.317
+   ],
+   [
+    "forward | MuseGlimmerTextMLP",
+    3.083
+   ],
+   [
+    "forward | (none)",
+    2.983
+   ],
+   [
+    "backward | ?SliceBackward0",
+    2.535
+   ],
+   [
+    "forward | SiLUActivation",
+    2.314
+   ],
+   [
+    "forward | MuseGlimmerTextDecoderLayer",
+    1.829
+   ],
+   [
+    "backward | ?LogSoftmaxBackward0",
+    1.669
+   ],
+   [
+    "backward | ?RsqrtBackward0",
+    1.317
+   ],
+   [
+    "backward | ?NegBackward0",
+    0.647
+   ],
+   [
+    "backward | ?TanhBackward0",
+    0.572
+   ],
+   [
+    "backward | ?SigmoidBackward0",
+    0.548
+   ],
+   [
+    "backward | ?DivBackward0",
+    0.388
+   ],
+   [
+    "backward | ?NllLossBackward0",
+    0.37
+   ],
+   [
+    "forward | MuseGlimmerTextModel",
+    0.032
+   ],
+   [
+    "forward | MuseGlimmerTextRotaryEmbedding",
+    0.027
+   ],
+   [
+    "forward | MuseGlimmerTextNormedEmbedding",
+    0.014
+   ],
+   [
+    "forward | MuseGlimmerModel",
+    0.01
+   ]
+  ],
+  "by_halo_or_modeling_frame_ms": [
+   [
+    "halo/models/gradient_checkpointing.py(256): _call_with_gradient_carrying_input",
+    244.04
+   ],
+   [
+    "halo/optimizers/adamw_bf16.py(290): _launch_fused",
+    26.278
+   ],
+   [
+    "halo/trainers/sft.py(152): compute_loss",
+    11.832
+   ],
+   [
+    "halo/optimizers/adamw_bf16.py(333): _fused_adam_bf16_step",
+    2.465
+   ],
+   [
+    "halo/trainers/loop/dataloaders.py(219): _run_epoch",
+    1.769
+   ],
+   [
+    "halo/trainers/sft.py(72): _record_loss_metrics",
+    0.994
+   ],
+   [
+    "halo/trainers/metrics/world_metrics.py(102): _compensated_sum",
+    0.043
+   ],
+   [
+    "halo/trainers/metrics/world_metrics.py(88): _column",
+    0.03
+   ],
+   [
+    "halo/models/attention/layout.py(113): flops_for_documents",
+    0.025
+   ],
+   [
+    "halo/trainers/loop/step_guard.py(119): _copy_norm_to_host",
+    0.021
+   ],
+   [
+    "halo/trainers/loop/step_guard.py(205): _maybe_log_save_evaluate",
+    0.016
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py(166): _accumulate_attention_flops",
+    0.013
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py(204): _extract_output_token_count",
+    0.011
+   ],
+   [
+    "halo/models/attention/backend_setup.py(192): preprocess",
+    0.01
+   ],
+   [
+    "halo/trainers/metrics/world_metrics.py(308): world_sums",
+    0.01
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py(65): __next__",
+    0.01
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py(31): count_attended_tokens",
+    0.007
+   ],
+   [
+    "halo/trainers/distributed_trainer.py(619): training_step",
+    0.006
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py(188): drain_step_work",
+    0.005
+   ],
+   [
+    "halo/trainers/metrics/world_metrics.py(219): _all_reduce_columns",
+    0.005
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py(133): _extract_document_lengths",
+    0.005
+   ],
+   [
+    "halo/trainers/metrics/world_metrics.py(82): _staged",
+    0.003
+   ],
+   [
+    "halo/trainers/loop/step_guard.py(85): _hand_over_verdict",
+    0.003
+   ],
+   [
+    "halo/models/attention/layout.py(91): score_keys",
+    0.002
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py(84): _track_num_input_tokens",
+    0.002
+   ],
+   [
+    "halo/trainers/loop/step_guard.py(198): get_batch_samples",
+    0.002
+   ],
+   [
+    "halo/trainers/metrics/world_metrics.py(154): _fold_on_device",
+    0.002
+   ]
+  ],
+  "host_syncs": {
+   "cudaEventSynchronize": [
+    0.013,
+    2
+   ],
+   "cudaStreamSynchronize": [
+    0.091,
+    16
+   ],
+   "cudaDeviceSynchronize": [
+    0.013,
+    1
+   ]
+  },
+  "host_sync_sites": [
+   [
+    "halo/trainers/loop/step_guard.py(205): _maybe_log_save_evaluate <- aten::_local_scalar_dense",
+    4
+   ],
+   [
+    "halo/trainers/metrics/world_metrics.py(308): world_sums <- aten::copy_",
+    4
+   ],
+   [
+    "halo/trainers/sft.py(152): compute_loss <- aten::_local_scalar_dense",
+    4
+   ],
+   [
+    "halo/trainers/loop/step_guard.py(133): _settle_device_verdict <- ?",
+    2
+   ],
+   [
+    "halo/trainers/metrics/world_metrics.py(219): _all_reduce_columns <- aten::copy_",
+    2
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py(188): drain_step_work <- aten::copy_",
+    2
+   ],
+   [
+    "halo/callbacks/torch_profiler.py(95): on_step_end <- ?",
+    1
+   ]
+  ],
+  "top_cpu_ops_inclusive_ms": [
+   [
+    "autograd::engine::evaluate_function: MulBackward0",
+    786.73,
+    2400
+   ],
+   [
+    "MulBackward0",
+    757.274,
+    2400
+   ],
+   [
+    "aten::mm",
+    388.311,
+    8324
+   ],
+   [
+    "aten::linear",
+    364.227,
+    4578
+   ],
+   [
+    "aten::matmul",
+    324.825,
+    4578
+   ],
+   [
+    "aten::mul",
+    227.541,
+    11808
+   ],
+   [
+    "autograd::engine::evaluate_function: MmBackward0",
+    192.511,
+    2290
+   ],
+   [
+    "aten::to",
+    178.499,
+    16666
+   ],
+   [
+    "MmBackward0",
+    178.047,
+    2290
+   ],
+   [
+    "aten::_to_copy",
+    163.729,
+    7880
+   ],
+   [
+    "aten::copy_",
+    103.868,
+    11894
+   ],
+   [
+    "aten::pow",
+    86.513,
+    2924
+   ],
+   [
+    "aten::dropout",
+    78.238,
+    1456
+   ],
+   [
+    "autograd::engine::evaluate_function: PowBackward0",
+    77.794,
+    836
+   ],
+   [
+    "FlashAttnVarlenFunc",
+    71.955,
+    208
+   ],
+   [
+    "aten::native_dropout",
+    71.332,
+    1456
+   ],
+   [
+    "aten::add",
+    67.337,
+    4288
+   ],
+   [
+    "aten::empty_strided",
+    66.881,
+    11120
+   ],
+   [
+    "PowBackward0",
+    59.639,
+    836
+   ],
+   [
+    "flash_attn_3::_flash_attn_forward",
+    51.027,
+    208
+   ],
+   [
+    "aten::t",
+    48.88,
+    11236
+   ],
+   [
+    "autograd::engine::evaluate_function: FlashAttnVarlenFuncBackward",
+    46.26,
+    104
+   ],
+   [
+    "FlashAttnVarlenFuncBackward",
+    44.973,
+    104
+   ],
+   [
+    "aten::pin_memory",
+    43.003,
+    2912
+   ],
+   [
+    "autograd::engine::evaluate_function: ViewBackward0",
+    38.452,
+    3124
+   ],
+   [
+    "autograd::engine::evaluate_function: ToCopyBackward0",
+    37.717,
+    1254
+   ],
+   [
+    "autograd::engine::evaluate_function: NativeDropoutBackward0",
+    36.432,
+    728
+   ],
+   [
+    "aten::reshape",
+    35.986,
+    10850
+   ],
+   [
+    "aten::transpose",
+    34.226,
+    13108
+   ],
+   [
+    "aten::empty_like",
+    32.658,
+    4120
+   ],
+   [
+    "flash_attn_3::_flash_attn_backward",
+    30.517,
+    104
+   ],
+   [
+    "aten::type_as",
+    30.291,
+    1148
+   ],
+   [
+    "ToCopyBackward0",
+    29.354,
+    1254
+   ],
+   [
+    "autograd::engine::evaluate_function: RsqrtBackward0",
+    29.073,
+    416
+   ],
+   [
+    "aten::mean",
+    27.658,
+    1256
+   ],
+   [
+    "RsqrtBackward0",
+    26.771,
+    416
+   ],
+   [
+    "NativeDropoutBackward0",
+    26.071,
+    728
+   ],
+   [
+    "aten::_pin_memory",
+    25.084,
+    2912
+   ],
+   [
+    "aten::add_",
+    22.903,
+    2190
+   ],
+   [
+    "aten::rsqrt",
+    21.973,
+    832
+   ]
+  ],
+  "kernel_launches": 50478
+ },
+ "memory_summary": {
+  "snapshot": "/scratch/profile/1024/trace/mem-trace-rank00.pickle",
+  "events": 66546,
+  "allocated_at_end_gib": 57.668,
+  "reserved_at_end_gib": 61.961,
+  "peak_allocated_in_window_gib": 61.052,
+  "allocated_at_window_start_gib": 58.492,
+  "live_at_peak_allocated_in_window_gib": 3.384,
+  "live_at_peak_allocated_before_window_gib": 57.668,
+  "live_at_peak_by_owner_gib": [
+   [
+    "transformers/models/muse_glimmer/modeling_muse_glimmer.py:forward",
+    1.842,
+    59
+   ],
+   [
+    "torch::unwind::unwind()",
+    1.542,
+    2
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py:__next__",
+    0.0,
+    5
+   ],
+   [
+    "transformers/models/muse_glimmer/modeling_muse_glimmer.py:_norm",
+    0.0,
+    2
+   ],
+   [
+    "halo/trainers/sft.py:_record_loss_metrics",
+    0.0,
+    4
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py:_accumulate_attention_flops",
+    0.0,
+    1
+   ],
+   [
+    "transformers/trainer.py:training_step",
+    0.0,
+    3
+   ],
+   [
+    "halo/trainers/metrics/token_metrics.py:_extract_output_token_count",
+    0.0,
+    1
+   ],
+   [
+    "halo/trainers/loop/step_guard.py:get_batch_samples",
+    0.0,
+    1
+   ],
+   [
+    "transformers/trainer.py:_clip_grad_norm",
+    0.0,
+    1
+   ]
+  ]
+ }
+}

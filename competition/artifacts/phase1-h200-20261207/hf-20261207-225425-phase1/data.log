@@ -1,0 +1,540 @@
+[compare] scratch root /scratch/reference (from --root)
+/usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62: UserWarning: Triton is not supported on current platform, roll back to CPU.
+  _cpu_device_warning()
+12/08/2026 03:56:04 - WARNING - bitsandbytes.backends.cpu.ops - Failed to load CPU gemm_4bit_forward from kernels-community: No module named 'kernels'. Please make sure you already `pip install kernels` and the kernels >= 0.11.1
+
+Downloading bytes:           |  0.00B            [A
+Reconstructing (incomplete total...): |          |  0.00B /  0.00B            [A
+Fetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s][AFetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 2993.79it/s]
+
+Download complete:           |  0.00B            [A
+Reconstruction complete: |          |  0.00B /  0.00B                         [A[INFO|configuration_utils.py:1035] 2026-12-08 03:56:05,062 >> loading configuration file /scratch/hf/hub/models--meta-models--Muse-Glimmer-30B/snapshots/1297fd7dfeac4598948a5d15886968435c81c2b7/config.json
+[INFO|configuration_utils.py:1109] 2026-12-08 03:56:05,068 >> Model config MuseGlimmerConfig {
+  "architectures": [
+    "MuseGlimmerForConditionalGeneration"
+  ],
+  "dtype": "bfloat16",
+  "image_token_id": 200092,
+  "model_type": "muse_glimmer",
+  "out_hidden_size": 6144,
+  "projector_hidden_act": "gelu",
+  "projector_hidden_size": 4096,
+  "text_config": {
+    "attention_bias": false,
+    "attention_dropout": 0.0,
+    "bos_token_id": 200000,
+    "eos_token_id": 200001,
+    "final_logit_softcapping": 20.0,
+    "head_dim": 128,
+    "hidden_activation": "silu",
+    "hidden_size": 6656,
+    "initializer_range": 0.02,
+    "intermediate_size": 19968,
+    "layer_rope_theta": [
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0
+    ],
+    "layer_types": [
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention"
+    ],
+    "max_position_embeddings": 131072,
+    "model_type": "muse_glimmer_text",
+    "num_attention_heads": 32,
+    "num_hidden_layers": 52,
+    "num_key_value_heads": 2,
+    "output_multiplier": 0.19611613513818404,
+    "pad_token_id": null,
+    "post_norm_eps": 1e-08,
+    "qk_scale_factor": 3.87,
+    "rms_norm_eps": 1e-05,
+    "rope_parameters": {
+      "rope_theta": 500000.0,
+      "rope_type": "default"
+    },
+    "sliding_window": 2048,
+    "tie_word_embeddings": false,
+    "use_cache": true,
+    "vocab_size": 202048
+  },
+  "transformers_version": "5.24.1",
+  "video_token_id": 200091,
+  "vision_config": {
+    "hidden_act": "gelu",
+    "hidden_size": 1536,
+    "intermediate_size": 8960,
+    "layer_norm_eps": 1e-05,
+    "layer_types": [
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "full_attention"
+    ],
+    "max_position_embeddings": 1024,
+    "merge_size": 2,
+    "model_type": "muse_glimmer_vision",
+    "num_attention_heads": 16,
+    "num_hidden_layers": 50,
+    "patch_size": 14,
+    "patch_temporal": 2,
+    "pos_emb_height": 32,
+    "pos_emb_width": 32,
+    "rope_parameters": {
+      "rope_theta": 10000.0,
+      "rope_type": "axial"
+    }
+  }
+}
+
+Download complete:           |  0.00B            
+Reconstruction complete: |          |  0.00B /  0.00B            
+
+README.md:   0%|          | 0.00/3.90k [00:00<?, ?B/s][AREADME.md: 100%|██████████| 3.90k/3.90k [00:00<00:00, 21.2MB/s]
+
+data/train_sft-00000-of-00003-a3ecf92756(…): reconstructing file:   0%|          |  0.00B /  244MB            [Adata/train_sft-00000-of-00003-a3ecf92756(…): downloading bytes:           |  0.00B            data/train_sft-00000-of-00003-a3ecf92756(…): downloading bytes:           |  251kB            data/train_sft-00000-of-00003-a3ecf92756(…): downloading bytes: ██████▏   |  151MB, 12.5MB/s  
+data/train_sft-00000-of-00003-a3ecf92756(…): reconstructing file: 100%|██████████|  244MB /  244MB            [Adata/train_sft-00000-of-00003-a3ecf92756(…): downloading bytes: ██████████|  244MB, 21.2MB/s  data/train_sft-00000-of-00003-a3ecf92756(…): downloading bytes: ██████████|  244MB, 21.2MB/s  
+data/train_sft-00000-of-00003-a3ecf92756(…): reconstructing file: 100%|██████████|  244MB /  244MB, 22.6MB/s  
+
+data/train_sft-00001-of-00003-0a1804bcb6(…): reconstructing file:   0%|          |  0.00B /  244MB            [Adata/train_sft-00001-of-00003-0a1804bcb6(…): downloading bytes:           |  0.00B            data/train_sft-00001-of-00003-0a1804bcb6(…): downloading bytes:           |  380kB            data/train_sft-00001-of-00003-0a1804bcb6(…): downloading bytes: ███████▉  |  194MB, 16.2MB/s  
+data/train_sft-00001-of-00003-0a1804bcb6(…): reconstructing file: 100%|██████████|  244MB /  244MB            [Adata/train_sft-00001-of-00003-0a1804bcb6(…): downloading bytes: ██████████|  244MB, 21.7MB/s  data/train_sft-00001-of-00003-0a1804bcb6(…): downloading bytes: ██████████|  244MB, 21.7MB/s  
+data/train_sft-00001-of-00003-0a1804bcb6(…): reconstructing file: 100%|██████████|  244MB /  244MB, 22.8MB/s  
+
+data/train_sft-00002-of-00003-ee46ed25cf(…): reconstructing file:   0%|          |  0.00B /  244MB            [Adata/train_sft-00002-of-00003-ee46ed25cf(…): downloading bytes:           |  0.00B            data/train_sft-00002-of-00003-ee46ed25cf(…): downloading bytes:           | 2.34MB, 51.6kB/s  data/train_sft-00002-of-00003-ee46ed25cf(…): downloading bytes: ███████▋  |  187MB, 15.6MB/s  
+data/train_sft-00002-of-00003-ee46ed25cf(…): reconstructing file:  27%|██▋       | 67.1MB /  244MB            [Adata/train_sft-00002-of-00003-ee46ed25cf(…): downloading bytes: ██████████|  244MB, 21.6MB/s  data/train_sft-00002-of-00003-ee46ed25cf(…): downloading bytes: ██████████|  244MB, 21.6MB/s  
+data/train_sft-00002-of-00003-ee46ed25cf(…): reconstructing file: 100%|██████████|  244MB /  244MB, 22.8MB/s  
+
+data/test_sft-00000-of-00001-f7dfac4afe5(…): reconstructing file:   0%|          |  0.00B / 81.2MB            [Adata/test_sft-00000-of-00001-f7dfac4afe5(…): downloading bytes:           |  0.00B            data/test_sft-00000-of-00001-f7dfac4afe5(…): downloading bytes: ▏         | 1.54MB, 50.0kB/s  data/test_sft-00000-of-00001-f7dfac4afe5(…): downloading bytes: ███████▊  | 63.7MB, 5.25MB/s  
+data/test_sft-00000-of-00001-f7dfac4afe5(…): reconstructing file: 100%|██████████| 81.2MB / 81.2MB            [Adata/test_sft-00000-of-00001-f7dfac4afe5(…): downloading bytes: ██████████| 81.1MB, 7.27MB/s  data/test_sft-00000-of-00001-f7dfac4afe5(…): downloading bytes: ██████████| 81.1MB, 7.27MB/s  
+data/test_sft-00000-of-00001-f7dfac4afe5(…): reconstructing file: 100%|██████████| 81.2MB / 81.2MB, 7.63MB/s  
+
+data/train_gen-00000-of-00003-a6c9fb894b(…): reconstructing file:   0%|          |  0.00B /  244MB            [Adata/train_gen-00000-of-00003-a6c9fb894b(…): downloading bytes:           |  0.00B            data/train_gen-00000-of-00003-a6c9fb894b(…): downloading bytes: ▏         | 4.28MB,  108kB/s  data/train_gen-00000-of-00003-a6c9fb894b(…): downloading bytes: ████████▍ |  206MB, 17.4MB/s  
+data/train_gen-00000-of-00003-a6c9fb894b(…): reconstructing file:  55%|█████▍    |  134MB /  244MB            [Adata/train_gen-00000-of-00003-a6c9fb894b(…): downloading bytes: ██████████|  243MB, 21.6MB/s  data/train_gen-00000-of-00003-a6c9fb894b(…): downloading bytes: ██████████|  243MB, 21.6MB/s  
+data/train_gen-00000-of-00003-a6c9fb894b(…): reconstructing file: 100%|██████████|  244MB /  244MB, 22.6MB/s  
+
+data/train_gen-00001-of-00003-d6a0402e41(…): reconstructing file:   0%|          |  0.00B /  243MB            [Adata/train_gen-00001-of-00003-d6a0402e41(…): downloading bytes:           |  0.00B            data/train_gen-00001-of-00003-d6a0402e41(…): downloading bytes:           | 1.68MB, 54.1kB/s  data/train_gen-00001-of-00003-d6a0402e41(…): downloading bytes: ███████▍  |  180MB, 15.1MB/s  
+data/train_gen-00001-of-00003-d6a0402e41(…): reconstructing file:  55%|█████▌    |  134MB /  243MB            [Adata/train_gen-00001-of-00003-d6a0402e41(…): downloading bytes: ██████████|  243MB, 21.4MB/s  data/train_gen-00001-of-00003-d6a0402e41(…): downloading bytes: ██████████|  243MB, 21.4MB/s  
+data/train_gen-00001-of-00003-d6a0402e41(…): reconstructing file: 100%|██████████|  243MB /  243MB, 22.6MB/s  
+
+data/train_gen-00002-of-00003-c0db75b92a(…): reconstructing file:   0%|          |  0.00B /  243MB            [Adata/train_gen-00002-of-00003-c0db75b92a(…): downloading bytes:           |  0.00B            data/train_gen-00002-of-00003-c0db75b92a(…): downloading bytes:           |  625kB, 9.99kB/s  data/train_gen-00002-of-00003-c0db75b92a(…): downloading bytes: ███████▉  |  192MB, 16.0MB/s  
+data/train_gen-00002-of-00003-c0db75b92a(…): reconstructing file:  28%|██▊       | 67.0MB /  243MB            [Adata/train_gen-00002-of-00003-c0db75b92a(…): downloading bytes: ██████████|  243MB, 21.8MB/s  data/train_gen-00002-of-00003-c0db75b92a(…): downloading bytes: ██████████|  243MB, 21.8MB/s  
+data/train_gen-00002-of-00003-c0db75b92a(…): reconstructing file: 100%|██████████|  243MB /  243MB, 22.8MB/s  
+
+data/test_gen-00000-of-00001-3d4cd830914(…): reconstructing file:   0%|          |  0.00B / 80.4MB            [Adata/test_gen-00000-of-00001-3d4cd830914(…): downloading bytes:           |  0.00B            data/test_gen-00000-of-00001-3d4cd830914(…): downloading bytes: ▏         | 1.74MB, 62.8kB/s  data/test_gen-00000-of-00001-3d4cd830914(…): downloading bytes: █████████ | 73.2MB, 6.08MB/s  
+data/test_gen-00000-of-00001-3d4cd830914(…): reconstructing file: 100%|██████████| 80.4MB / 80.4MB            [Adata/test_gen-00000-of-00001-3d4cd830914(…): downloading bytes: ██████████| 80.2MB, 7.29MB/s  data/test_gen-00000-of-00001-3d4cd830914(…): downloading bytes: ██████████| 80.2MB, 7.29MB/s  
+data/test_gen-00000-of-00001-3d4cd830914(…): reconstructing file: 100%|██████████| 80.4MB / 80.4MB, 7.59MB/s  
+
+Generating train_sft split:   0%|          | 0/207865 [00:00<?, ? examples/s][A
+Generating train_sft split:  38%|███▊      | 79289/207865 [00:01<00:01, 75133.59 examples/s][A
+Generating train_sft split:  79%|███████▊  | 163577/207865 [00:02<00:00, 79963.55 examples/s][AGenerating train_sft split: 100%|██████████| 207865/207865 [00:02<00:00, 80351.19 examples/s]
+
+Generating test_sft split:   0%|          | 0/23110 [00:00<?, ? examples/s][AGenerating test_sft split: 100%|██████████| 23110/23110 [00:00<00:00, 91857.01 examples/s]
+
+Generating train_gen split:   0%|          | 0/256032 [00:00<?, ? examples/s][A
+Generating train_gen split:  46%|████▌     | 118344/256032 [00:01<00:01, 113046.10 examples/s][A
+Generating train_gen split:  92%|█████████▏| 234688/256032 [00:02<00:00, 108323.75 examples/s][AGenerating train_gen split: 100%|██████████| 256032/256032 [00:02<00:00, 108626.01 examples/s]
+
+Generating test_gen split:   0%|          | 0/28304 [00:00<?, ? examples/s][AGenerating test_gen split: 100%|██████████| 28304/28304 [00:00<00:00, 112468.41 examples/s]
+[INFO|configuration_utils.py:1035] 2026-12-08 03:56:34,192 >> loading configuration file /scratch/hf/hub/models--meta-models--Muse-Glimmer-30B/snapshots/1297fd7dfeac4598948a5d15886968435c81c2b7/config.json
+[INFO|configuration_utils.py:1109] 2026-12-08 03:56:34,198 >> Model config MuseGlimmerConfig {
+  "architectures": [
+    "MuseGlimmerForConditionalGeneration"
+  ],
+  "dtype": "bfloat16",
+  "image_token_id": 200092,
+  "model_type": "muse_glimmer",
+  "out_hidden_size": 6144,
+  "projector_hidden_act": "gelu",
+  "projector_hidden_size": 4096,
+  "text_config": {
+    "attention_bias": false,
+    "attention_dropout": 0.0,
+    "bos_token_id": 200000,
+    "eos_token_id": 200001,
+    "final_logit_softcapping": 20.0,
+    "head_dim": 128,
+    "hidden_activation": "silu",
+    "hidden_size": 6656,
+    "initializer_range": 0.02,
+    "intermediate_size": 19968,
+    "layer_rope_theta": [
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0,
+      500000.0,
+      500000.0,
+      500000.0,
+      0
+    ],
+    "layer_types": [
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "sliding_attention",
+      "full_attention"
+    ],
+    "max_position_embeddings": 131072,
+    "model_type": "muse_glimmer_text",
+    "num_attention_heads": 32,
+    "num_hidden_layers": 52,
+    "num_key_value_heads": 2,
+    "output_multiplier": 0.19611613513818404,
+    "pad_token_id": null,
+    "post_norm_eps": 1e-08,
+    "qk_scale_factor": 3.87,
+    "rms_norm_eps": 1e-05,
+    "rope_parameters": {
+      "rope_theta": 500000.0,
+      "rope_type": "default"
+    },
+    "sliding_window": 2048,
+    "tie_word_embeddings": false,
+    "use_cache": true,
+    "vocab_size": 202048
+  },
+  "transformers_version": "5.24.1",
+  "video_token_id": 200091,
+  "vision_config": {
+    "hidden_act": "gelu",
+    "hidden_size": 1536,
+    "intermediate_size": 8960,
+    "layer_norm_eps": 1e-05,
+    "layer_types": [
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "window_attention",
+      "window_attention",
+      "full_attention",
+      "window_attention",
+      "full_attention"
+    ],
+    "max_position_embeddings": 1024,
+    "merge_size": 2,
+    "model_type": "muse_glimmer_vision",
+    "num_attention_heads": 16,
+    "num_hidden_layers": 50,
+    "patch_size": 14,
+    "patch_temporal": 2,
+    "pos_emb_height": 32,
+    "pos_emb_width": 32,
+    "rope_parameters": {
+      "rope_theta": 10000.0,
+      "rope_type": "axial"
+    }
+  }
+}
+
+[INFO|configuration_utils.py:1108] 2026-12-08 03:56:34,198 >> loading configuration file /scratch/hf/hub/models--meta-models--Muse-Glimmer-30B/snapshots/1297fd7dfeac4598948a5d15886968435c81c2b7/generation_config.json
+[INFO|configuration_utils.py:1154] 2026-12-08 03:56:34,198 >> Generate config GenerationConfig {
+  "bos_token_id": 200000,
+  "do_sample": true,
+  "eos_token_id": [
+    200001,
+    200008
+  ],
+  "max_length": 131072,
+  "pad_token_id": 200018,
+  "temperature": 1.0,
+  "top_k": 64,
+  "top_p": 0.95
+}
+
+12/08/2026 03:56:34 - WARNING - halo.data.pipeline.map_cache_key - Dataset-map cache fingerprint for build_chat_row_processor.<locals>.process_row skips a value of type dict it cannot fingerprint — changes to that value will NOT invalidate the cache. If it affects the map output, thread it through cache_key_extras.
+
+tokenizing train (num_proc=17):   0%|          | 0/4096 [00:00<?, ? examples/s][A
+tokenizing train (num_proc=17):   0%|          | 15/4096 [00:01<07:48,  8.72 examples/s][A
+tokenizing train (num_proc=17):  78%|███████▊  | 3187/4096 [00:02<00:00, 1443.06 examples/s][Atokenizing train (num_proc=17): 100%|██████████| 4096/4096 [00:03<00:00, 1148.89 examples/s]
+
+filtering train (num_proc=17):   0%|          | 0/4096 [00:00<?, ? examples/s][Afiltering train (num_proc=17): 100%|██████████| 4096/4096 [00:01<00:00, 3936.92 examples/s]
+12/08/2026 03:56:42 - WARNING - halo.data.pipeline.map_cache_key - Dataset-map cache fingerprint for _bake_labels.<locals>.<lambda> skips a value of type dict it cannot fingerprint — changes to that value will NOT invalidate the cache. If it affects the map output, thread it through cache_key_extras.
+
+masking completions in train (num_proc=17):   0%|          | 0/4096 [00:00<?, ? examples/s][A
+masking completions in train (num_proc=17):   1%|▏         | 60/4096 [00:01<02:04, 32.41 examples/s][Amasking completions in train (num_proc=17): 100%|██████████| 4096/4096 [00:02<00:00, 1480.67 examples/s]
+
+Saving the dataset (0/1 shards):   0%|          | 0/800 [00:00<?, ? examples/s][A
+Saving the dataset (1/1 shards): 100%|██████████| 800/800 [00:00<00:00, 147162.11 examples/s][ASaving the dataset (1/1 shards): 100%|██████████| 800/800 [00:00<00:00, 142240.07 examples/s]
+
+Saving the dataset (0/1 shards):   0%|          | 0/1 [00:00<?, ? examples/s][A
+Saving the dataset (1/1 shards): 100%|██████████| 1/1 [00:00<00:00, 392.32 examples/s][ASaving the dataset (1/1 shards): 100%|██████████| 1/1 [00:00<00:00, 367.57 examples/s]
+[data] muse-glimmer-30b-sft-lora-1gpu seq 1024: 1 data-parallel ranks, sha256 ae73c91e5319509d1cd1edc8cc5191cbadc2c2a5ff989848527483afab45c457
+[compare] muse-glimmer-30b-sft-lora-1gpu 1024: sha256 ae73c91e5319509d1cd1edc8cc5191cbadc2c2a5ff989848527483afab45c457

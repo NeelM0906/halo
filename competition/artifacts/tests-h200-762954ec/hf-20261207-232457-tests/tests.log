@@ -1,0 +1,86 @@
+===== command 0
+  /usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:22: DeprecationWarning: Importing from torchao.dtypes.uintx.uintx_layout is deprecated. Please use 'from torchao.prototype.dtypes import UintxLayout, UintxTensor' instead. This import path will be removed in a future release of torchao. See https://github.com/pytorch/ao/issues/2752 for more details.
+    from .uintx_layout import (
+
+../usr/local/lib/python3.12/dist-packages/torchao/dtypes/__init__.py:23
+  /usr/local/lib/python3.12/dist-packages/torchao/dtypes/__init__.py:23: DeprecationWarning: Importing BlockSparseLayout from torchao.dtypes is deprecated. Please use 'from torchao.prototype.dtypes import BlockSparseLayout' instead. This import path will be removed in a future torchao release. Please check issue: https://github.com/pytorch/ao/issues/2752 for more details. 
+    from .uintx.block_sparse_layout import BlockSparseLayout
+
+../usr/local/lib/python3.12/dist-packages/torch/jit/_script.py:365: 14 warnings
+  /usr/local/lib/python3.12/dist-packages/torch/jit/_script.py:365: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/cpu/grpo/test_weight_sync_engine_loaded_buffers.py::test_a_lora_push_carries_the_bias_under_its_hub_name
+  /usr/local/lib/python3.12/dist-packages/transformers/configuration_utils.py:726: FutureWarning: `rope_scaling` is deprecated and will be removed in a future version. Set `rope_parameters` instead, with `rope_type` and `rope_theta` included.
+    warnings.warn(
+
+tests/cpu/grpo/test_offline_grpo_vlm_trainer.py: 10 warnings
+tests/cpu/models/test_muse_glimmer_image_rows.py: 1 warning
+tests/cpu/trainers/test_shared_tied_copy_beside_expert_lora.py: 1 warning
+  /usr/local/lib/python3.12/dist-packages/transformers/training_args.py:1541: FutureWarning: `gradient_checkpointing` is deprecated and will be removed in v6. Use `activation_checkpointing` instead.
+    warnings.warn(f"`{old}` is deprecated and will be removed in v6. Use `{new}` instead.", FutureWarning)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/cpu/checkpoint/test_drawn_base_adapters.py::test_the_folded_draw_passes_and_saves_as_the_trained_policy
+FAILED tests/cpu/grpo/test_weight_sync_engine_loaded_buffers.py::test_a_lora_push_carries_the_bias_under_its_hub_name
+FAILED tests/cpu/grpo/test_weight_sync_expert_tp_guard.py::test_expert_lora_without_expert_tp_still_folds
+FAILED tests/cpu/grpo/test_offline_grpo_vlm_trainer.py::test_every_forward_over_an_image_row_holds_its_pixels[run_start_sweep-full]
+FAILED tests/cpu/grpo/test_offline_grpo_vlm_trainer.py::test_every_forward_over_an_image_row_holds_its_pixels[adapters_off-full]
+FAILED tests/cpu/models/test_muse_glimmer_image_rows.py::test_the_lora_recipe_leaves_the_tower_and_projector_untouched_on_image_rows
+FAILED tests/cpu/grpo/test_offline_grpo_kl_reference.py::test_constructor_places_and_freezes_every_external_reference[full-ft-sweep]
+FAILED tests/cpu/grpo/test_offline_grpo_kl_reference.py::test_constructor_places_and_freezes_every_external_reference[native-expert-lora-live]
+FAILED tests/cpu/grpo/test_offline_grpo_kl_reference.py::test_explicit_reference_scores_both_splits_once_instead_of_the_live_policy
+FAILED tests/cpu/grpo/test_offline_grpo_reference_input_gate.py::test_unused_supplied_reference_column_is_discarded_instead_of_refused[plain-0.0]
+FAILED tests/cpu/grpo/test_offline_grpo_reference_input_gate.py::test_unused_supplied_reference_column_is_discarded_instead_of_refused[peft-0.0]
+FAILED tests/cpu/grpo/test_offline_grpo_reference_input_gate.py::test_unused_supplied_reference_column_is_discarded_instead_of_refused[peft-0.2]
+FAILED tests/cpu/grpo/test_offline_grpo_reference_input_gate.py::test_unused_supplied_reference_column_is_discarded_instead_of_refused[expert-0.2]
+FAILED tests/cpu/checkpoint/test_streaming_adapter_merge.py::test_an_attention_adapter_merges_into_the_packed_muse_spark_release
+FAILED tests/cpu/trainers/test_teacher_distillation_trainer.py::test_the_trainer_wraps_peft_through_prepare_policy_model_and_keeps_its_cast_flag
+FAILED tests/cpu/trainers/test_shared_tied_copy_beside_expert_lora.py::test_a_merged_save_run_checkpoints_resumes_and_exports_the_copy_tied
+16 failed, 35 passed, 30 warnings in 44.74s
+===== command 1
+SKIPPED [3] tests/common/tokenizers.py:47: tokenizer unsloth/gpt-oss-20b-BF16 is not in the local HF cache
+SKIPPED [1] tests/common/tokenizers.py:47: tokenizer Qwen/Qwen3-0.6B is not in the local HF cache
+768 passed, 4 skipped, 340 warnings, 4219 subtests passed in 128.04s (0:02:08)
+===== command 2
+  /usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:22: DeprecationWarning: Importing from torchao.dtypes.uintx.uintx_layout is deprecated. Please use 'from torchao.prototype.dtypes import UintxLayout, UintxTensor' instead. This import path will be removed in a future release of torchao. See https://github.com/pytorch/ao/issues/2752 for more details.
+    from .uintx_layout import (
+
+../usr/local/lib/python3.12/dist-packages/torchao/dtypes/__init__.py:23
+  /usr/local/lib/python3.12/dist-packages/torchao/dtypes/__init__.py:23: DeprecationWarning: Importing BlockSparseLayout from torchao.dtypes is deprecated. Please use 'from torchao.prototype.dtypes import BlockSparseLayout' instead. This import path will be removed in a future torchao release. Please check issue: https://github.com/pytorch/ao/issues/2752 for more details. 
+    from .uintx.block_sparse_layout import BlockSparseLayout
+
+../usr/local/lib/python3.12/dist-packages/torch/jit/_script.py:365: 14 warnings
+  /usr/local/lib/python3.12/dist-packages/torch/jit/_script.py:365: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/cpu/grpo/test_weight_sync_engine_loaded_buffers.py::test_a_lora_push_carries_the_bias_under_its_hub_name
+  /usr/local/lib/python3.12/dist-packages/transformers/configuration_utils.py:726: FutureWarning: `rope_scaling` is deprecated and will be removed in a future version. Set `rope_parameters` instead, with `rope_type` and `rope_theta` included.
+    warnings.warn(
+
+tests/cpu/grpo/test_offline_grpo_vlm_trainer.py: 10 warnings
+tests/cpu/models/test_muse_glimmer_image_rows.py: 1 warning
+tests/cpu/trainers/test_shared_tied_copy_beside_expert_lora.py: 1 warning
+  /usr/local/lib/python3.12/dist-packages/transformers/training_args.py:1541: FutureWarning: `gradient_checkpointing` is deprecated and will be removed in v6. Use `activation_checkpointing` instead.
+    warnings.warn(f"`{old}` is deprecated and will be removed in v6. Use `{new}` instead.", FutureWarning)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/cpu/checkpoint/test_drawn_base_adapters.py::test_the_folded_draw_passes_and_saves_as_the_trained_policy
+FAILED tests/cpu/grpo/test_weight_sync_engine_loaded_buffers.py::test_a_lora_push_carries_the_bias_under_its_hub_name
+FAILED tests/cpu/grpo/test_weight_sync_expert_tp_guard.py::test_expert_lora_without_expert_tp_still_folds
+FAILED tests/cpu/grpo/test_offline_grpo_vlm_trainer.py::test_every_forward_over_an_image_row_holds_its_pixels[run_start_sweep-full]
+FAILED tests/cpu/grpo/test_offline_grpo_vlm_trainer.py::test_every_forward_over_an_image_row_holds_its_pixels[adapters_off-full]
+FAILED tests/cpu/models/test_muse_glimmer_image_rows.py::test_the_lora_recipe_leaves_the_tower_and_projector_untouched_on_image_rows
+FAILED tests/cpu/grpo/test_offline_grpo_kl_reference.py::test_constructor_places_and_freezes_every_external_reference[full-ft-sweep]
+FAILED tests/cpu/grpo/test_offline_grpo_kl_reference.py::test_constructor_places_and_freezes_every_external_reference[native-expert-lora-live]
+FAILED tests/cpu/grpo/test_offline_grpo_kl_reference.py::test_explicit_reference_scores_both_splits_once_instead_of_the_live_policy
+FAILED tests/cpu/grpo/test_offline_grpo_reference_input_gate.py::test_unused_supplied_reference_column_is_discarded_instead_of_refused[plain-0.0]
+FAILED tests/cpu/grpo/test_offline_grpo_reference_input_gate.py::test_unused_supplied_reference_column_is_discarded_instead_of_refused[peft-0.0]
+FAILED tests/cpu/grpo/test_offline_grpo_reference_input_gate.py::test_unused_supplied_reference_column_is_discarded_instead_of_refused[peft-0.2]
+FAILED tests/cpu/grpo/test_offline_grpo_reference_input_gate.py::test_unused_supplied_reference_column_is_discarded_instead_of_refused[expert-0.2]
+FAILED tests/cpu/checkpoint/test_streaming_adapter_merge.py::test_an_attention_adapter_merges_into_the_packed_muse_spark_release
+FAILED tests/cpu/trainers/test_teacher_distillation_trainer.py::test_the_trainer_wraps_peft_through_prepare_policy_model_and_keeps_its_cast_flag
+FAILED tests/cpu/trainers/test_shared_tied_copy_beside_expert_lora.py::test_a_merged_save_run_checkpoints_resumes_and_exports_the_copy_tied
+16 failed, 35 passed, 30 warnings in 42.56s
