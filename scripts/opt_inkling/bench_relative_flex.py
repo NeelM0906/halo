@@ -7,13 +7,17 @@ causal and sliding kernels as the floor. Prints one line per variant with its ef
 from __future__ import annotations
 
 import argparse
+import types
 
 import torch
 import triton
 
+from halo.kernels import relative_attention as kernel
 from halo.models.attention import inkling2_relative_flex as flex
 
 HEADS, KV_HEADS, HEAD_DIM, EXTENT, WINDOW = 24, 8, 128, 1024, 1024
+# What the attention reads off its layer.
+LAYER = types.SimpleNamespace(rel_extent=EXTENT)
 # Kernel options to sweep, beside the shipped ones (None keeps the module's).
 OPTIONS = (
     None,
@@ -83,7 +87,7 @@ def _bench(seq: int, window: int | None) -> None:
             seq,
             window,
             lambda: flex.inkling2_relative_flex_attention(
-                None,
+                LAYER,
                 query,
                 key,
                 value,
@@ -195,6 +199,63 @@ def _probe(seq: int, window: int | None) -> None:
     )
 
 
+# Launch configs to sweep for the relative-attention kernel: (forward, key/value grads, query grads).
+KERNEL_CONFIGS = (
+    None,
+    ((128, 64, 8, 3), (64, 64, 4, 3), (64, 64, 4, 3)),
+    ((128, 64, 8, 3), (64, 128, 8, 2), (64, 64, 4, 2)),
+    ((128, 64, 8, 3), (64, 128, 8, 3), (128, 64, 8, 2)),
+    ((128, 64, 8, 3), (32, 64, 4, 2), (64, 64, 4, 2)),
+    ((128, 64, 8, 3), (64, 64, 4, 2), (128, 64, 8, 3)),
+    ((128, 64, 4, 3), (64, 64, 4, 2), (64, 32, 4, 2)),
+    ((128, 64, 8, 4), (128, 64, 8, 2), (64, 128, 8, 2)),
+)
+
+
+def _kernel_bench(seq: int, window: int | None) -> None:
+    """The relative-attention kernel against the shipped FlexAttention call, across launch configs."""
+    kind = "sliding" if window else "full"
+    print(f"kernel seq {seq} {kind}", flush=True)
+    positions = torch.arange(seq, device="cuda").unsqueeze(0)
+    query, key, value, bias, sinks = inputs = _inputs(seq, True)
+    _report(
+        "shipped flex",
+        seq,
+        window,
+        lambda: flex.inkling2_relative_flex_attention(
+            LAYER,
+            query,
+            key,
+            value,
+            None,
+            HEAD_DIM**-0.5,
+            sliding_window=window,
+            position_bias=bias,
+            sinks=sinks,
+            position_ids=positions,
+        )[0],
+        inputs,
+    )
+    layout = kernel.band_layout(EXTENT)
+    band = torch.nn.functional.pad(
+        bias.detach().flip(-1), (layout.offset - EXTENT + 1, layout.row - layout.offset - 1)
+    )
+    band.requires_grad_()
+    first = flex._first_keys(positions, window, 1, seq).contiguous()
+    shipped = kernel._CONFIGS
+    for configs in KERNEL_CONFIGS:
+        if configs is not None:
+            kernel._CONFIGS = kernel.KernelConfigs(*(kernel.LaunchConfig(*c) for c in configs))
+        _report(
+            f"kernel {'shipped' if configs is None else configs}",
+            seq,
+            window,
+            lambda: kernel.relative_attention(query, key, value, band, sinks, first, None, HEAD_DIM**-0.5, EXTENT),
+            (query, key, value, band, sinks),
+        )
+        kernel._CONFIGS = shipped
+
+
 def main() -> None:
     # Every option set compiles its own graphs.
     torch._dynamo.config.recompile_limit = 64
@@ -202,11 +263,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--seq", type=int, action="append")
     parser.add_argument("--probe", action="store_true", help="time what the relative-logits read costs")
+    parser.add_argument("--kernel", action="store_true", help="time the relative-attention kernel against flex")
     args = parser.parse_args()
     print(torch.__version__, torch.cuda.get_device_name(), flush=True)
     for seq in args.seq or (4096, 16384):
         for window in (None, WINDOW):
-            (_probe if args.probe else _bench)(seq, window)
+            (_kernel_bench if args.kernel else _probe if args.probe else _bench)(seq, window)
 
 
 if __name__ == "__main__":

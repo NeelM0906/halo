@@ -1,5 +1,5 @@
 """Inkling 2's patched forwards, on its classes and on Inkling-2-Mini's copies of them: the router and Mini's message
-gates at the run dtype, the compact relative logits ``inkling2_relative_flex`` reads, short convolutions whose taps
+gates at the run dtype, the relative logits ``inkling2_relative_flex`` reads, short convolutions whose taps
 stop at the start of each packed document, and the block and message attention residuals, message gates and per-head
 query, key, value and relative-logit norms on fused kernels, which the load warms."""
 
@@ -17,7 +17,7 @@ import transformers.models.inkling2_loop.modeling_inkling2_loop as inkling2_loop
 from halo.kernels.attention_residual import attention_residual, warm_attention_residual_kernels
 from halo.kernels.head_norm import head_l2_clip, head_rms_norm, warm_head_norm_kernels
 from halo.kernels.message_gate import message_gate_inputs, message_gate_mix, warm_message_gate_kernels
-from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX
+from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX, build_relative_logits
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.introspection.param_roles import FP32_INTERLAYER_RESIDUAL_ATTR
 from halo.models.kernel_warmups import register_kernel_warmup
@@ -146,27 +146,26 @@ def _relative_distance_forward(upstream):
 
 
 def _relative_position_bias_forward(upstream):
-    """Under ``inkling2_relative_flex``, the ``[batch, heads, q_len, rel_extent]`` logits in place of the dense
+    """Under ``inkling2_relative_flex``, the logits :func:`build_relative_logits` emits in place of the dense
     ``[batch, heads, q_len, kv_len]`` bias the eager path adds."""
 
     def forward(self, hidden_states, relative_distance, position_ids):
         # A KV-cache decode step has fewer queries than keys and runs the eager attention.
         q_len, kv_len = relative_distance.shape[-2:]
-        if not getattr(self, "emits_compact_logits", False) or q_len != kv_len:
+        if not getattr(self, "emits_kernel_logits", False) or q_len != kv_len:
             if relative_distance.stride() == (0, 0):  # get_relative_distance's stand-in for an uncached forward
                 positions = torch.arange(q_len, device=relative_distance.device)
                 relative_distance = positions[:, None] - positions[None, :]
             return upstream(self, hidden_states, relative_distance, position_ids)
         relative_states = self.linear(hidden_states).view(*hidden_states.shape[:-1], self.num_heads, -1)
         relative_states = self.norm(relative_states, position_ids)
-        # relative_states: [batch, q_len, num_heads, d_rel] -> [batch, num_heads, q_len, rel_extent]
-        return (relative_states @ self.proj).transpose(1, 2)
+        return build_relative_logits(relative_states, self.proj)
 
     return forward
 
 
 def _decoder_layer_forward(upstream):
-    """Sets what the layer's patched modules read for this call: whether the relative logits stay compact, and on each
+    """Sets what the layer's patched modules read for this call: whether the relative logits skip the dense bias, and on each
     short convolution the ``position_ids`` of a full-sequence forward (None under a KV cache). Set per layer call, so
     a gradient-checkpoint recompute, which calls the layer again, sets it too, as does each pass of a looped layer."""
 
@@ -174,7 +173,7 @@ def _decoder_layer_forward(upstream):
     @functools.wraps(upstream)
     def forward(self, *args, **kwargs):
         attention = self.self_attn
-        attention.relative_position_bias.emits_compact_logits = (
+        attention.relative_position_bias.emits_kernel_logits = (
             attention.config._attn_implementation == INKLING2_RELATIVE_FLEX
         )
         positions = kwargs.get("position_ids") if kwargs.get("cache") is None else None

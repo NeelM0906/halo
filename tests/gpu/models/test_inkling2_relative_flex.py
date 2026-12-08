@@ -2,15 +2,18 @@
 """Inkling 2 on ``inkling2_relative_flex``: the tiny model's logits and parameter gradients match the eager path on a
 batch whose rows outrun the sliding window and the relative extent and one of which is left-padded, at 48 and at 300
 tokens; a packed row of three documents scores each document as that document alone, in its logits and its gradients;
-the tiny Inkling-2-Mini, whose looped layers run three times, does both at 48 tokens;
-one Inkling-2-Small attention call at 8,192 tokens runs forward and backward faster and in less memory than eager; and
-at 2,048 tokens its bf16 gradients are no further from the fp64 eager attention's than the bf16 eager attention's."""
+the tiny Inkling-2-Mini, whose looped layers run three times, does both at 48 tokens; in bf16, where the layers emit
+the band the relative-attention kernel reads, both tiny models' logits and gradients on a padded batch and on a packed
+row are no further from the fp32 eager model's than the bf16 eager model's; one Inkling-2-Small attention call at
+8,192 tokens runs forward and backward faster and in less memory than eager; and at 2,048 tokens its bf16 gradients
+are no further from the fp64 eager attention's than the bf16 eager attention's."""
 
 import time
 
 import torch
 import transformers.models.inkling2.modeling_inkling2 as inkling2_modeling
 
+from halo.kernels.relative_attention import band_layout
 from halo.models.attention.inkling2_relative_flex import (
     INKLING2_RELATIVE_FLEX,
     inkling2_relative_flex_attention,
@@ -101,9 +104,68 @@ def check_packed_documents_stay_apart(family: str = "inkling2_text") -> None:
     )
 
 
+def _relative_error(got: torch.Tensor, reference: torch.Tensor) -> float:
+    return ((got.double() - reference.double()).norm() / reference.double().norm()).item()
+
+
+def _global_error(got: dict, reference: dict) -> float:
+    squared = sum((got[n].double() - reference[n].double()).square().sum() for n in reference)
+    return (squared / sum(reference[n].double().square().sum() for n in reference)).sqrt().item()
+
+
+def check_bf16_model_against_fp32(family: str = "inkling2_text") -> None:
+    """A padded batch and a packed row of three documents, each through the bf16 model's kernel path and its eager
+    path, against the fp32 eager model. A tiny bf16 model's error against fp32 swings by a factor of two with the
+    seed on either path, so the errors are summed over three seeds before the paths are compared."""
+    totals = {attn_implementation: [0.0, 0.0] for attn_implementation in ("eager", INKLING2_RELATIVE_FLEX)}
+    for seed in (5, 6, 7):
+        generator = torch.Generator(device=DEV).manual_seed(seed)
+        vocab = _model(family).config.vocab_size
+        input_ids = torch.randint(3, vocab, (2, LENGTH), device=DEV, generator=generator)
+        attention_mask = torch.ones_like(input_ids)
+        attention_mask[1, :7] = 0
+        batches = (
+            {"input_ids": input_ids, "attention_mask": attention_mask},
+            {
+                "input_ids": torch.randint(3, vocab, (1, sum(DOCUMENTS)), device=DEV, generator=generator),
+                "position_ids": torch.cat([torch.arange(n, device=DEV) for n in DOCUMENTS]).unsqueeze(0),
+            },
+        )
+        for batch in batches:
+            model = _model(family)
+            _use(model, "eager")
+            mask = batch.get("attention_mask")
+            real = torch.ones_like(batch["input_ids"], dtype=torch.bool) if mask is None else mask.bool()
+            reference_logits, reference_grads = _forward_backward(model, **batch)
+            model.to(torch.bfloat16)
+            for attn_implementation, total in totals.items():
+                _use(model, attn_implementation)
+                logits, grads = _forward_backward(model, **batch)
+                total[0] += _relative_error(logits[real], reference_logits[real])
+                total[1] += _global_error(grads, reference_grads)
+    log(
+        f"  bf16 vs fp32 eager over 3 seeds x (padded, packed), summed logits / gradient error: eager "
+        f"{totals['eager'][0]:.3f} / {totals['eager'][1]:.3f}, kernel {totals[INKLING2_RELATIVE_FLEX][0]:.3f} / "
+        f"{totals[INKLING2_RELATIVE_FLEX][1]:.3f}"
+    )
+    for index, what in enumerate(("logits", "gradient")):
+        kernel, eager = totals[INKLING2_RELATIVE_FLEX][index], totals["eager"][index]
+        assert kernel <= 1.25 * eager, (
+            f"the bf16 kernel path's summed {what} error is {kernel:.3f}, eager's {eager:.3f}"
+        )
+
+
 class _Layer(torch.nn.Module):
     num_key_value_groups = 6
+    rel_extent = 1024
     training = True
+
+
+def _band(relative: torch.Tensor) -> torch.Tensor:
+    """The compact ``[..., rel_extent]`` logits in the band layout a 16-bit layer emits."""
+    extent = relative.shape[-1]
+    layout = band_layout(extent)
+    return torch.nn.functional.pad(relative.flip(-1), (layout.offset - extent + 1, layout.row - layout.offset - 1))
 
 
 def _eager_attention(query, key, value, relative, sinks) -> torch.Tensor:
@@ -122,8 +184,9 @@ def _eager_attention(query, key, value, relative, sinks) -> torch.Tensor:
 
 
 def _flex_attention(query, key, value, relative, sinks) -> torch.Tensor:
+    logits = relative if relative.dtype == torch.float32 else _band(relative)
     out, _ = inkling2_relative_flex_attention(
-        _Layer(), query, key, value, None, scaling=query.shape[-1] ** -0.5, position_bias=relative, sinks=sinks
+        _Layer(), query, key, value, None, scaling=query.shape[-1] ** -0.5, position_bias=logits, sinks=sinks
     )
     return out
 
@@ -171,7 +234,7 @@ def check_speed_and_memory() -> None:
 
     def flex():
         out, _ = inkling2_relative_flex_attention(
-            layer, q, k, v, None, scaling=head_dim**-0.5, position_bias=rel, sinks=sinks
+            layer, q, k, v, None, scaling=head_dim**-0.5, position_bias=_band(rel), sinks=sinks
         )
         out.float().square().mean().backward()
 
@@ -189,7 +252,7 @@ def check_speed_and_memory() -> None:
 
 def check_bf16_against_fp64() -> None:
     """One full-attention call at Inkling-2-Small's head shape (48 query and 8 KV heads of 128, relative extent 1024),
-    2,048 tokens. The bf16 kernel call takes ``_KERNEL_OPTIONS``, which the fp32 tiny model does not reach."""
+    2,048 tokens, the bf16 call on the band the relative-attention kernel reads."""
     heads, kv_heads, head_dim, extent, length = 48, 8, 128, 1024, 2048
     generator = torch.Generator(device=DEV).manual_seed(4)
     shapes = {
@@ -241,6 +304,8 @@ def run(ctx) -> dict:
     record_check(
         checks, "mini_packed_documents_stay_apart", lambda: check_packed_documents_stay_apart("inkling2_loop_text")
     )
+    record_check(checks, "bf16_against_fp32", check_bf16_model_against_fp32)
+    record_check(checks, "mini_bf16_against_fp32", lambda: check_bf16_model_against_fp32("inkling2_loop_text"))
     record_check(checks, "speed_and_memory", check_speed_and_memory)
     record_check(checks, "bf16_against_fp64", check_bf16_against_fp64)
     return {"checks": checks}

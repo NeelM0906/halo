@@ -1,7 +1,8 @@
-"""The ``inkling2_relative_flex`` attention: Inkling 2's attention layers on compiled FlexAttention, the relative
-logits read per score at their compact ``[batch, heads, q_len, rel_extent]`` size, the sinks applied from the softmax
-normalizer, and causality, the sliding window, padding and packed documents in one block mask per row and forward. A
-KV-cache decode step runs the eager attention."""
+"""The ``inkling2_relative_flex`` attention: Inkling 2's attention layers with the relative logits read per score,
+never as a ``[q_len, kv_len]`` plane, and causality, the sliding window, padding and packed documents taken from
+``position_ids`` and the padding mask. On CUDA in 16 bits they run the relative-attention kernel on the logits' band
+layout; otherwise compiled FlexAttention on their compact ``[batch, heads, q_len, rel_extent]`` size, the sinks applied
+from the softmax normalizer. A KV-cache decode step runs the eager attention."""
 
 from __future__ import annotations
 
@@ -15,13 +16,21 @@ from torch.nn.attention.flex_attention import AuxRequest, BlockMask, create_bloc
 from transformers.masking_utils import ALL_MASK_ATTENTION_FUNCTIONS, eager_mask, flash_attention_mask
 from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
 
+from halo.kernels.relative_attention import (
+    SUPPORTED_DTYPES,
+    band_layout,
+    band_projection,
+    relative_attention,
+    warm_relative_attention_kernels,
+)
+
 logger = logging.getLogger(__name__)
 
 INKLING2_RELATIVE_FLEX = "inkling2_relative_flex"
 
 # Set on the forward's ``position_ids``, so every layer and the checkpoint recompute share the masks and they are freed
 # with the forward.
-_BLOCK_MASKS_ATTR = "_inkling2_relative_flex_block_masks"
+_MASKS_ATTR = "_inkling2_relative_flex_masks"
 
 # Inkling-2-Mini's are transformers' copies of Inkling 2's, classes of their own.
 _ATTENTION_CLASSES = (
@@ -69,6 +78,20 @@ def _first_keys(position_ids: torch.Tensor, window: int | None, batch: int, leng
     return first
 
 
+def _forward_masks(position_ids: torch.Tensor, key: tuple, padding_mask: torch.Tensor | None, build):
+    """``build()``'s masks, built once per forward and ``key`` and kept on ``position_ids``."""
+    cache = getattr(position_ids, _MASKS_ATTR, None)
+    if cache is None:
+        cache = {}
+        setattr(position_ids, _MASKS_ATTR, cache)
+    entry = cache.get(key)
+    if entry is not None and entry[0] is padding_mask:
+        return entry[1]
+    masks = build()
+    cache[key] = (padding_mask, masks)
+    return masks
+
+
 def _row_block_mask(first: torch.Tensor, valid: torch.Tensor) -> BlockMask:
     """``first`` and ``valid`` are int32 ``[seq]``. One mask function for every call, so the window and an absent
     padding mask are no guard of either compiled graph. ``valid`` is no bool tensor: with one captured, the fp32
@@ -87,15 +110,17 @@ def _row_block_masks(
 ) -> list[BlockMask]:
     """One mask per batch row, each over ``max(length, _MIN_ROW_LENGTH)`` tokens: a padding token past ``length``
     reaches itself alone. ``position_ids`` is ``[batch, seq]`` or one ``[1, seq]`` row every batch row shares."""
-    cache = getattr(position_ids, _BLOCK_MASKS_ATTR, None)
-    if cache is None:
-        cache = {}
-        setattr(position_ids, _BLOCK_MASKS_ATTR, cache)
-    key = (window, batch, length)
-    entry = cache.get(key)
-    if entry is not None and entry[0] is padding_mask:
-        return entry[1]
+    return _forward_masks(
+        position_ids,
+        ("block", window, batch, length),
+        padding_mask,
+        lambda: _build_row_block_masks(position_ids, padding_mask, window, batch, length),
+    )
 
+
+def _build_row_block_masks(
+    position_ids: torch.Tensor, padding_mask: torch.Tensor | None, window: int | None, batch: int, length: int
+) -> list[BlockMask]:
     first = _first_keys(position_ids, window, batch, length)
     if padding_mask is None:
         valid = torch.ones(batch, length, dtype=torch.int32, device=first.device)
@@ -106,12 +131,33 @@ def _row_block_masks(
         first = torch.cat([first, tail.expand(batch, -1)], dim=-1)
         valid = torch.nn.functional.pad(valid, (0, _MIN_ROW_LENGTH - length), value=1)
     # Each row's bounds as tensors of their own: the compiled graph guards on the batch size of a view's base.
-    block_masks = [
+    return [
         _row_block_mask(row_first.clone(), row_valid.clone())
         for row_first, row_valid in zip(first, valid, strict=True)
     ]
-    cache[key] = (padding_mask, block_masks)
-    return block_masks
+
+
+def _kernel_masks(
+    position_ids: torch.Tensor, padding_mask: torch.Tensor | None, window: int | None, batch: int, length: int
+) -> tuple[torch.Tensor, torch.Tensor | None]:
+    """The relative-attention kernel's ``first`` and ``valid``, int32 ``[batch, seq]``."""
+
+    def build():
+        first = _first_keys(position_ids, window, batch, length).contiguous()
+        valid = None if padding_mask is None else padding_mask.bool().to(torch.int32).contiguous()
+        return first, valid
+
+    return _forward_masks(position_ids, ("kernel", window, batch, length), padding_mask, build)
+
+
+def build_relative_logits(relative_states: torch.Tensor, projection: torch.Tensor) -> torch.Tensor:
+    """``relative_states`` ``[batch, q_len, heads, d_rel]`` mixed by the ``[d_rel, rel_extent]`` profiles into the
+    logits the attention reads: on CUDA in 16 bits the kernel's band, ``[batch, heads, q_len, row]`` in
+    ``band_layout(rel_extent)``; otherwise the compact ``[batch, heads, q_len, rel_extent]``."""
+    if relative_states.is_cuda and relative_states.dtype in SUPPORTED_DTYPES:
+        layout = band_layout(projection.shape[-1])
+        return relative_states.transpose(1, 2) @ band_projection(projection, layout)
+    return (relative_states @ projection).transpose(1, 2)
 
 
 def _relative_score_mod(position_bias: torch.Tensor):
@@ -148,10 +194,10 @@ def inkling2_relative_flex_attention(
     position_ids: torch.Tensor | None = None,
     **kwargs,
 ) -> tuple[torch.Tensor, None]:
-    """``query`` ``[B, H, Q, D]``, ``key``/``value`` ``[B, KV, Q, D]``, ``position_bias`` the compact
-    ``[B, H, Q, rel_extent]`` logits, ``sinks`` ``[B, H, Q, 1]``, ``attention_mask`` the 2D padding mask or None.
+    """``query`` ``[B, H, Q, D]``, ``key``/``value`` ``[B, KV, Q, D]``, ``position_bias`` the logits
+    :func:`build_relative_logits` emits, ``sinks`` ``[B, H, Q, 1]``, ``attention_mask`` the 2D padding mask or None.
 
-    The ``score_mod`` adds the bias entry at each score's distance, none at or past ``rel_extent``, so no
+    The band runs the relative-attention kernel. On the compact logits the ``score_mod`` adds the bias entry at each score's distance, none at or past ``rel_extent``, so no
     ``[q_len, kv_len]`` bias or score plane is built. The sink column, logit ``sink`` and value zero, takes the share
     ``exp(sink) / (exp(lse) + exp(sink))`` of the softmax mass, so the output is the sink-free attention scaled by
     ``sigmoid(lse - sink)``.
@@ -183,16 +229,21 @@ def inkling2_relative_flex_attention(
             f"{INKLING2_RELATIVE_FLEX} serves Inkling 2's text attention layers, which pass both a relative bias and "
             f"sinks; this call passes one of them."
         )
-    extent = position_bias.shape[-1]
-    if position_bias.shape != (batch, query.shape[1], length, extent):
+    extent = module.rel_extent
+    band = band_layout(extent).row
+    if position_bias.shape[:3] != (batch, query.shape[1], length) or position_bias.shape[-1] not in (extent, band):
         raise ValueError(
-            f"{INKLING2_RELATIVE_FLEX} reads the compact [batch, heads, q_len, rel_extent] relative logits, got "
-            f"{tuple(position_bias.shape)}: the relative-logits patch is not active on this layer."
+            f"{INKLING2_RELATIVE_FLEX} reads the [batch, heads, q_len, {extent}] relative logits or their "
+            f"[batch, heads, q_len, {band}] band, got {tuple(position_bias.shape)}: the relative-logits patch is not "
+            "active on this layer."
         )
     if position_ids is None:
         position_ids = torch.arange(length, device=query.device).unsqueeze(0)
     if attention_mask is not None and attention_mask.dim() != 2:
         raise ValueError(f"{INKLING2_RELATIVE_FLEX} takes a 2D padding mask, got shape {tuple(attention_mask.shape)}.")
+    if position_bias.shape[-1] == band:
+        first, valid = _kernel_masks(position_ids, attention_mask, sliding_window, batch, length)
+        return relative_attention(query, key, value, position_bias, sinks, first, valid, scaling, extent), None
     block_masks = _row_block_masks(position_ids, attention_mask, sliding_window, batch, length)
     padding = max(_MIN_ROW_LENGTH - length, 0)
     if padding:
@@ -245,7 +296,8 @@ def register_inkling2_relative_flex() -> str:
     return INKLING2_RELATIVE_FLEX
 
 
-def _warmup_calls(model: torch.nn.Module) -> set[_WarmupCall]:
+def _warmup_calls(model: torch.nn.Module) -> dict[_WarmupCall, torch.nn.Module]:
+    """One attention module of each signature, the layer a warm-up call stands in for."""
     return {
         _WarmupCall(
             module.num_heads,
@@ -253,7 +305,7 @@ def _warmup_calls(model: torch.nn.Module) -> set[_WarmupCall]:
             module.head_dim,
             module.rel_extent,
             module.scaling,
-        )
+        ): module
         for module in model.modules()
         if isinstance(module, _ATTENTION_CLASSES) and module.config._attn_implementation == INKLING2_RELATIVE_FLEX
     }
@@ -262,14 +314,20 @@ def _warmup_calls(model: torch.nn.Module) -> set[_WarmupCall]:
 def warm_inkling2_relative_flex_kernels(
     model: torch.nn.Module, *, dtype: torch.dtype, device: torch.device | None = None
 ) -> None:
-    """Compile the block-mask graph and, per attention signature of the model, the training and forward-only graphs,
-    so no rank compiles one mid-run. Rank-local; the caller fences it."""
+    """Per attention signature of the model, compile the relative-attention kernels on CUDA in a 16-bit ``dtype``, or
+    else the block-mask graph and the training and forward-only FlexAttention graphs, so no rank compiles one mid-run.
+    Rank-local; the caller fences it."""
     calls = _warmup_calls(model)
     if not calls:
         return
     if device is None:
         device = torch.device(f"cuda:{torch.cuda.current_device()}")
-    for call in sorted(calls, key=str):
+    if device.type == "cuda" and dtype in SUPPORTED_DTYPES:
+        for call in sorted(calls, key=str):
+            warm_relative_attention_kernels(device, dtype, call.heads, call.kv_heads, call.head_dim, call.extent)
+        logger.info(f"Compiled the {INKLING2_RELATIVE_FLEX} relative-attention kernels of {len(calls)} call(s)")
+        return
+    for call, module in sorted(calls.items(), key=str):
         span = max(call.extent, _TILE)
         seq = 2 * span + 3  # past the relative extent (a sliding layer's window), off the tile edge; two documents
         position_ids = torch.cat([torch.arange(span), torch.arange(seq - span)]).to(device).unsqueeze(0)
@@ -279,7 +337,7 @@ def warm_inkling2_relative_flex_kernels(
                 return torch.zeros(shape, device=device, dtype=dtype, requires_grad=records_grad)
 
             out, _ = inkling2_relative_flex_attention(
-                None,
+                module,
                 zeros(1, call.heads, seq, call.head_dim),
                 zeros(1, call.kv_heads, seq, call.head_dim),
                 zeros(1, call.kv_heads, seq, call.head_dim),
