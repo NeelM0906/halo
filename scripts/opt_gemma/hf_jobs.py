@@ -1,5 +1,6 @@
 """The opt-gemma work on Hugging Face Jobs, 2x H200: profile and time gemma4-26b-a4b-sft-ep2 at chosen points, run
-test commands in the image over HEAD, or compare the base commit with HEAD through ``compare.py run``. A job clones
+test commands in the image over HEAD, or compare the base commit with HEAD through ``compare.py run`` or, as a
+``preview`` at 1 or 2 repeats, through the competition tip's ``relaxed_repeats.py``. A job clones
 HEAD from a git bundle mounted read-only at /overlay over the image's /workspace, so it runs a commit you can name and
 the kit can export the base tree with git. The model, the data and every launch's files stay on the job's own disk;
 results go to the bucket, which this script syncs down once the job ends.
@@ -7,6 +8,7 @@ results go to the bucket, which this script syncs down once the job ends.
     python3 scripts/opt_gemma/hf_jobs.py phase1 --points 4096x1,8192x1 --probe 16384x1
     python3 scripts/opt_gemma/hf_jobs.py tests --tests "pytest -m cpu tests/cpu/kernels;python x.py"
     python3 scripts/opt_gemma/hf_jobs.py compare --points 4096x1,8192x1 --repeats 3
+    python3 scripts/opt_gemma/hf_jobs.py preview --points all --repeats 1
     python3 scripts/opt_gemma/hf_jobs.py bench --flavor h200
 
 Uses the local ``hf`` CLI's login for the job and the bucket; ``--dry-run`` prints the job spec and submits nothing."""
@@ -30,6 +32,8 @@ FLAVOR = "h200x2"
 CHECKOUT = Path(__file__).resolve().parents[2]
 BASE_COMMIT_FILE = "competition/submission.yaml"
 ROWS_FILE = "scripts/benchmarks/reference/rows.yaml"
+# The tip's copy, staged outside the checkout: one inside it would change the head state the kit records.
+RELAXED_REPEATS = "competition/relaxed_repeats.py"
 # The job's own disk: its container storage, deleted when the job ends.
 SCRATCH = "/scratch"
 REF_ROOT = f"{SCRATCH}/reference"
@@ -174,10 +178,16 @@ def _tests_script(commands: list[str], results: str) -> str:
     return f"mkdir -p {results}; " + "; ".join(steps)
 
 
-def _compare_script(points: str, repeats: int, results: str) -> str:
+def _stage_relaxed_repeats(stage: Path) -> None:
+    _git("fetch", "-q", "halo", "competition")
+    (stage / "relaxed_repeats.py").write_text(_git("show", f"FETCH_HEAD:{RELAXED_REPEATS}"))
+
+
+def _compare_script(points: str, repeats: int, results: str, preview: bool) -> str:
     out = f"{SCRATCH}/compare"
+    runner = ["/overlay/relaxed_repeats.py", "preview"] if preview else ["scripts/benchmarks/reference/compare.py"]
     command = [
-        "python", "scripts/benchmarks/reference/compare.py", "run", ROW, "--base", _base_commit(),
+        "python", *runner, "run", ROW, "--base", _base_commit(),
         "--root", REF_ROOT, "--repeats", str(repeats), "--out", out,
     ]  # fmt: skip
     if points != "all":
@@ -232,7 +242,7 @@ def _job_id(output: str) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("stage", choices=("phase1", "tests", "compare", "bench"))
+    parser.add_argument("stage", choices=("phase1", "tests", "compare", "preview", "bench"))
     parser.add_argument("--tests", default="", help="shell commands separated by ';'")
     parser.add_argument("--points", default="4096x1,8192x1")
     parser.add_argument("--probe", default="", help="phase1: points measured only to see whether they fit")
@@ -259,7 +269,9 @@ def main() -> None:
     elif args.stage == "bench":
         script = _bench_script(results)
     else:
-        script = _compare_script(args.points, args.repeats, results)
+        if args.stage == "preview":
+            _stage_relaxed_repeats(stage)
+        script = _compare_script(args.points, args.repeats, results, preview=args.stage == "preview")
     timeout = args.timeout or {"phase1": "50m", "tests": "1h", "bench": "1h"}.get(args.stage, "3h")
     name = f"opt-gemma-{args.stage}-{commit[:8]}"
     spec = _job_spec(name, stage, f"{_prologue(commit)} && {script}", timeout, args.bucket, args.flavor, args.dry_run)
