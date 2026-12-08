@@ -6,6 +6,7 @@ the kit can export the base tree with git. The model, the data and every launch'
 results go to the bucket, which this script syncs down once the job ends.
 
     python3 scripts/opt_gemma/hf_jobs.py phase1 --points 4096x1,8192x1 --probe 16384x1
+    python3 scripts/opt_gemma/hf_jobs.py hosttime --points 1024x1,1024x5,2048x1
     python3 scripts/opt_gemma/hf_jobs.py tests --tests "pytest -m cpu tests/cpu/kernels;python x.py"
     python3 scripts/opt_gemma/hf_jobs.py compare --points 4096x1,8192x1 --repeats 3
     python3 scripts/opt_gemma/hf_jobs.py preview --points all --repeats 1
@@ -40,6 +41,8 @@ SCRATCH = "/scratch"
 REF_ROOT = f"{SCRATCH}/reference"
 # Steps of a profiled run, and the profiler's window inside it.
 PROFILE_STEPS, PROFILE_WAIT, PROFILE_WARMUP, PROFILE_ACTIVE = 8, 3, 1, 2
+# Steps of a host-timing run: four warm-up steps, then alternating blocks of four uncached and four cached.
+HOST_TIMING_STEPS = 36
 
 
 def _git(*args: str) -> str:
@@ -98,22 +101,20 @@ def _step(results: str, name: str, command: str) -> str:
     )
 
 
-def _render_profile_configs(stage: Path, seqs: list[int]) -> None:
-    """Each length's run of the row's config, rendered as the kit renders it at the job's paths, into the stage."""
+def _render_config(stage: Path, name: str, seq: int, batch: int, steps: int, output: str) -> None:
+    """The row's config at one point, rendered as the kit renders it at the job's paths, into the stage."""
     config = re.search(r"\n    config: (\S+)\n", _row_block()).group(1)
-    template = _git("show", f"HEAD:{config}")
-    for seq in seqs:
-        values = {
-            "REF_SEQ": str(seq),
-            "REF_BATCH": "1",
-            "REF_STEPS": str(PROFILE_STEPS),
-            "REF_DATA": f"{REF_ROOT}/data/{ROW}/s{seq}/halo",
-            "REF_OUTPUT_DIR": f"{SCRATCH}/profile/{seq}/output",
-        }
-        rendered = re.sub(r"\$\{(REF_[A-Z0-9_]+)\}", lambda m, values=values: values[m.group(1)], template)
-        if "${REF_" in rendered:
-            raise SystemExit(f"unfilled placeholder in {config}")
-        (stage / f"profile-{seq}.yaml").write_text(rendered)
+    values = {
+        "REF_SEQ": str(seq),
+        "REF_BATCH": str(batch),
+        "REF_STEPS": str(steps),
+        "REF_DATA": f"{REF_ROOT}/data/{ROW}/s{seq}/halo",
+        "REF_OUTPUT_DIR": output,
+    }
+    rendered = re.sub(r"\$\{(REF_[A-Z0-9_]+)\}", lambda m: values[m.group(1)], _git("show", f"HEAD:{config}"))
+    if "${REF_" in rendered:
+        raise SystemExit(f"unfilled placeholder in {config}")
+    (stage / name).write_text(rendered)
 
 
 def _profile(results: str, seq: int) -> str:
@@ -150,7 +151,8 @@ def _phase1_script(stage: Path, points: list[str], probes: list[str], results: s
     does not fit stops its own profile; each probe is one ``measure`` to see whether it fits; last the head-loss
     microbenchmark."""
     seqs = sorted({int(p.split("x")[0]) for p in points + probes})
-    _render_profile_configs(stage, [int(p.split("x")[0]) for p in points])
+    for seq in sorted({int(p.split("x")[0]) for p in points}):
+        _render_config(stage, f"profile-{seq}.yaml", seq, 1, PROFILE_STEPS, f"{SCRATCH}/profile/{seq}/output")
     data = f"python scripts/benchmarks/reference/compare.py data {ROW} --root {REF_ROOT} " + " ".join(
         f"--seq {s}" for s in seqs
     )
@@ -168,6 +170,29 @@ def _phase1_script(stage: Path, points: list[str], probes: list[str], results: s
     )
     steps.append("nvidia-smi")
     return "; ".join(steps)
+
+
+def _hosttime_script(stage: Path, points: list[str], results: str) -> str:
+    """Data, then per point one unprofiled run under ``host_timing.py``, which alternates the cached prelude in blocks
+    of steps, and its summary."""
+    _, revision = _row_model()
+    seqs = sorted({int(p.split("x")[0]) for p in points})
+    data = f"python scripts/benchmarks/reference/compare.py data {ROW} --root {REF_ROOT} " + " ".join(
+        f"--seq {s}" for s in seqs
+    )
+    steps = [f"mkdir -p {results}", _step(results, "download", _download()), _step(results, "data", data)]
+    for point in points:
+        seq, batch = (int(v) for v in point.split("x"))
+        _render_config(stage, f"hosttime-{point}.yaml", seq, batch, HOST_TIMING_STEPS, f"{SCRATCH}/hosttime/{point}")
+        log = f"{results}/hosttime-{point}.jsonl"
+        train = (
+            f"torchrun --nproc_per_node={NPROC} --master_addr=127.0.0.1 --master_port=29511 "
+            f"scripts/opt_gemma/host_timing.py run --out {log} -- /overlay/hosttime-{point}.yaml "
+            f"--model_revision={revision}"
+        )
+        summary = f"python scripts/opt_gemma/host_timing.py summarize {log} | tee {results}/hosttime-{point}.json"
+        steps += [_step(results, f"hosttime-{point}", train), _step(results, f"hosttime-summary-{point}", summary)]
+    return "; ".join([*steps, "nvidia-smi"])
 
 
 def _tests_script(commands: list[str], results: str) -> str:
@@ -243,7 +268,7 @@ def _job_id(output: str) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("stage", choices=("phase1", "tests", "compare", "preview", "bench"))
+    parser.add_argument("stage", choices=("phase1", "hosttime", "tests", "compare", "preview", "bench"))
     parser.add_argument("--tests", default="", help="shell commands separated by ';'")
     parser.add_argument("--points", default="4096x1,8192x1")
     parser.add_argument("--probe", default="", help="phase1: points measured only to see whether they fit")
@@ -266,6 +291,8 @@ def main() -> None:
     if args.stage == "phase1":
         probes = [p for p in args.probe.split(",") if p]
         script = _phase1_script(stage, args.points.split(","), probes, results)
+    elif args.stage == "hosttime":
+        script = _hosttime_script(stage, args.points.split(","), results)
     elif args.stage == "tests":
         script = _tests_script([c.strip() for c in args.tests.split(";") if c.strip()], results)
     elif args.stage == "bench":
@@ -274,7 +301,7 @@ def main() -> None:
         if args.stage == "preview":
             _stage_relaxed_repeats(stage)
         script = _compare_script(args.points, args.repeats, results, preview=args.stage == "preview")
-    timeout = args.timeout or {"phase1": "50m", "tests": "1h", "bench": "1h"}.get(args.stage, "3h")
+    timeout = args.timeout or {"phase1": "50m", "hosttime": "45m", "tests": "1h", "bench": "1h"}.get(args.stage, "3h")
     name = f"opt-gemma-{args.stage}-{commit[:8]}"
     spec = _job_spec(name, stage, f"{_prologue(commit)} && {script}", timeout, args.bucket, args.flavor, args.dry_run)
     print(shlex.join(spec))
