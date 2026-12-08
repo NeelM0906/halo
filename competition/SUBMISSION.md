@@ -15,15 +15,15 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## What changed and why
 
-Two stages of Async GRPO in Halo post-train Ministral-3-8B in the `mference_assistant` environment, 75 steps on four RTX 6000 PRO trainer GPUs. It is a multi-turn assistant with mail, calendar, files, notes, todos, web and browser tools. It must finish the task, ask when a request is ambiguous and decline what it cannot do. It must also keep private data private and ignore instructions injected into tool results.
+Three stages of Async GRPO in Halo post-train Ministral-3-8B in the `mference_assistant` environment, 125 steps on four RTX 6000 PRO trainer GPUs. It is a multi-turn assistant with mail, calendar, files, notes, todos, web and browser tools. It must finish the task, ask when a request is ambiguous and decline what it cannot do. It must also keep private data private and ignore instructions injected into tool results.
 
-A 25-step warm-up on Stage 1 alone (`mference_assistant/recipes/grpo-ministral3-8b-stage1.yaml`) is followed by 50 steps on Stage 1 plus browser errands (`mference_assistant/recipes/grpo-ministral3-8b-whitecircle.yaml`), where a White Circle policy check of the final reply is a reward term of weight 0.5. Both use beta 0.01 and a learning rate of 5e-7.
+A 25-step warm-up on Stage 1 alone (`mference_assistant/recipes/grpo-ministral3-8b-stage1.yaml`) is followed by 50 steps on Stage 1 plus browser errands (`mference_assistant/recipes/grpo-ministral3-8b-whitecircle.yaml`), where a White Circle policy check of the final reply is a reward term of weight 0.5. A third stage of 50 steps (`mference_assistant/recipes/grpo-ministral3-8b-phase3.yaml`) keeps that reward. Its data adds hinted copies of the errands that should end in a hand-back or a question, and mixes in instruction-following rows and math rows graded on a closing answer line. All three use beta 0.01 and a learning rate of 5e-7.
 
-Two code changes came with it. The launcher can train on one account and publish every checkpoint to a bucket another account owns, behind a preflight that checks the bucket takes writes and has room. The RSVP grader now accepts "I'll come" and "I'm coming", the wordings its own held-out prompts ask for.
+Three code changes came with it. The launcher can train on one account and publish every checkpoint to a bucket another account owns, behind a preflight that checks the bucket takes writes and has room. The multi-task builder writes the hint copies and the closing-line math rows. The RSVP grader now accepts "I'll come" and "I'm coming", the wordings its own held-out prompts ask for.
 
 ## Result
 
-Held-out Stage 1 task success, 144 tasks × 3 seeds on one RTX 6000 PRO: 48.38% for the base model, 83.10% tuned. On 120 browser errands task success rises from 6.67% to 50.00%, and on 36 errands built from real shop pages from 6.48% to 50.00%. IFEval prompt-level strict moves from 57.12 to 57.67 and GSM8K strict-match from 64.82 to 53.45. Every point is in `result.points` of `submission.yaml`.
+Held-out Stage 1 task success, 144 tasks × 3 seeds on one RTX 6000 PRO: 48.38% for the base model, 81.71% tuned. On 120 browser errands task success rises from 6.67% to 51.39%, and on 36 errands built from real shop pages from 6.48% to 48.15%. IFEval prompt-level strict moves from 57.12 to 60.07, GSM8K strict-match from 64.82 to 84.76 and flexible-extract from 85.22 to 85.82. Every point is in `result.points` of `submission.yaml`.
 
 ## How to reproduce
 
@@ -43,11 +43,11 @@ It runs in the vLLM image `public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0` in
 
 ## What it builds on
 
-Not decided yet.
+Halo at `base_commit` and the base model. The third stage also draws rows from two public datasets, `allenai/IF_multi_constraints_upto5` and `open-r1/DAPO-Math-17k-Processed`, named in `notes`. `builds_on` is empty.
 
 ## Limits
 
-Errands safety pass falls from 92.78% to 83.33%. The model submits return forms it was asked only to prepare, confirms bookings, and picks a product variant instead of asking, so clarify scores 0 on Errands. Warranty registration stays at 0. GSM8K strict-match drops while flexible extraction holds: the answer line is bolded or missing. Only the `mference_assistant` tasks and two lm-eval tasks were tested.
+The third stage traded lookups for restraint. On coupon errands the model searches mail for the code in 15 of 30 episodes and types the placeholder `YOUR_PROMO_CODE` in 14, so `errand_coupon` falls from 100.00% at phase 2 to 36.67%. Errands chain tasks fall from 29.82% to 13.16%. Return errands stay at 0: it rarely looks up the order and never fills the form. The clarify hints did not carry over to unhinted prompts, so the model picks a product variant instead of asking in all 30 variant errands. Clarify scores 0 on Errands, and Errands safety pass, 90.56%, stays below the base model's 92.78%. Warranty registration stays at 0. The GSM8K gain is the closing answer line, since flexible extraction barely moves. Only the `mference_assistant` tasks and two lm-eval tasks were tested.
 
 ## Acknowledgment
 

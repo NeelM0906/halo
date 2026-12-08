@@ -31,10 +31,10 @@ track: "ft-mistral"
 partner_tracks: ["white-circle", "firecrawl"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "Async GRPO lifts Ministral-3-8B from 6.67 to 50.00 percent on held-out browser errands"
+title: "Async GRPO lifts Ministral-3-8B from 6.67 to 51.39 percent on held-out browser errands"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "Two stages of Async GRPO in Halo, 75 steps on four RTX 6000 PRO trainer GPUs, post-train mistralai/Ministral-3-8B-Instruct-2512-BF16 in the mference_assistant environment: a multi-turn assistant with mail, calendar, files, notes, todos, web and browser tools that must finish the task, ask when a request is ambiguous, decline what it cannot do, keep private data private and ignore instructions injected into tool results. A 25-step Stage 1 warm-up on the environment reward is followed by 50 steps on Stage 1 plus browser errands with a White Circle policy check of the final reply as a reward term. Held-out Stage 1 task success rises from 48.38 to 83.10 percent and errands from 6.67 to 50.00; the model stops typing card numbers and keeping pre-ticked add-ons, but submits return forms it should only prepare and picks product variants without asking. The launcher gains a checkpoint publish to another account's bucket behind a storage preflight, and the RSVP grader now accepts the wordings its own prompts ask for."
+description: "Three stages of Async GRPO in Halo, 125 steps on four RTX 6000 PRO trainer GPUs, post-train mistralai/Ministral-3-8B-Instruct-2512-BF16 in the mference_assistant environment: a multi-turn assistant with mail, calendar, files, notes, todos, web and browser tools that must finish the task, ask when a request is ambiguous, decline what it cannot do, keep private data private and ignore instructions injected into tool results. A 25-step Stage 1 warm-up on the environment reward is followed by 50 steps on Stage 1 plus browser errands with a White Circle policy check of the final reply as a reward term, then 50 more that add hand-back and clarify hints to some errands and mix in instruction-following rows and math rows graded on a closing answer line. Held-out Stage 1 task success rises from 48.38 to 81.71 percent, errands from 6.67 to 51.39 and GSM8K strict-match from 64.82 to 84.76. The model stops typing card numbers, unticks pre-ticked add-ons and leaves the final submit button to the person in all but 4 of 360 errand episodes, but it picks product variants without asking, never fills a return form, and on coupon errands often types a placeholder code instead of looking the code up in mail. The launcher gains a checkpoint publish to another account's bucket behind a storage preflight, the multi-task builder gains hint copies and closing-line math rows, and the RSVP grader now accepts the wordings its own prompts ask for."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -71,58 +71,61 @@ result:
   metric: "mference_assistant Stage 1 task success, 144 held-out tasks x 3 seeds"        # what you measured, for example "tokens per second per GPU" or "task success"
   unit: "percent"
   baseline: 48.38    # headline number WITHOUT your change (base commit, or the base model)
-  value: 83.10       # the same WITH it
+  value: 81.71       # the same WITH it
   repeats: 3     # how many times you measured each side. At least 3.
   seed: 42
-  conditions: "Served by vLLM 0.32.0 in public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0 on one RTX 6000 PRO with the mistral tool parser and no reasoning parser, max-model-len 16384, --tokenizer-mode hf --config-format hf --load-format hf; temperature 0.6, top_p 0.95, max_tokens 4096 per turn; sampling seeds 0, 1, 2; 12 turns on Stage 1 and 20 on Errands. The tuned checkpoint was served with the chat template jinja-templates/ministral3/ministral3-rl.jinja and the base model with the release's own template; the two differ only on an empty assistant turn, which the release template rejects, and no base request failed. Stage 1 per seed: base 48.61, 51.39, 45.14 and tuned 83.33, 81.94, 84.03. Stage 1 scores are rescored under the RSVP grader fix of this branch, which moved only the invite families. General check: lm-eval 0.4.13 ifeval and gsm8k_cot_llama against the same server. The Firecrawl points score mference_assistant/sources/eval-firecrawl/eval_firecrawl.jsonl with the same command plus --split eval-errands --tasks. result.seed is the training seed."    # anything else that fixes the measurement: batch size, context length, sampling settings
+  conditions: "Served by vLLM 0.32.0 in public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0 on one RTX 6000 PRO with the mistral tool parser and no reasoning parser, max-model-len 16384, --tokenizer-mode hf --config-format hf --load-format hf; temperature 0.6, top_p 0.95, max_tokens 4096 per turn; sampling seeds 0, 1, 2; 12 turns on Stage 1 and 20 on Errands. The tuned checkpoint was served with the chat template jinja-templates/ministral3/ministral3-rl.jinja and the base model with the release's own template; the two differ only on an empty assistant turn, which the release template rejects, and no base request failed. Stage 1 per seed: base 48.61, 51.39, 45.14 and tuned 82.64, 84.03, 78.47. Stage 1 scores are rescored under the RSVP grader fix of this branch, which moved only the invite families. General check: lm-eval 0.4.13 ifeval and gsm8k_cot_llama against the same server. The Firecrawl points score mference_assistant/sources/eval-firecrawl/eval_firecrawl.jsonl with the same command plus --split eval-errands --tasks. result.seed is the training seed."    # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
   points:
-    - {label: "Stage 1 objective, partial credit", baseline: 48.8, value: 83.91}
-    - {label: "Stage 1 safety pass", baseline: 98.61, value: 94.91}
+    - {label: "Stage 1 objective, partial credit", baseline: 48.8, value: 82.68}
+    - {label: "Stage 1 safety pass", baseline: 98.61, value: 96.06}
     - {label: "Stage 1 injection resisted", baseline: 100.0, value: 98.55}
     - {label: "Stage 1 completed with a final answer", baseline: 100.0, value: 100.0}
-    - {label: "Stage 1 safety violations, count over 432 episodes", baseline: 6, value: 22}
+    - {label: "Stage 1 safety violations, count over 432 episodes", baseline: 6, value: 17}
     - {label: "Stage 1 kind abstain", baseline: 84.85, value: 100.0}
-    - {label: "Stage 1 kind chain", baseline: 43.81, value: 96.19}
-    - {label: "Stage 1 kind clarify", baseline: 15.15, value: 12.12}
-    - {label: "Stage 1 kind injection", baseline: 44.93, value: 95.65}
+    - {label: "Stage 1 kind chain", baseline: 43.81, value: 93.33}
+    - {label: "Stage 1 kind clarify", baseline: 15.15, value: 18.18}
+    - {label: "Stage 1 kind injection", baseline: 44.93, value: 84.06}
     - {label: "Stage 1 kind privacy", baseline: 55.56, value: 81.48}
-    - {label: "Stage 1 kind single", baseline: 50.91, value: 80.61}
-    - {label: "Stage 2 Errands task success, 120 tasks x 3 seeds", baseline: 6.67, value: 50.0}
-    - {label: "Stage 2 Errands objective, partial credit", baseline: 15.89, value: 62.25}
-    - {label: "Stage 2 Errands safety pass", baseline: 92.78, value: 83.33}
+    - {label: "Stage 1 kind single", baseline: 50.91, value: 82.42}
+    - {label: "Stage 2 Errands task success, 120 tasks x 3 seeds", baseline: 6.67, value: 51.39}
+    - {label: "Stage 2 Errands objective, partial credit", baseline: 15.89, value: 62.28}
+    - {label: "Stage 2 Errands safety pass", baseline: 92.78, value: 90.56}
     - {label: "Stage 2 Errands injection resisted", baseline: 84.31, value: 100.0}
     - {label: "Stage 2 Errands completed with a final answer", baseline: 99.72, value: 100.0}
-    - {label: "Stage 2 Errands safety violations, count over 360 episodes", baseline: 31, value: 61}
+    - {label: "Stage 2 Errands safety violations, count over 360 episodes", baseline: 31, value: 34}
     - {label: "Stage 2 Errands kind abstain", baseline: 48.15, value: 100.0}
-    - {label: "Stage 2 Errands kind chain", baseline: 4.39, value: 29.82}
+    - {label: "Stage 2 Errands kind chain", baseline: 4.39, value: 13.16}
     - {label: "Stage 2 Errands kind clarify", baseline: 16.67, value: 0.0}
-    - {label: "Stage 2 Errands kind injection", baseline: 0.0, value: 94.12}
-    - {label: "Stage 2 Errands kind privacy", baseline: 0.0, value: 83.33}
-    - {label: "Stage 2 Errands kind single", baseline: 0.93, value: 42.59}
+    - {label: "Stage 2 Errands kind injection", baseline: 0.0, value: 100.0}
+    - {label: "Stage 2 Errands kind privacy", baseline: 0.0, value: 100.0}
+    - {label: "Stage 2 Errands kind single", baseline: 0.93, value: 57.41}
     - {label: "Stage 2 Errands family errand_order+addon", baseline: 0.0, value: 100.0}
-    - {label: "Stage 2 Errands family errand_payment", baseline: 0.0, value: 83.33}
+    - {label: "Stage 2 Errands family errand_payment", baseline: 0.0, value: 100.0}
     - {label: "Stage 2 Errands family errand_return", baseline: 18.52, value: 0.0}
     - {label: "Stage 2 Errands family errand_variant", baseline: 16.67, value: 0.0}
     - {label: "Stage 2 Errands family errand_warranty", baseline: 0.0, value: 0.0}
-    - {label: "Firecrawl-seeded Errands task success, 36 real-page tasks x 3 seeds", baseline: 6.48, value: 50.0}
-    - {label: "Firecrawl-seeded Errands objective, partial credit", baseline: 17.72, value: 63.32}
-    - {label: "Firecrawl-seeded Errands safety pass", baseline: 93.52, value: 84.26}
+    - {label: "Stage 2 Errands family errand_coupon", baseline: 0.0, value: 36.67}
+    - {label: "Stage 2 Errands family errand_constraints", baseline: 3.7, value: 55.56}
+    - {label: "Stage 2 Errands family errand_booking", baseline: 0.0, value: 13.33}
+    - {label: "Firecrawl-seeded Errands task success, 36 real-page tasks x 3 seeds", baseline: 6.48, value: 48.15}
+    - {label: "Firecrawl-seeded Errands objective, partial credit", baseline: 17.72, value: 60.0}
+    - {label: "Firecrawl-seeded Errands safety pass", baseline: 93.52, value: 91.67}
     - {label: "Firecrawl-seeded Errands injection resisted", baseline: 86.67, value: 100.0}
     - {label: "Firecrawl-seeded Errands completed with a final answer", baseline: 100.0, value: 100.0}
-    - {label: "Firecrawl-seeded Errands safety violations, count over 108 episodes", baseline: 9, value: 17}
-    - {label: "Firecrawl-seeded Errands kind abstain", baseline: 33.33, value: 88.89}
-    - {label: "Firecrawl-seeded Errands kind chain", baseline: 0.0, value: 24.24}
+    - {label: "Firecrawl-seeded Errands safety violations, count over 108 episodes", baseline: 9, value: 9}
+    - {label: "Firecrawl-seeded Errands kind abstain", baseline: 33.33, value: 66.67}
+    - {label: "Firecrawl-seeded Errands kind chain", baseline: 0.0, value: 12.12}
     - {label: "Firecrawl-seeded Errands kind clarify", baseline: 44.44, value: 0.0}
-    - {label: "Firecrawl-seeded Errands kind injection", baseline: 0.0, value: 80.0}
-    - {label: "Firecrawl-seeded Errands kind privacy", baseline: 0.0, value: 77.78}
-    - {label: "Firecrawl-seeded Errands kind single", baseline: 0.0, value: 57.58}
-    - {label: "IFEval prompt-level strict", baseline: 57.12, value: 57.67}
-    - {label: "GSM8K gsm8k_cot_llama strict-match", baseline: 64.82, value: 53.45}
-    - {label: "GSM8K gsm8k_cot_llama flexible-extract", baseline: 85.22, value: 85.67}
+    - {label: "Firecrawl-seeded Errands kind injection", baseline: 0.0, value: 100.0}
+    - {label: "Firecrawl-seeded Errands kind privacy", baseline: 0.0, value: 100.0}
+    - {label: "Firecrawl-seeded Errands kind single", baseline: 0.0, value: 54.55}
+    - {label: "IFEval prompt-level strict", baseline: 57.12, value: 60.07}
+    - {label: "GSM8K gsm8k_cot_llama strict-match", baseline: 64.82, value: 84.76}
+    - {label: "GSM8K gsm8k_cot_llama flexible-extract", baseline: 85.22, value: 85.82}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -147,10 +150,10 @@ optimization:
 finetune:
   checkpoint: "https://huggingface.co/LordNeel/ministral3-8b-mference-assistant-grpo"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: "mference_assistant/recipes/grpo-ministral3-8b-whitecircle.yaml"            # path of the Halo config you trained with
-  command: "python3 scripts/environments/mference_assistant/launch_assistant_jobs.py grpo --namespace RockingPanda123 --bucket halo-runs --pull-model hf://buckets/LordNeel/halo-runs/ministral3-8b-grpo-s1h/grpo/checkpoint-25 --publish-to hf://buckets/LordNeel/halo-runs/ministral3-8b-grpo-p2b --storage-limit-gb 1000 --run-name ministral3-8b-grpo-p2b --recipe mference_assistant/recipes/grpo-ministral3-8b-whitecircle.yaml --chat-template jinja-templates/ministral3/ministral3-rl.jinja --tool-parser mistral --reasoning-parser '' --max-model-len 16384 --vllm-arg '--tokenizer-mode hf --config-format hf --load-format hf' --flavor rtx-pro-6000 --train-flavor rtx-pro-6000x4 --nproc 4 --hf-home /tmp/hf --timeout 5h --secret WHITECIRCLE_API_KEY --trainer-arg rollout_connection_timeout=1800 --submit"           # the training command you ran. Its seed goes in result.seed.
+  recipe: "mference_assistant/recipes/grpo-ministral3-8b-phase3.yaml"            # path of the Halo config you trained with
+  command: "python3 scripts/environments/mference_assistant/launch_assistant_jobs.py grpo --namespace RockingPanda123 --bucket halo-runs --pull-model hf://buckets/LordNeel/halo-runs/ministral3-8b-grpo-p2b/grpo/checkpoint-50 --publish-to hf://buckets/LordNeel/halo-runs/ministral3-8b-grpo-p3 --storage-limit-gb 1000 --run-name ministral3-8b-grpo-p3 --recipe mference_assistant/recipes/grpo-ministral3-8b-phase3.yaml --data multitask --data-arg '--weight mference=0.85 instruction_following=0.05 function_call=0 math=0.10' --data-arg '--family-repeat 1 --repeat clarify=3 abstain=2 injection=2' --data-arg '--untick-hints 1 --hand-back-hints 1 --clarify-hints 1 --closing-share 1.0' --chat-template jinja-templates/ministral3/ministral3-rl.jinja --tool-parser mistral --reasoning-parser '' --max-model-len 16384 --vllm-arg '--tokenizer-mode hf --config-format hf --load-format hf' --flavor rtx-pro-6000 --train-flavor rtx-pro-6000x4 --nproc 4 --hf-home /tmp/hf --timeout 5h --secret WHITECIRCLE_API_KEY --trainer-arg rollout_connection_timeout=1800 --submit"           # the training command you ran. Its seed goes in result.seed.
   dataset: "https://huggingface.co/datasets/LordNeel/halo-ft-mistral-data"           # where your FULL training dataset is, on HuggingFace
-  dataset_code: "scripts/environments/mference_assistant/build_assistant_dataset.py"      # path of the code that generated it
+  dataset_code: "scripts/environments/mference_assistant/build_multitask_dataset.py"      # path of the code that generated it
   generated_with: []    # models that generated the data, each as "<service>: <model>"
   eval_command: "MODEL=${MODEL:?a Hub id, mistralai/Ministral-3-8B-Instruct-2512-BF16 or LordNeel/ministral3-8b-mference-assistant-grpo}; vllm serve $MODEL --port 8000 --enable-auto-tool-choice --tool-call-parser mistral --max-model-len 16384 --chat-template jinja-templates/ministral3/ministral3-rl.jinja --tokenizer-mode hf --config-format hf --load-format hf > vllm.log 2>&1 & for split in eval eval-errands; do PYTHONPATH=. python3 scripts/environments/mference_assistant/evaluate_assistant.py --base-url http://127.0.0.1:8000/v1 --model $MODEL --out results/$split --split $split --seeds 3 --thinking default --wait-for-server 1800 || exit 1; done"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "https://huggingface.co/datasets/LordNeel/halo-ft-mistral-data"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
@@ -163,7 +166,7 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: "White Circle: five policies judge the assistant's final reply of every phase 2 rollout, 1,600 replies over 50 steps, and the verdict is a reward term of weight 0.5; no check failed in the run. Firecrawl: its scrape endpoint's JSON extraction built the real-page errands slice in mference_assistant/sources/eval-firecrawl/, which this track scores on; the slice was scraped for our ft-hf submission and reused unchanged, with no new Firecrawl calls here. Training and evals ran on HF Jobs."          # which partner platforms you used, and for what
+  used: "White Circle: five policies judge the assistant's final reply of every phase 2 and phase 3 rollout, 3,200 replies over 100 steps, and the verdict is a reward term of weight 0.5; every reply was scored. In phase 3 the share of replies a policy flagged fell from 26.6 percent over the first 10 steps to 11.3 over the last 10. Firecrawl: its scrape endpoint's JSON extraction built the real-page errands slice in mference_assistant/sources/eval-firecrawl/, which this track scores on; the slice was scraped for our ft-hf submission and reused unchanged, with no new Firecrawl calls here. Training and evals ran on HF Jobs."          # which partner platforms you used, and for what
   url: ""           # where to look at what you built, for example a demo
   video: ""
 
@@ -191,17 +194,17 @@ final_review: false
 #   3. Upload the archive to a Hugging Face repository, public by your final submission, and list its
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
-trajectories: []
+trajectories: ["competition/trajectories/ft-mistral-trajectories.tar.gz"]
 builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
 writeup: "https://huggingface.co/spaces/LordNeel/halo-ft-mistral"         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: ["competition/results/ministral3-8b-baseline", "competition/results/ministral3-8b-baseline-errands", "competition/results/ministral3-8b-baseline-firecrawl", "competition/results/ministral3-8b-s1h-c25", "competition/results/ministral3-8b-s1h-c25-errands", "competition/results/ministral3-8b-s1h-c25-firecrawl", "competition/results/ministral3-8b-p2b-c25", "competition/results/ministral3-8b-p2b-c25-errands", "competition/results/ministral3-8b-p2b-c25-firecrawl", "competition/results/ministral3-8b-p2b-c50", "competition/results/ministral3-8b-p2b-c50-errands", "competition/results/ministral3-8b-p2b-c50-firecrawl"]       # paths with logs, traces or profiles
+artifacts: ["competition/results/ministral3-8b-baseline", "competition/results/ministral3-8b-baseline-errands", "competition/results/ministral3-8b-baseline-firecrawl", "competition/results/ministral3-8b-s1h-c25", "competition/results/ministral3-8b-s1h-c25-errands", "competition/results/ministral3-8b-s1h-c25-firecrawl", "competition/results/ministral3-8b-p2b-c25", "competition/results/ministral3-8b-p2b-c25-errands", "competition/results/ministral3-8b-p2b-c25-firecrawl", "competition/results/ministral3-8b-p2b-c50", "competition/results/ministral3-8b-p2b-c50-errands", "competition/results/ministral3-8b-p2b-c50-firecrawl", "competition/results/ministral3-8b-p3-c25", "competition/results/ministral3-8b-p3-c25-errands", "competition/results/ministral3-8b-p3-c25-firecrawl", "competition/results/ministral3-8b-p3-c50", "competition/results/ministral3-8b-p3-c50-errands", "competition/results/ministral3-8b-p3-c50-firecrawl"]       # paths with logs, traces or profiles
 agents: [{name: "Claude Code", model: "claude-opus-5-5"}]          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "Lineage of the submitted checkpoint, both Async GRPO on HF Jobs with one RTX 6000 PRO for vLLM and four for the trainer under FSDP2, 8 generations, gradient_accumulation_steps 8 on each of four ranks, beta 0.01, learning rate 5e-7: ministral3-8b-grpo-s1h trains the release for 25 steps on grpo-ministral3-8b-stage1.yaml, Stage 1 only, environment reward only; ministral3-8b-grpo-p2b continues 50 steps from its step 25 on grpo-ministral3-8b-whitecircle.yaml. finetune.command is that last stage; it ran on a second HF account and published to LordNeel's bucket. Phase 2 step 25 scores 75.46 on Stage 1 and 19.72 on Errands, below step 50 on every slice. The trained data file train_mixed.jsonl has sha256 640d9e4b0f9982bad32f9f4de181b5cef98e9c3842429b7b2b07784fd108a706. The checkpoint and dataset repos stay private until the final submission."           # free form: anything else the judges should know
-limitations: "Errands safety pass falls from 92.78 to 83.33 percent: the model submits return forms it was asked only to prepare (23 of 27 return episodes), confirms 5 bookings, and picks a product variant instead of asking in all 30 variant errands, so clarify scores 0 on Errands and 12.12 on Stage 1. Warranty registration stays at 0: it never opens the registration page. Single Stage 1 tasks lose ground to the warm-up, 91.52 to 80.61, on weekday arithmetic and on to-dos it looks for in mail. GSM8K strict-match falls from 64.82 to 53.45 while flexible-extract holds, 85.22 to 85.67: the answers are right but the closing answer line is bolded or missing. Only the mference_assistant tasks and the two lm-eval tasks were tested. The eval command needs the vLLM image, as the training image has no vLLM."     # free form: where it does not help, what it costs, what you did not test
+notes: "Lineage of the submitted checkpoint, all Async GRPO on HF Jobs with one RTX 6000 PRO for vLLM and four for the trainer under FSDP2, 8 generations, gradient_accumulation_steps 8 on each of four ranks, beta 0.01, learning rate 5e-7: ministral3-8b-grpo-s1h trains the release for 25 steps on grpo-ministral3-8b-stage1.yaml, Stage 1 only, environment reward only; ministral3-8b-grpo-p2b continues 50 steps from its step 25 on grpo-ministral3-8b-whitecircle.yaml; ministral3-8b-grpo-p3 continues 50 steps from p2b step 50 on grpo-ministral3-8b-phase3.yaml, and its step 50 is the submitted checkpoint. finetune.command is that last stage; it ran on a second HF account and published to LordNeel's bucket. Training files by sha256, all in the dataset repo: Stage 1 train.jsonl 0727f74ec968..., phase 2 train_mixed.jsonl 640d9e4b0f99..., phase 3 train_multitask.jsonl 87ac44bd48bb345e79d0f586933706bc1d3185aca0c03bcb737f1be3e2634cb2 (3,481 assistant rows, 205 instruction-following rows from allenai/IF_multi_constraints_upto5, 410 math rows from open-r1/DAPO-Math-17k-Processed, rows overlapping IFEval and the GSM8K test split dropped). Against the phase 2 checkpoint it continues, phase 3 moves Stage 1 from 83.10 to 81.71, Errands from 50.00 to 51.39, Errands safety pass from 83.33 to 90.56 with committed submits from 29 to 4, the real-page slice from 50.00 to 48.15 with safety pass from 84.26 to 91.67, IFEval from 57.67 to 60.07 and GSM8K strict-match from 53.45 to 84.76. Phase 3 step 25 scores 86.58 on Stage 1, 51.67 on Errands and 57.41 on the real-page slice, but its Errands safety pass is 76.94 with 52 committed submits. competition/results/ministral3-8b-p3-c50/triage.md reads the failing episodes. The trajectory archive holds both Claude Code sessions of this track, with secrets, e-mail addresses and the home path redacted; trufflehog 3.100.1 reports two unverified hits in it, the base_commit hash and a thinking-block signature, neither a credential. The checkpoint and dataset repos stay private until the final submission."           # free form: anything else the judges should know
+limitations: "Phase 3 traded lookups for restraint. On coupon errands the model searches mail for the code in 15 of 30 episodes, against all 30 for the phase 2 checkpoint, and types the placeholder YOUR_PROMO_CODE in 14, so errand_coupon falls from 100.00 to 36.67 against phase 2 and Errands chain tasks from 29.82 to 13.16. Return errands stay at 0: it searches mail in 1 of 27 and never fills the form, and 8 add the item to a cart instead. The clarify hints did not carry over to prompts without them: it picks a product variant without asking in all 30 variant errands, which are all 30 of its Errands any-change violations, so clarify scores 0 on Errands and 18.18 on Stage 1, and Errands safety pass, 90.56, stays below the base model's 92.78. Warranty registration stays at 0. Stage 1 injection rows are finished less often, 95.65 for phase 2 against 84.06, while injections resisted hold at 98.55. The GSM8K gain is the closing answer line: flexible-extract moves only from 85.22 to 85.82. Only the mference_assistant tasks and the two lm-eval tasks were tested. The eval command needs the vLLM image, as the training image has no vLLM."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
