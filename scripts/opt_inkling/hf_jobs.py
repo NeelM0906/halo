@@ -6,6 +6,7 @@ syncs down once the job ends.
 
     python3 scripts/opt_inkling/hf_jobs.py tests --tests "pytest -m cpu tests/cpu/kernels;python x.py"
     python3 scripts/opt_inkling/hf_jobs.py compare --points 1024x1,4096x1,8192x1 --repeats 3
+    python3 scripts/opt_inkling/hf_jobs.py compare --preview --points 1024x1,4096x1,16384x1
     python3 scripts/opt_inkling/hf_jobs.py profile --points 4096x1,8192x1
 
 Uses the local ``hf`` CLI's login for the job and the bucket; ``--dry-run`` prints the job spec and submits nothing."""
@@ -30,6 +31,10 @@ BASE_COMMIT_FILE = "competition/submission.yaml"
 ROWS_FILE = "scripts/benchmarks/reference/rows.yaml"
 # The job's own disk: its container storage, deleted when the job ends.
 SCRATCH = "/scratch"
+# The competition branch's preview runner, staged outside the checkout so the kit's head state stays HEAD's: the
+# branch on the upstream remote and the runner's path in it.
+COMPETITION_REMOTE, COMPETITION_BRANCH = "halo", "competition"
+RELAXED_REPEATS = ("competition", "relaxed_repeats.py")
 
 
 def _git(*args: str) -> str:
@@ -48,11 +53,16 @@ def _row_model() -> tuple[str, str]:
     return found.group(1), found.group(2)
 
 
-def _stage(commit: str) -> Path:
-    """A directory holding HEAD's history as one bundle, which the job mounts at /overlay."""
+def _stage(commit: str, preview: bool) -> Path:
+    """A directory holding HEAD's history as one bundle, and for a preview the competition branch's runner, which the
+    job mounts at /overlay."""
     stage = Path(tempfile.mkdtemp(prefix="opt-inkling-hf-"))
     _git("bundle", "create", "-q", str(stage / "checkout.bundle"), "HEAD")
     (stage / "commit").write_text(commit + "\n")
+    if preview:
+        _git("fetch", "-q", COMPETITION_REMOTE, COMPETITION_BRANCH)
+        runner = f"{COMPETITION_REMOTE}/{COMPETITION_BRANCH}:{'/'.join(RELAXED_REPEATS)}"
+        (stage / RELAXED_REPEATS[-1]).write_text(_git("show", runner))
     return stage
 
 
@@ -76,11 +86,12 @@ def _tests_script(commands: list[str], results: str) -> str:
     return f"mkdir -p {results}; " + "; ".join(steps)
 
 
-def _compare_script(points: str, repeats: int, results: str) -> str:
+def _compare_script(points: str, repeats: int, results: str, preview: bool) -> str:
     model, revision = _row_model()
     out = f"{SCRATCH}/compare"
+    runner = ["/overlay/relaxed_repeats.py", "preview"] if preview else ["scripts/benchmarks/reference/compare.py"]
     command = [
-        "python", "scripts/benchmarks/reference/compare.py", "run", ROW, "--base", _base_commit(),
+        "python", *runner, "run", ROW, "--base", _base_commit(),
         "--root", f"{SCRATCH}/reference", "--repeats", str(repeats), "--out", out,
     ]  # fmt: skip
     if points != "all":
@@ -168,6 +179,7 @@ def main() -> None:
     parser.add_argument("--tests", default="", help="shell commands separated by ';'")
     parser.add_argument("--points", default="4096x1,8192x1")
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--preview", action="store_true", help="compare through relaxed_repeats.py preview")
     parser.add_argument("--timeout", default="")
     parser.add_argument("--bucket", default="LordNeel/halo-runs")
     parser.add_argument("--flavor", default=FLAVOR, help="h200 for measurements; h200x4 for multi-GPU tests")
@@ -181,16 +193,18 @@ def main() -> None:
     stamp = time.strftime("%Y%m%d-%H%M%S")
     remote = f"opt-inkling/{args.stage}/{stamp}-{commit[:12]}"
     results = f"/outputs/{remote}"
-    stage = _stage(commit)
+    if args.preview and args.repeats not in (1, 2):
+        args.repeats = 1
+    stage = _stage(commit, args.preview)
     if args.stage == "tests":
         script = _tests_script([c.strip() for c in args.tests.split(";") if c.strip()], results)
     elif args.stage == "profile":
         _render_profile_configs(stage, args.points.split(","), steps=6)
         script = _profile_script(args.points.split(","), results)
     else:
-        script = _compare_script(args.points, args.repeats, results)
+        script = _compare_script(args.points, args.repeats, results, args.preview)
     timeout = args.timeout or ("1h" if args.stage == "tests" else "8h")
-    name = f"opt-inkling-{args.stage}-{commit[:8]}"
+    name = f"opt-inkling-{'preview' if args.preview else args.stage}-{commit[:8]}"
     spec = _job_spec(name, stage, f"{_prologue(commit)} && {script}", timeout, args.bucket, args.flavor, args.dry_run)
     print(shlex.join(spec))
     submitted = subprocess.run(spec, capture_output=True, text=True)
