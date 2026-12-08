@@ -15,8 +15,8 @@ from scripts.opt_gemma.profile_summary import (
     GPU_CATEGORIES,
     LAUNCH_CATEGORIES,
     STACK_CATEGORIES,
-    _enclosing,
     SYNC_CALLS,
+    _enclosing,
     _load_trace,
 )
 
@@ -117,7 +117,7 @@ def summarize(path: Path) -> dict:
         return " < ".join(found[:2]) if found else names.split(" | ")[0][:80] or "(no host frame)"
 
     per_step = []
-    for i, step in enumerate(steps):
+    for step in steps:
         start, end = step["ts"], step["ts"] + step["dur"]
         kernels = []
         for index, e in enumerate(gpu):
