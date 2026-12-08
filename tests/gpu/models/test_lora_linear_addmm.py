@@ -59,7 +59,7 @@ def _layer(in_features: int, out_features: int, rank: int, alpha: int, dtype: to
     return model.to(device="cuda", dtype=dtype)
 
 
-def _vjp(model: nn.Module, x: torch.Tensor, mode: str):
+def _vjp(model: nn.Module, x: torch.Tensor, mode: str, calls: int = 1):
     """Output, input gradient and adapter gradients under a fixed cotangent; in mode ``1`` the fast path must run."""
     model.zero_grad()
     x = x.detach().clone().requires_grad_()
@@ -69,7 +69,7 @@ def _vjp(model: nn.Module, x: torch.Tensor, mode: str):
     ):
         out = model(x)
     if mode == "1":
-        assert fast.call_count == 1, "the fast path did not run"
+        assert fast.call_count == calls, f"{fast.call_count} fast calls, expected {calls}"
     cotangent = torch.randn(out.shape, generator=torch.Generator(device="cuda").manual_seed(1), device="cuda")
     out.backward(cotangent.to(out.dtype))
     grads = {n: p.grad.clone() for n, p in model.named_parameters() if p.grad is not None}
@@ -165,6 +165,29 @@ def test_calls_the_fast_path_does_not_serve_run_peft():
     assert fast_calls(wider, x) == 0, "fp32 adapters on a bf16 base"
 
 
+def test_several_active_adapters_chain_on_the_fast_path(dtype):
+    model = _layer(300, 1100, 4, 8, dtype)
+    model.add_adapter("second", LoraConfig(r=8, lora_alpha=32, target_modules=["proj"]))
+    model.base_model.set_adapter(["default", "second"])
+    with torch.no_grad():
+        for name, p in model.named_parameters():
+            if "lora_B" in name:
+                p.normal_(std=0.02)
+            if "lora_" in name:
+                p.requires_grad_(True)
+    model.to(device="cuda", dtype=dtype)
+    x = _inputs(300, (2, 19), dtype)
+    reference = _vjp(copy.deepcopy(model).double(), x.double(), "0")[0]
+    stock_out, stock_dx, stock = _vjp(model, x, "0")
+    fused_out, fused_dx, fused = _vjp(model, x, "1", calls=2)
+    bound = max(FLOORS[dtype], STOCK_ERROR_RATIO * fro_rel_err(stock_out, reference))
+    assert fro_rel_err(fused_out, reference) <= bound
+    assert sum("lora_B" in n for n in fused) == 2 and stock.keys() == fused.keys()
+    assert torch.equal(stock_dx, fused_dx)
+    for name in stock:
+        assert torch.equal(stock[name], fused[name]), name
+
+
 def test_a_strided_result_takes_the_out_of_place_addmm():
     torch.manual_seed(0)
     result = torch.randn(40, 24, device="cuda").t()
@@ -232,6 +255,10 @@ def run(ctx) -> dict:
     record_check(checks, "other_scaling", test_gradients_match_fp64_under_another_scaling)
     record_check(checks, "negative_control", test_a_lost_scaling_fails_the_comparison)
     record_check(checks, "unserved_calls", test_calls_the_fast_path_does_not_serve_run_peft)
+    for dtype in FLOORS:
+        record_check(
+            checks, f"several_adapters[{dtype}]", lambda: test_several_active_adapters_chain_on_the_fast_path(dtype)
+        )
     record_check(checks, "strided_result", test_a_strided_result_takes_the_out_of_place_addmm)
     for reentrant in (True, False):
         record_check(
