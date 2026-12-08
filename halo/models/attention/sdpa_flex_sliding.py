@@ -366,17 +366,16 @@ def _flex_serves(
     key: torch.Tensor,
     value: torch.Tensor,
     attention_mask: torch.Tensor | None,
-    window: int | None,
     scaling: float | None,
 ) -> bool:
-    """Whether FlexAttention takes a masked call: more queries than the window and one tile (a single-tile row gives
-    the block mask size-1 dims, which Dynamo specializes on), and the heads, widths and scaling of the call the warm-up
-    compiles for the module, so no call compiles mid-run."""
+    """Whether FlexAttention takes a masked call: more queries than one tile (a single-tile row gives the block mask
+    size-1 dims, which Dynamo specializes on), and the heads, widths and scaling of the call the warm-up compiles for
+    the module, so no call compiles mid-run. A row within the window still skips the tiles above the diagonal."""
     if not (
         attention_mask is not None
         and attention_mask.shape == (query.shape[0], 1, query.shape[-2], key.shape[-2])
         and _flex_widths(query.shape[-1], value.shape[-1])
-        and query.shape[-2] > max(window or 0, _TILE)
+        and query.shape[-2] > _TILE
     ):
         return False
     call = _flex_call(module)
@@ -444,7 +443,7 @@ def flex_sliding_attention(
     ):
         causal = module.is_causal if is_causal is None else is_causal
         return _matmul_global_attention(query, key, value, attention_mask, scale, causal), None
-    if eligible and _flex_serves(module, query, key, value, attention_mask, sliding_window, scaling):
+    if eligible and _flex_serves(module, query, key, value, attention_mask, scaling):
         block_masks = row_block_masks(attention_mask)
         if block_masks is not None:
             return _block_sparse_attention(query, key, value, block_masks, scaling), None
