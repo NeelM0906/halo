@@ -63,6 +63,18 @@ def test_cast_inputs_take_the_tuned_tiles():
     assert call["kernel_options"] is sdpa_flex_sliding._SM100_SLIDING_KERNEL_OPTIONS
 
 
+@pytest.mark.parametrize(
+    ("hopper", "expected"), [(True, "_SM90_SLIDING_KERNEL_OPTIONS"), (False, None)], ids=["sm90", "other"]
+)
+def test_hopper_takes_its_own_tiles_and_other_archs_the_defaults(hopper, expected):
+    with (
+        patch.object(sdpa_flex_sliding, "is_blackwell_gpu", lambda: False),
+        patch.object(sdpa_flex_sliding, "is_hopper_gpu", lambda: hopper),
+    ):
+        (call,) = _sliding_call(*_inputs(256, (torch.bfloat16,) * 3), autocast=False)
+    assert call["kernel_options"] is (expected and getattr(sdpa_flex_sliding, expected))
+
+
 def test_the_sdpa_fallback_takes_the_calls_is_causal_over_the_modules():
     """A non-causal call on a causal module attends every key on the fallback too."""
     torch.manual_seed(0)

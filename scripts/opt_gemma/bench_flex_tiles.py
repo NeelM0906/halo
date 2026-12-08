@@ -12,20 +12,11 @@ import torch
 import torch._dynamo
 from torch.nn.attention.flex_attention import flex_attention
 
-from halo.models.attention.sdpa_flex_sliding import row_block_masks
+from halo.models.attention.sdpa_flex_sliding import _SM90_SLIDING_KERNEL_OPTIONS, row_block_masks
 
 HEADS, KV_HEADS, HEAD_DIM, WINDOW = 16, 8, 256, 1024
-# The sweep's fastest H200 tiles, checked against the defaults by --check.
-SM90_CANDIDATE = {
-    "BLOCK_M": 128,
-    "BLOCK_N": 64,
-    "BLOCK_M1": 64,
-    "BLOCK_N1": 64,
-    "BLOCK_M2": 64,
-    "BLOCK_N2": 64,
-    "num_warps": 8,
-    "num_stages": 2,
-}
+# FlexAttention's block-sparsity tile, which the block mask pads each side to.
+TILE = 128
 
 FWD = (
     None,  # the arch default
@@ -154,7 +145,10 @@ def _check(compiled, configs, seq, documents):
     for label, options in configs:
         for t in (q, k, v):
             t.grad = None
-        out = compiled(q, k, v, block_mask=block_mask, scale=1.0, enable_gqa=True, kernel_options=options or None)
+        # The block mask covers whole tiles, so a length off the tile edge pads its rows as the attention does.
+        padded = (torch.nn.functional.pad(t, (0, 0, 0, -seq % TILE)) for t in (q, k, v))
+        out = compiled(*padded, block_mask=block_mask, scale=1.0, enable_gqa=True, kernel_options=options or None)
+        out = out[:, :, :seq]
         out.backward(grad)
         got = {"out": out.detach(), **{f"d{n}": t.grad.clone() for n, t in zip("qkv", (q, k, v), strict=True)}}
         refs = {"out": ref_out, **{f"d{n}": r.grad for n, r in zip("qkv", ref_inputs, strict=True)}}
@@ -184,7 +178,7 @@ def main() -> None:
     sweep_seq = args.seq[0]
     results = {"torch": torch.__version__, "device": torch.cuda.get_device_name(), "fwd": [], "bwd": [], "lengths": []}
     if args.check:
-        configs = [("default", None), ("sm90", SM90_CANDIDATE)]
+        configs = [("default", None), ("sm90", _SM90_SLIDING_KERNEL_OPTIONS)]
         layouts = ((1,), (5, 3, 7, 2, 11, 1))
         results["check"] = [
             row for seq in args.seq for docs in layouts for row in _check(compiled, configs, seq, docs)
