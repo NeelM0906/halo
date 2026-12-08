@@ -66,14 +66,6 @@ def band_layout(extent: int) -> BandLayout:
     return BandLayout(row=triton.cdiv(offset + _BAND_SLACK, 16) * 16 + 1, offset=offset)
 
 
-def band_projection(projection: torch.Tensor, layout: BandLayout) -> torch.Tensor:
-    """``[d_rel, extent]`` relative-logit profiles as ``[d_rel, layout.row]``: reversed into the band's columns, zero
-    elsewhere, so ``states @ band_projection(...)`` writes the band directly."""
-    extent = projection.shape[-1]
-    left = layout.offset - extent + 1
-    return torch.nn.functional.pad(projection.flip(-1), (left, layout.row - layout.offset - 1))
-
-
 @triton.jit
 def _band_base(batch, head, stride_bb, stride_bh, OFFSET: tl.constexpr, ALIGNED: tl.constexpr):
     """Where one head's band starts, past its offset; ``ALIGNED`` when both strides are multiples of 16, so a tile's

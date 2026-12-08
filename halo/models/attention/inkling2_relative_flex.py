@@ -19,10 +19,10 @@ from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
 from halo.kernels.relative_attention import (
     SUPPORTED_DTYPES,
     band_layout,
-    band_projection,
     relative_attention,
     warm_relative_attention_kernels,
 )
+from halo.kernels.relative_band import relative_band, warm_relative_band_kernels
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +66,7 @@ class _WarmupCall(NamedTuple):
     head_dim: int
     extent: int
     scaling: float
+    d_rel: int
 
 
 def _first_keys(position_ids: torch.Tensor, window: int | None, batch: int, length: int) -> torch.Tensor:
@@ -155,8 +156,7 @@ def build_relative_logits(relative_states: torch.Tensor, projection: torch.Tenso
     logits the attention reads: on CUDA in 16 bits the kernel's band, ``[batch, heads, q_len, row]`` in
     ``band_layout(rel_extent)``; otherwise the compact ``[batch, heads, q_len, rel_extent]``."""
     if relative_states.is_cuda and relative_states.dtype in SUPPORTED_DTYPES:
-        layout = band_layout(projection.shape[-1])
-        return relative_states.transpose(1, 2) @ band_projection(projection, layout)
+        return relative_band(relative_states, projection)
     return (relative_states @ projection).transpose(1, 2)
 
 
@@ -305,6 +305,7 @@ def _warmup_calls(model: torch.nn.Module) -> dict[_WarmupCall, torch.nn.Module]:
             module.head_dim,
             module.rel_extent,
             module.scaling,
+            module.config.d_rel,
         ): module
         for module in model.modules()
         if isinstance(module, _ATTENTION_CLASSES) and module.config._attn_implementation == INKLING2_RELATIVE_FLEX
@@ -325,7 +326,8 @@ def warm_inkling2_relative_flex_kernels(
     if device.type == "cuda" and dtype in SUPPORTED_DTYPES:
         for call in sorted(calls, key=str):
             warm_relative_attention_kernels(device, dtype, call.heads, call.kv_heads, call.head_dim, call.extent)
-        logger.info(f"Compiled the {INKLING2_RELATIVE_FLEX} relative-attention kernels of {len(calls)} call(s)")
+            warm_relative_band_kernels(device, dtype, call.heads, call.d_rel, call.extent)
+        logger.info(f"Compiled the {INKLING2_RELATIVE_FLEX} attention and band kernels of {len(calls)} call(s)")
         return
     for call, module in sorted(calls.items(), key=str):
         span = max(call.extent, _TILE)
