@@ -30,11 +30,16 @@ BUCKETS = (
     ("fsdp: copies and hooks", re.compile(r"torch/distributed/fsdp|halo/distributed/fsdp\.py|FSDP::")),
     ("deepep: dispatch and combine", re.compile(r"deep_ep|deepep/")),
     ("moe: permute, sort, route", re.compile(r"moe_permute|moe_route_sort|_CountingSort|moe_layer/")),
-    ("loss and head", re.compile(r"_fused_causal_lm_loss|fused_linear_cross_entropy|liger_cross_entropy\b|LigerCrossEntropy")),
+    (
+        "loss and head",
+        re.compile(r"_fused_causal_lm_loss|fused_linear_cross_entropy|liger_cross_entropy\b|LigerCrossEntropy"),
+    ),
     ("metrics and step guard", re.compile(r"trainers/metrics|step_guard|consensus\.py")),
 )
 COMM_KERNELS = re.compile(r"ncclDevKernel|deep_ep")
-HOST_FRAMES = re.compile(r"(halo/[\w/]+\.py\(\d+\): \w+|transformers/[\w/]+\.py\(\d+\): \w+|torch/[\w/]+\.py\(\d+\): \w+)")
+HOST_FRAMES = re.compile(
+    r"(halo/[\w/]+\.py\(\d+\): \w+|transformers/[\w/]+\.py\(\d+\): \w+|torch/[\w/]+\.py\(\d+\): \w+)"
+)
 
 
 def _bucket(names: str, backward: bool) -> str:
@@ -180,7 +185,12 @@ def main() -> int:
     args.out.write_text(json.dumps(summary, indent=1) + "\n")
     for step in summary["steps"]:
         print(json.dumps({k: v for k, v in step.items() if not isinstance(v, dict)}))
-        for key in ("kernel_ms_by_bucket", "kernels_by_bucket", "idle_ms_by_launching_frame", "idle_after_a_sync_ms_by_frame"):
+        for key in (
+            "kernel_ms_by_bucket",
+            "kernels_by_bucket",
+            "idle_ms_by_launching_frame",
+            "idle_after_a_sync_ms_by_frame",
+        ):
             print(f"  {key}: {json.dumps(step[key])}")
     return 0
 
