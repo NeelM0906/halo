@@ -14,6 +14,7 @@ from typing import Any
 from mference_assistant.tasks.generator import rl_row
 from mference_assistant.verifiers.function_call import argument_values
 from mference_assistant.verifiers.instruction_following import SUPPORTED_INSTRUCTIONS, is_verifiable
+from mference_assistant.verifiers.math_answer import CLOSING_FORMATS
 
 ASSISTANT = "mference"
 INSTRUCTION_FOLLOWING = "instruction_following"
@@ -90,6 +91,26 @@ def math_task(row: dict) -> dict | None:
         "question": row["prompt"],
         "expected": expected,
     }
+
+
+def with_closing_formats(tasks: list[dict], share: float, seed: str) -> list[dict]:
+    """``tasks`` with a seeded ``share`` of them asking for one of ``CLOSING_FORMATS`` in turn: the bare problem ends
+    with the format's instruction, and the row is graded on its last line in that format."""
+    if not 0.0 <= share <= 1.0:
+        raise ValueError(f"closing share {share} must lie in [0, 1]")
+    chosen = sorted(random.Random(f"{seed}-closing").sample(range(len(tasks)), round(share * len(tasks))))
+    names = sorted(CLOSING_FORMATS)
+    closed = {}
+    for turn, index in enumerate(chosen):
+        task, name = tasks[index], names[turn % len(names)]
+        instruction = CLOSING_FORMATS[name][0]
+        closed[index] = {
+            **task,
+            "family": f"dapo_math_{name}",
+            "prompt": f"{task['question']}\n\n{instruction}",
+            "closing": name,
+        }
+    return [closed.get(index, task) for index, task in enumerate(tasks)]
 
 
 def _text(content: Any) -> str:

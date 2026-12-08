@@ -211,6 +211,14 @@ def parse_args() -> argparse.Namespace:
         "multi-task mix (build_multitask_dataset.py) (default: %(default)s).",
     )
     parser.add_argument(
+        "--data-arg",
+        action="append",
+        default=[],
+        metavar="ARGS",
+        help="GRPO: extra arguments of the --data builder, split as a shell would (e.g. '--clarify-hints 1'); "
+        "repeatable.",
+    )
+    parser.add_argument(
         "--secret",
         action="append",
         default=[],
@@ -511,7 +519,9 @@ def build_jobs(args: argparse.Namespace, stage: str) -> list[list[str]]:
         ]  # fmt: skip
     group = f"mference-grpo-{label}"
     server = f"{pull}{_serve(args, model)} {WEIGHT_SYNC_SERVING}"
-    build = BUILD_DATA if args.data == "assistant" else BUILD_MULTITASK_DATA
+    build = (BUILD_DATA if args.data == "assistant" else BUILD_MULTITASK_DATA) + "".join(
+        f" {shlex.join(shlex.split(chunk))}" for chunk in args.data_arg
+    )
     ray = (f"{RAY_HEAD} && ", f" {RAY_ADDRESS}") if args.nproc > 1 else ("", "")
     grpo = (
         f"torchrun --nproc_per_node={args.nproc} "

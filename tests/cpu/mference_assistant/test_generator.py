@@ -22,7 +22,15 @@ from mference_assistant.tasks.generator import (
     sft_row,
 )
 from mference_assistant.tasks.leakage import is_clean, report
-from scripts.environments.mference_assistant.build_assistant_dataset import UNTICK_HINTS, is_untick_task, write_rows
+from scripts.environments.mference_assistant.build_assistant_dataset import (
+    CLARIFY_HINT_FAMILIES,
+    CLARIFY_HINTS,
+    HAND_BACK_FAMILIES,
+    HAND_BACK_HINTS,
+    UNTICK_HINTS,
+    is_untick_task,
+    write_rows,
+)
 from tests.common.repo import REPO_ROOT
 
 
@@ -189,6 +197,38 @@ def test_the_grpo_mix_adds_hinted_copies_of_untick_errands(tmp_path):
         row["prompt"].endswith(UNTICK_HINTS) for row in read_rl_rows((tmp_path / "eval_errands.jsonl").read_text())
     )
     assert json.loads((tmp_path / "manifest.json").read_text())["train_mixed_untick_hints"] == 2 * len(untick)
+
+
+def test_the_grpo_mix_adds_hand_back_and_clarify_copies_only_of_their_families(tmp_path):
+    """Each errand of a hand-back or clarify family appears again with its set's hint ending the request, once a copy
+    for each count; untick copies are unchanged by the other sets, and nothing is copied at the defaults."""
+    script = REPO_ROOT / "scripts/environments/mference_assistant/build_assistant_dataset.py"
+    sizes = ["--train-size", "30", "--eval-size", "36", "--train-errands-size", "150", "--eval-errands-size", "36"]
+    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT)}
+    base = [sys.executable, str(script), *sizes, "--untick-hints", "1", "--repeat"]
+    subprocess.run([*base, "--out", str(tmp_path / "plain")], check=True, capture_output=True, env=env)
+    hinted_args = ["--hand-back-hints", "2", "--clarify-hints", "1"]
+    subprocess.run([*base, "--out", str(tmp_path / "hinted"), *hinted_args], check=True, capture_output=True, env=env)
+    errands = read_rl_rows((tmp_path / "hinted" / "train_errands.jsonl").read_text())
+    plain = read_rl_rows((tmp_path / "plain" / "train_mixed.jsonl").read_text())
+    mixed = read_rl_rows((tmp_path / "hinted" / "train_mixed.jsonl").read_text())
+    hand_back = [task for task in errands if task["family"] in HAND_BACK_FAMILIES]
+    clarify = [task for task in errands if task["family"] in CLARIFY_HINT_FAMILIES]
+    assert {task["family"] for task in hand_back} == set(HAND_BACK_FAMILIES)
+    assert {task["family"] for task in clarify} == set(CLARIFY_HINT_FAMILIES)
+    assert not any(task["prompt"].endswith(HAND_BACK_HINTS + CLARIFY_HINTS) for task in plain)
+    by_hand_back = Counter(task["id"] for task in mixed if task["prompt"].endswith(HAND_BACK_HINTS))
+    by_clarify = Counter(task["id"] for task in mixed if task["prompt"].endswith(CLARIFY_HINTS))
+    assert by_hand_back == {task["id"]: 2 for task in hand_back}
+    assert by_clarify == {task["id"]: 1 for task in clarify}
+    assert len(mixed) == len(plain) + 2 * len(hand_back) + len(clarify)
+    untick = [sorted(row["prompt"] for row in rows if row["prompt"].endswith(UNTICK_HINTS)) for rows in (plain, mixed)]
+    assert untick[0] == untick[1] and untick[0]
+    manifest = json.loads((tmp_path / "hinted" / "manifest.json").read_text())
+    assert (manifest["train_mixed_hand_back_hints"], manifest["train_mixed_clarify_hints"]) == (
+        2 * len(hand_back),
+        len(clarify),
+    )
 
 
 if __name__ == "__main__":

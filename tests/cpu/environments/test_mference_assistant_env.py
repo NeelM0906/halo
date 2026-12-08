@@ -310,6 +310,18 @@ def test_a_call_on_a_math_row_is_refused_unrun_and_priced(multitask_env):
     assert step.trajectory.total_reward == pytest.approx(0.0)
 
 
+def test_a_math_row_asking_a_closing_line_scores_only_that_line(multitask_env):
+    closed = {**MATH_TASK, "family": "dapo_math_final_answer_is", "closing": "final_answer_is"}
+    for answer, reward in (
+        ("6 times 7 is 42.\nThe final answer is 42", 1.0),
+        ("6 times 7 is 42.\nThe final answer is **42**", 0.0),
+        ("6 times 7 is 42.\nAnswer: 42", 0.0),
+    ):
+        ids = _reset_task(multitask_env, closed)
+        step = multitask_env.step(ids, [answer], [{}])[0]
+        assert step.trajectory.total_reward == pytest.approx(reward), answer
+
+
 def test_a_function_call_row_ends_on_its_first_calls(multitask_env):
     ids = _reset_task(multitask_env, CALL_TASK)
     step = multitask_env.step(ids, [""], [{"tool_calls": _calls("search_restaurants", '{"query": "vegan Dayton"}')}])[

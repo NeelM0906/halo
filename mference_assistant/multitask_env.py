@@ -17,7 +17,7 @@ from mference_assistant.halo_env import GRADE_KEY, TASK_KEY, MferenceAssistantEn
 from mference_assistant.multitask import ASSISTANT, FUNCTION_CALL, INSTRUCTION_FOLLOWING, MATH, task_source
 from mference_assistant.verifiers.function_call import call_parts, call_score
 from mference_assistant.verifiers.instruction_following import follows_all
-from mference_assistant.verifiers.math_answer import matches_integer
+from mference_assistant.verifiers.math_answer import matches_closing_line, matches_integer
 
 MULTITASK_ENVIRONMENT_TYPE = "mference_multitask"
 CALLS_KEY = "multitask_calls"
@@ -134,7 +134,11 @@ class MferenceMultitaskEnvironment(MferenceAssistantEnvironment):
             objective = call_score(info.get(CALLS_KEY, []), task["expected"])
             failures = [] if objective == 1.0 else ["call"]
         elif source == MATH:
-            objective = float(bool(answer) and matches_integer(answer, task["expected"]))
+            if task.get("closing"):
+                correct = matches_closing_line(answer, task["closing"], task["expected"])
+            else:
+                correct = matches_integer(answer, task["expected"])
+            objective = float(bool(answer) and correct)
             failures = [] if objective else ["answer"]
         else:
             names = task["instruction_ids"]

@@ -31,13 +31,16 @@ from mference_assistant.multitask import (
     overlapping,
     request_without_constraints,
     task_source,
+    with_closing_formats,
 )
 from mference_assistant.tasks.generator import DEFAULT_SIZES, build_split
 from mference_assistant.tasks.leakage import report
 from scripts.environments.mference_assistant.build_assistant_dataset import (
     MIXED_REPEATS,
-    build_untick_copies,
+    add_hint_arguments,
+    build_hinted_copies,
     refuse_leaks,
+    resolve_repeats,
     write_rows,
 )
 
@@ -102,6 +105,21 @@ def parse_args() -> argparse.Namespace:
         default=1,
         help="Hinted copies of each errand with a pre-ticked extra (default: %(default)s).",
     )
+    add_hint_arguments(parser)
+    parser.add_argument(
+        "--repeat",
+        nargs="*",
+        default=[f"{kind}={count}" for kind, count in MIXED_REPEATS.items()],
+        metavar="KIND=N",
+        help="Times each kind's assistant rows appear; unnamed kinds appear once (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--closing-share",
+        type=float,
+        default=0.0,
+        help="Share of the math rows whose problem asks for a closing answer line and is graded on it "
+        "(default: %(default)s).",
+    )
     parser.add_argument(
         "--max-function-call-chars",
         type=int,
@@ -134,21 +152,23 @@ def read_rows(repo: str, revision: str, filename: str) -> list[dict]:
         return [json.loads(line) for line in handle if line.strip()]
 
 
-def assistant_tasks(family_repeat: int, untick_hints: int) -> tuple[list[dict], dict]:
-    """The assistant train tasks of both stages with their repeats, and the leakage report of all four splits."""
+def assistant_tasks(args: argparse.Namespace) -> tuple[list[dict], dict]:
+    """The assistant train tasks of both stages with their repeats and hinted copies, and the leakage report of all
+    four splits."""
     train, evaluation = build_split("train", DEFAULT_SIZES["train"]), build_split("eval", DEFAULT_SIZES["eval"])
     errands = build_split("train-errands", DEFAULT_SIZES["train-errands"])
     errands_eval = build_split("eval-errands", DEFAULT_SIZES["eval-errands"])
     refuse_leaks("Stage 1", report(train, evaluation))
     leakage = report(train + errands, evaluation + errands_eval)
     refuse_leaks("Stages 1 and 2", leakage)
-    repeats = dict.fromkeys(FAILED_FAMILIES, family_repeat)
+    kind_repeats, family_repeats = resolve_repeats(args.repeat), dict.fromkeys(FAILED_FAMILIES, args.family_repeat)
     tasks = [
         task
         for task in train + errands
-        for _ in range(max(MIXED_REPEATS.get(task["kind"], 1), repeats.get(task["family"], 1)))
+        for _ in range(max(kind_repeats.get(task["kind"], 1), family_repeats.get(task["family"], 1)))
     ]
-    return tasks + build_untick_copies(errands, untick_hints), leakage
+    hinted = build_hinted_copies(errands, args.untick_hints, args.hand_back_hints, args.clarify_hints)
+    return tasks + [task for copies in hinted.values() for task in copies], leakage
 
 
 def unique(tasks: list[dict]) -> list[dict]:
@@ -169,7 +189,7 @@ def without(tasks: list[dict], drop: list[int]) -> list[dict]:
 def main() -> None:
     args = parse_args()
     weights = resolve_weights(args.weight)
-    assistant, leakage = assistant_tasks(args.family_repeat, args.untick_hints)
+    assistant, leakage = assistant_tasks(args)
     ifeval = [row["prompt"] for row in read_rows(*HELD_OUT["ifeval"])]
     gsm8k = [row["question"] for row in read_rows(*HELD_OUT["gsm8k"])]
 
@@ -181,7 +201,7 @@ def main() -> None:
     )
     math = unique([math_task(row) for row in read_rows(*TRAIN_SOURCES[MATH])])
     math_overlap = overlapping([task["question"] for task in math], gsm8k)
-    math = without(math, math_overlap)
+    math = with_closing_formats(without(math, math_overlap), args.closing_share, args.seed)
 
     mixed = build_mix(
         {ASSISTANT: assistant, INSTRUCTION_FOLLOWING: following, FUNCTION_CALL: calls, MATH: math},
@@ -224,8 +244,12 @@ def main() -> None:
             MATH: len(math),
         },
         "assistant_rows_per_kind": dict(collections.Counter(task["kind"] for task in chosen[ASSISTANT])),
+        "math_rows_per_closing": dict(collections.Counter(task.get("closing", "source") for task in chosen[MATH])),
         "failed_families": list(FAILED_FAMILIES),
         "family_repeat": args.family_repeat,
+        "repeats": resolve_repeats(args.repeat),
+        "hints": {"untick": args.untick_hints, "hand_back": args.hand_back_hints, "clarify": args.clarify_hints},
+        "closing_share": args.closing_share,
         "sources": {source: list(spec) for source, spec in {**TRAIN_SOURCES, **HELD_OUT}.items()},
         "benchmark_overlap": benchmark_overlap,
         "sha256": {"train_multitask.jsonl": digest},

@@ -19,6 +19,7 @@ from tests.cpu.config.test_examples_parse import (
 RECIPES = REPO_ROOT / "mference_assistant" / "recipes"
 MINISTRAL = RECIPES / "grpo-ministral3-8b-whitecircle.yaml"
 MINISTRAL_STAGE1 = RECIPES / "grpo-ministral3-8b-stage1.yaml"
+MINISTRAL_PHASE3 = RECIPES / "grpo-ministral3-8b-phase3.yaml"
 MINISTRAL_RL_TEMPLATE = "jinja-templates/ministral3/ministral3-rl.jinja"
 QWEN_WHITECIRCLE = RECIPES / "grpo-qwen3.5-4b-whitecircle.yaml"
 # The server's --max-model-len for Ministral 3 on the config.json route: the tower's llama-4 query scale start.
@@ -67,6 +68,14 @@ def test_ministral_recipe_keeps_the_qwen_runs_environment_and_policy_term():
     ministral_env = {k: v for k, v in ministral["environment_kwargs"].items() if k not in shaping}
     assert ministral_env == {k: v for k, v in qwen["environment_kwargs"].items() if k not in shaping}
     assert ministral["environment_kwargs"]["tool_error_penalty"] == 0.05, "an answer wrapped in an unknown tool call"
+
+
+def test_ministral_phase3_changes_only_the_environment_and_its_data():
+    phase2, phase3 = _yaml.load(MINISTRAL), _yaml.load(MINISTRAL_PHASE3)
+    changed = {key for key in phase2.keys() | phase3.keys() if phase2.get(key) != phase3.get(key)}
+    assert changed == {"environment_type", "dataset", "output_dir"}
+    assert phase3["environment_type"] == "mference_multitask"
+    assert phase3["dataset"] == ["data/mference_assistant/train_multitask.jsonl"]
 
 
 def test_ministral_stage1_warmup_anchors_and_charges_cut_turns_and_rejected_calls():

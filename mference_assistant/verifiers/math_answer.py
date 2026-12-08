@@ -1,5 +1,6 @@
 """The math verifier: the integer a response states as its final answer, against the expected integer (every
-DAPO-Math-17k answer is one). The answer is the last ``\\boxed{...}`` or ``Answer:`` line, whichever comes later."""
+DAPO-Math-17k answer is one). The answer is the last ``\\boxed{...}`` or ``Answer:`` line, whichever comes later; a
+row that asks for a closing format (``CLOSING_FORMATS``) is read from its last line alone, in that format exactly."""
 
 from __future__ import annotations
 
@@ -13,6 +14,22 @@ _WRAPPERS = re.compile(r"^\$+|\$+$|^\\\(|\\\)$|^\\\[|\\\]$|^=|\.$")
 _TEXT = re.compile(r"^\\(?:text|textbf|mathrm|mathbf)\{(.*)\}$")
 _INTEGER = re.compile(r"[-+]?\d+")
 _GROUPED_INTEGER = re.compile(r"[-+]?\d{1,3}(?:,\d{3})+")
+# The closing lines a math row may ask for: the instruction its problem ends with, and the pattern the response's last
+# line must match whole. Markdown around the line or the number fails it, as a reader that parses the format would.
+CLOSING_FORMATS = {
+    "final_answer_is": (
+        'End your response with the line "The final answer is N", where N is the answer.',
+        re.compile(r"The final answer is \$?(-?[\d,]+)\.?"),
+    ),
+    "answer_line": (
+        'Put the answer alone on the last line, written as "Answer: N".',
+        re.compile(r"Answer: \$?(-?[\d,]+)\.?"),
+    ),
+    "boxed": (
+        "Write the final answer as \\boxed{N} on a line of its own at the end.",
+        re.compile(r"\\boxed\{(-?[\d,]+)\}\.?"),
+    ),
+}
 
 
 def last_boxed(text: str) -> tuple[int, str] | None:
@@ -60,3 +77,12 @@ def matches_integer(response: str, expected: str | int) -> bool:
     """Whether the response's final answer is the expected integer."""
     stated = stated_answer(response)
     return stated is not None and parse_integer(stated) == int(expected)
+
+
+def matches_closing_line(response: str, closing: str, expected: str | int) -> bool:
+    """Whether the response's last non-empty line is ``CLOSING_FORMATS[closing]``'s line stating the expected
+    integer; raises KeyError on an unknown format."""
+    pattern = CLOSING_FORMATS[closing][1]
+    lines = [line.strip() for line in response.splitlines() if line.strip()]
+    match = pattern.fullmatch(lines[-1]) if lines else None
+    return match is not None and parse_integer(match.group(1)) == int(expected)

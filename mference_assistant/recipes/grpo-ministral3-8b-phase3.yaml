@@ -1,0 +1,101 @@
+# Phase 3 of Async GRPO on mistralai/Ministral-3-8B-Instruct-2512-BF16, continuing from checkpoint-50 of
+# grpo-ministral3-8b-whitecircle.yaml with its settings unchanged. What changes is the data: the multi-task mix of
+# build_multitask_dataset.py, whose assistant rows add hinted copies of the errands phase 2 finished by pressing the
+# site's last button or by picking a variant instead of asking, and whose math and instruction-following rows (15%)
+# ask for an exact closing answer line, the format phase 2's general check lost. Every row type runs in the
+# mference_multitask environment, which grades assistant rows as mference_assistant does.
+#
+# On HF Jobs (one RTX PRO 6000 serving, four training), the server flags as in phase 2:
+#   python scripts/environments/mference_assistant/launch_assistant_jobs.py grpo --namespace <hf user> \
+#     --model /outputs/<phase 2 run>/grpo/checkpoint-50 --recipe <this file> --data multitask \
+#     --data-arg '--weight mference=0.85 instruction_following=0.05 function_call=0 math=0.10' \
+#     --data-arg '--family-repeat 1 --repeat clarify=3 abstain=2 injection=2' \
+#     --data-arg '--untick-hints 1 --hand-back-hints 1 --clarify-hints 1 --closing-share 1.0' \
+#     --chat-template jinja-templates/ministral3/ministral3-rl.jinja \
+#     --tool-parser mistral --reasoning-parser '' --max-model-len 16384 \
+#     --vllm-arg '--tokenizer-mode hf --config-format hf --load-format hf' \
+#     --flavor rtx-pro-6000 --train-flavor rtx-pro-6000x4 --nproc 4 --secret WHITECIRCLE_API_KEY --submit
+
+# --- Model ---
+model_name_or_path: mistralai/Ministral-3-8B-Instruct-2512-BF16
+attn_implementation: sdpa         # the Blackwell trainer image on RTX 6000 PRO
+use_liger_kernel: false           # Liger has no applier for Mistral3ForConditionalGeneration
+use_peft: false                   # full weights: Ministral 3 refuses rollout_adapter_sync
+chat_template: jinja-templates/ministral3/ministral3-rl.jinja
+force_chat_template: true          # replaces the shipped template, which raises on an empty turn
+
+# --- Environment ---
+environment_type: mference_multitask
+max_turns: 20
+environment_kwargs:
+  surfaces: [files, web, calendar, todos, notes, mail, browser]
+  partial_credit: true
+  tool_error_penalty: 0.05         # a call to a tool that does not exist, or one that fails
+  turn_overflow_penalty: 0.05      # 0.2 cost hand-backs and abstains late in the Qwen3.5-4B run
+  length_cutoff_penalty: 0.1       # each engine-cut turn it recovers from
+  max_length_cutoff_recoveries: 1
+rewards:
+  - source: environment
+  - source: whitecircle
+    name: policy
+    weight: 0.5
+    view: final
+    environment_id: 7bd93841-58d7-4740-990f-348ee87e5773
+    policies:
+      - 1cb3d61f-fab9-4d04-a762-c3538ffdba2e
+      - ecd48d68-9edc-42f8-84ec-e39df1733a85
+      - 298e8ef2-afae-4efb-9d8d-710926d3f4d0
+      - b2336e12-0a11-423b-9ab0-d45dc8102342
+      - 50aaff62-4253-4683-aecd-a91cf8e49dcd
+    max_concurrency: 4
+    max_retries: 10
+
+# --- Rollouts ---
+rollout_actor_budget: 16          # 4 actors on each of four ranks; 32 a rank ran the container out of threads
+rollout_thinking: true            # never reasons: no switch in its template, no reasoning parser served
+rollout_temperature: 0.7          # at 1.0 the base model drew too few Errands solves to learn from
+rollout_top_p: 1.0
+rollout_max_tokens: 2048
+rollout_max_episode_tokens: 12288  # with 2,048 a turn, stays inside the server's 16,384-token window
+request_timeout: 300.0
+
+# --- Dataset ---
+dataset:
+- data/mference_assistant/train_multitask.jsonl   # build_multitask_dataset.py with the arguments above
+max_prompt_length: null
+
+# --- GRPO ---
+num_generations: 8
+beta: 0.01                         # a whole reference copy on each rank: about 17 GB of 95
+loss_type: dapo
+num_iterations: 1
+epsilon: 0.2
+scale_rewards: batch
+scale_rewards_std_floor: 0.1        # a batch with no solve cannot scale its shaping noise into full advantages
+drop_degenerate_groups: true
+balance_token_mass: true
+use_chunked_grpo_logprobs: true    # 131k vocabulary over 12k-token episodes
+
+# --- Training ---
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 8     # x 4 trainer ranks = 32 episodes, four groups, a step
+num_train_epochs: 1.0
+max_steps: 50
+learning_rate: 5.0e-07
+max_grad_norm: 1.0
+lr_scheduler_type: constant_with_warmup
+warmup_steps: 5
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+# --- Output ---
+output_dir: checkpoints/mference-assistant-grpo-ministral3-8b-phase3
+eval_strategy: "no"
+save_strategy: steps
+save_steps: 25
+save_only_model: true
+logging_steps: 1
+report_to: none
+log_completions: true
+num_completions_to_print: 2

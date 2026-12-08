@@ -47,6 +47,7 @@ def _args(job: str, **overrides) -> argparse.Namespace:
         "tasks": None,
         "recipe": launch.GRPO_RECIPE,
         "data": "assistant",
+        "data_arg": [],
         "secret": [],
         "trainer_arg": [],
         "pull_model": None,
@@ -496,6 +497,14 @@ def test_grpo_trainer_builds_the_dataset_its_data_option_names():
     script = _script(trainer)
     assert launch.BUILD_MULTITASK_DATA in script and launch.BUILD_DATA not in script
     assert script.index(launch.BUILD_MULTITASK_DATA) < script.index("torchrun")
+
+
+def test_data_args_reach_only_the_trainers_dataset_build():
+    args = _args("grpo", data="multitask", data_arg=["--clarify-hints 1", "--repeat clarify=3 abstain=2"])
+    server, trainer = launch.build_jobs(args, "/stage")
+    built = f"{launch.BUILD_MULTITASK_DATA} --clarify-hints 1 --repeat clarify=3 abstain=2 &&"
+    assert built in _script(trainer)
+    assert "--clarify-hints" not in _script(server)
 
 
 @pytest.mark.parametrize("job", ["eval", "general", "sft", "grpo", "gguf"])

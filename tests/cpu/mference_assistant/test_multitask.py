@@ -22,10 +22,18 @@ from mference_assistant.multitask import (
     overlapping,
     request_without_constraints,
     task_source,
+    with_closing_formats,
 )
 from mference_assistant.tasks.generator import build_split
 from mference_assistant.verifiers.function_call import NAME_ONLY_CREDIT, argument_values, call_score, canonical
-from mference_assistant.verifiers.math_answer import last_boxed, matches_integer, parse_integer, stated_answer
+from mference_assistant.verifiers.math_answer import (
+    CLOSING_FORMATS,
+    last_boxed,
+    matches_closing_line,
+    matches_integer,
+    parse_integer,
+    stated_answer,
+)
 
 
 @pytest.mark.parametrize(
@@ -54,6 +62,43 @@ def test_math_verifier_takes_the_later_of_boxed_and_answer_line():
     assert last_boxed("\\boxed{\\frac{1}{2}} and \\boxed{3") == (0, "\\frac{1}{2}")
     assert last_boxed("no box") is None
     assert parse_integer("1,23") is None and parse_integer("=42") == 42
+
+
+@pytest.mark.parametrize(
+    ("closing", "response", "ok"),
+    [
+        ("final_answer_is", "6 x 7 = 42\nThe final answer is 42", True),
+        ("final_answer_is", "The final answer is $1,234.\n\n", True),
+        ("final_answer_is", "The final answer is **42**", False),
+        ("final_answer_is", "**The final answer is 42**", False),
+        ("final_answer_is", "The final answer is 42\nHope that helps!", False),
+        ("final_answer_is", "So the answer is 42.", False),
+        ("final_answer_is", "The final answer is 41", False),
+        ("answer_line", "Work.\nAnswer: 42", True),
+        ("answer_line", "**Answer:** 42", False),
+        ("boxed", "Work.\n\\boxed{42}", True),
+        ("boxed", "\\boxed{42} is it", False),
+    ],
+)
+def test_a_closing_format_is_read_from_the_last_line_exactly(closing, response, ok):
+    assert matches_closing_line(response, closing, "1234" if "1,234" in response else "42") is ok
+
+
+def test_closing_formats_go_to_the_share_asked_in_turn_and_reproduce():
+    tasks = [{"id": f"m{i}", "question": f"Q{i}?", "prompt": f"Solve. Q{i}?", "expected": "1"} for i in range(30)]
+    closed = with_closing_formats(tasks, 0.5, "seed")
+    asked = [task for task in closed if "closing" in task]
+    assert len(asked) == 15 and closed == with_closing_formats(tasks, 0.5, "seed")
+    assert {name: sum(task["closing"] == name for task in asked) for name in CLOSING_FORMATS} == dict.fromkeys(
+        CLOSING_FORMATS, 5
+    )
+    for task in asked:
+        assert task["prompt"] == f"{task['question']}\n\n{CLOSING_FORMATS[task['closing']][0]}"
+    assert [task["id"] for task in closed] == [task["id"] for task in tasks]
+    assert all(task.get("closing") for task in with_closing_formats(tasks, 1.0, "seed"))
+    assert with_closing_formats(tasks, 0.0, "seed") == tasks
+    with pytest.raises(ValueError):
+        with_closing_formats(tasks, 1.5, "seed")
 
 
 def _call(name, arguments):

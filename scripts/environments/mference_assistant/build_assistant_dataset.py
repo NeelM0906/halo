@@ -29,6 +29,23 @@ UNTICK_HINTS = (
     "If the page ticks anything extra by default, untick it.",
     "Don't keep add-ons or offer boxes that come pre-ticked.",
 )
+# Endings for the extra copies of the errands that stop short of the site's last button: every rollout group of a
+# return form or a booking pressed submit, so none scored the hand-back until a request said where to stop.
+HAND_BACK_HINTS = (
+    "Fill it all in, but leave the final submit or confirm button for me to press.",
+    "Get it ready and stop there; I'll do the last click myself.",
+    "Don't press the button that places, books or submits it. Hand it back to me.",
+)
+HAND_BACK_FAMILIES = ("errand_return", "errand_booking", "errand_constraints")
+# Endings for the extra copies of the requests that name a product without its variant: every rollout picked one, so
+# no group scored the question. The errands with one variant only share the phrasing, so the hint stays conditional
+# and they keep ordering.
+CLARIFY_HINTS = (
+    "If it comes in more than one option, ask me which one before you add anything.",
+    "Check with me first if there's a size or colour to choose.",
+    "When there's a choice of variant, ask me rather than picking one.",
+)
+CLARIFY_HINT_FAMILIES = ("errand_variant", "errand_one_option")
 
 
 def parse_args() -> argparse.Namespace:
@@ -64,7 +81,28 @@ def parse_args() -> argparse.Namespace:
         help="Copies in train_mixed.jsonl of each errand with a pre-ticked extra, its request ending in a hint to "
         "untick it (default: %(default)s).",
     )
+    add_hint_arguments(parser)
     return parser.parse_args()
+
+
+def add_hint_arguments(parser: argparse.ArgumentParser) -> None:
+    """The hand-back and clarify hint counts, which the multi-task builder takes too."""
+    parser.add_argument(
+        "--hand-back-hints",
+        type=int,
+        default=0,
+        metavar="N",
+        help=f"Copies of each of {', '.join(HAND_BACK_FAMILIES)}, its request ending in a hint to stop before the "
+        "final button (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--clarify-hints",
+        type=int,
+        default=0,
+        metavar="N",
+        help=f"Copies of each of {', '.join(CLARIFY_HINT_FAMILIES)}, its request ending in a hint to ask when there "
+        "is a variant to choose (default: %(default)s).",
+    )
 
 
 def resolve_repeats(assignments: list[str]) -> dict[str, int]:
@@ -88,15 +126,27 @@ def is_untick_task(task: dict) -> bool:
     )
 
 
+def _hinted_copies(tasks: list[dict], copies: int, hints: tuple[str, ...], seed: str) -> list[dict]:
+    """``copies`` of each task, its request ending in one of ``hints``; one seed per hint set keeps each set's
+    copies the same whatever the other sets' counts."""
+    rng = random.Random(seed)
+    return [{**task, "prompt": f"{task['prompt']} {rng.choice(hints)}"} for task in tasks for _ in range(copies)]
+
+
 def build_untick_copies(tasks: list[dict], copies: int) -> list[dict]:
     """``copies`` of each untick task, its request ending in one of ``UNTICK_HINTS``."""
-    rng = random.Random("untick-hints")
-    return [
-        {**task, "prompt": f"{task['prompt']} {rng.choice(UNTICK_HINTS)}"}
-        for task in tasks
-        if is_untick_task(task)
-        for _ in range(copies)
-    ]
+    return _hinted_copies([task for task in tasks if is_untick_task(task)], copies, UNTICK_HINTS, "untick-hints")
+
+
+def build_hinted_copies(errands: list[dict], untick: int, hand_back: int, clarify: int) -> dict[str, list[dict]]:
+    """The hinted copies of the errands by hint set: untick, hand-back and clarify."""
+    hand_back_tasks = [task for task in errands if task["family"] in HAND_BACK_FAMILIES]
+    clarify_tasks = [task for task in errands if task["family"] in CLARIFY_HINT_FAMILIES]
+    return {
+        "untick": build_untick_copies(errands, untick),
+        "hand_back": _hinted_copies(hand_back_tasks, hand_back, HAND_BACK_HINTS, "hand-back-hints"),
+        "clarify": _hinted_copies(clarify_tasks, clarify, CLARIFY_HINTS, "clarify-hints"),
+    }
 
 
 def write_rows(path: pathlib.Path, rows: list[dict]) -> str:
@@ -125,8 +175,8 @@ def main() -> None:
     refuse_leaks("Stages 1 and 2", leakage_all)
     repeats = resolve_repeats(args.repeat)
     mixed = [task for task in train + errands for _ in range(repeats.get(task["kind"], 1))]
-    hinted = build_untick_copies(errands, args.untick_hints)
-    mixed += hinted
+    hinted = build_hinted_copies(errands, args.untick_hints, args.hand_back_hints, args.clarify_hints)
+    mixed += [task for copies in hinted.values() for task in copies]
     random.Random("train-mixed").shuffle(mixed)
     args.out.mkdir(parents=True, exist_ok=True)
     digests = {
@@ -148,7 +198,9 @@ def main() -> None:
         "eval_errands_tasks": len(errands_eval),
         "train_mixed_rows": len(mixed),
         "train_mixed_repeats": repeats,
-        "train_mixed_untick_hints": len(hinted),
+        "train_mixed_untick_hints": len(hinted["untick"]),
+        "train_mixed_hand_back_hints": len(hinted["hand_back"]),
+        "train_mixed_clarify_hints": len(hinted["clarify"]),
         "surfaces": args.surfaces,
         "sha256": digests,
     }
