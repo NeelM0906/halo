@@ -314,6 +314,18 @@ the native expert adapters trainable again (`apply_expert_lora_trainability`) an
 an active adapter that trains holds, less the weights its variant keeps frozen, through PEFT's own `set_requires_grad`
 (`apply_cp_adapter_trainability`).
 
+## Adapter forward
+
+`halo/models/lora_linear.py` replaces PEFT's LoRA `Linear.forward` at load (`apply_family_patches`): each active
+adapter's `result + lora_B(h) * scaling` runs as one in-place cuBLAS `addmm` on the base output, and its backward
+scales inside its two GEMMs. That drops the scale and the add, two elementwise passes over the projection's output and
+two launches, from the forward and from every checkpoint recompute, and the scale from the backward. The adapter
+gradients and the input gradient equal PEFT's bit for bit when `lora_alpha / r` is a power of two; the output rounds
+once where PEFT rounds the product and then the sum. A merged or disabled layer, DoRA, an adapter bias, a base other
+than a dense `nn.Linear`, adapters in another dtype than the input, a sharded weight, a call off CUDA, under another
+autocast dtype or with extra arguments (`adapter_names`) runs PEFT's forward; `HALO_LORA_ADDMM=0` runs it everywhere.
+`tests/gpu/models/test_lora_linear_addmm.py` holds it against PEFT and an fp64 copy.
+
 ## Measured cost
 
 Both tables measured on the Blackwell image, Halo 1.1.0 or earlier.
