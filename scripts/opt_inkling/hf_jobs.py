@@ -149,6 +149,7 @@ def _profile_script(points: list[str], results: str) -> str:
             f"--profiler_active=3 --profiler_output_dir={trace} > {results}/train-{point}.log 2>&1 )",
             f"python scripts/opt_inkling/profile_summary.py --trace $(ls {trace}/*.trace.json.gz | tail -1) "
             f"--steps 3 --out {results}/summary-{point}",
+            f"cp $(ls {trace}/*.trace.json.gz | tail -1) {results}/summary-{point}/trace.json.gz",
         ]
     return " && ".join(steps)
 

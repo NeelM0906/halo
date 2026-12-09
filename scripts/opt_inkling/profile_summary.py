@@ -32,6 +32,8 @@ OWNER_FILES = re.compile(
     r"torch/optim/[\w/]+\.py|torch/_higher_order_ops/[\w/]+\.py|transformers/trainer\.py)"
 )
 GIB = 1024**3
+# Shorter device gaps are the launch latency between back-to-back kernels.
+IDLE_GAP_US = 20.0
 
 
 def _load_trace(path: Path) -> list[dict]:
@@ -183,6 +185,26 @@ def summarize_trace(path: Path, steps: int) -> dict:
             end = stop
     window = (spans[-1][1] - spans[0][0]) if spans else 0.0
 
+    # Each idle stretch of the device, charged to the launch that ended it: what the host was doing while it waited.
+    idle_by_launch: Counter = Counter()
+    idle_counts: Counter = Counter()
+    largest_gaps: list[tuple[float, str]] = []
+    order = sorted(range(len(gpu)), key=lambda i: gpu[i]["ts"])
+    end = float("-inf")
+    for index in order:
+        kernel = gpu[index]
+        gap = kernel["ts"] - end
+        if end > float("-inf") and gap > IDLE_GAP_US:
+            stack = kernel_stacks.get(index, [])
+            ops = [s["name"] for s in stack if s.get("cat") == "cpu_op"]
+            phase = _phase(stack) if stack else "?"
+            label = f"{phase} | {_innermost_halo_frame(stack) or '-'} | {ops[-1] if ops else '?'}"
+            idle_by_launch[label] += gap / 1e3
+            idle_counts[label] += 1
+            largest_gaps.append((gap / 1e3, label))
+        end = max(end, kernel["ts"] + kernel.get("dur", 0))
+    largest_gaps.sort(reverse=True)
+
     syncs: dict[str, list[float]] = defaultdict(lambda: [0.0, 0])
     for e in launches.values():
         if SYNC_CALLS.search(e["name"]):
@@ -242,6 +264,10 @@ def summarize_trace(path: Path, steps: int) -> dict:
             for name, (total, count) in sorted(cpu_ops.items(), key=lambda kv: -kv[1][0])[:40]
         ],
         "kernel_launches": len(gpu),
+        "idle_ms_by_next_launch": [
+            [name, round(ms, 3), idle_counts[name]] for name, ms in idle_by_launch.most_common(30)
+        ],
+        "largest_idle_gaps_ms": [[round(ms, 3), name] for ms, name in largest_gaps[:20]],
     }
 
 
@@ -321,6 +347,10 @@ def render_text(summary: dict) -> str:
         lines += [f"  {ms:10.1f}  {name}" for name, ms in t["by_halo_or_modeling_frame_ms"][:20]]
         lines.append("\nHost syncs (ms, count): " + json.dumps(t["host_syncs"]))
         lines += [f"  {n:6d}  {site}" for site, n in t["host_sync_sites"][:15]]
+        lines.append(f"\nDevice idle over {IDLE_GAP_US:.0f} us, ms by the launch that ended it (count):")
+        lines += [f"  {ms:10.2f}  {n:6d}  {name}" for name, ms, n in t.get("idle_ms_by_next_launch", [])[:25]]
+        lines.append("\nLargest idle gaps (ms):")
+        lines += [f"  {ms:10.2f}  {name}" for ms, name in t.get("largest_idle_gaps_ms", [])[:15]]
         lines.append("\nTop CPU ops, inclusive ms (count):")
         lines += [f"  {ms:10.1f}  {n:7d}  {name}" for name, ms, n in t["top_cpu_ops_inclusive_ms"][:25]]
     m = summary.get("memory_summary")
