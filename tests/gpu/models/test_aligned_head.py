@@ -69,8 +69,11 @@ def test_logits_feed_the_upstream_cast_and_a_flat_view():
     head = _head(requires_grad=False)
     hidden = torch.randn(2, 64, HIDDEN, device=DEV, dtype=torch.bfloat16)
     logits = head(hidden)
-    expected = F.linear(hidden, head.weight)
-    assert torch.equal(logits.float().view(-1, VOCAB), expected.float().view(-1, VOCAB))
+    assert not logits.is_contiguous(), "the aligned path was not taken"
+    flat = logits.float().view(-1, VOCAB)
+    assert flat.is_contiguous() and torch.equal(flat, logits.contiguous().view(-1, VOCAB).float())
+    # Another kernel than F.linear's, so equal to within bf16 rounding rather than bit for bit.
+    torch.testing.assert_close(flat, F.linear(hidden, head.weight).float().view(-1, VOCAB), rtol=1.6e-2, atol=1e-2)
 
 
 def test_fallbacks_run_f_linear_bit_for_bit():

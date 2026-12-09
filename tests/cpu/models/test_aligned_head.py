@@ -95,3 +95,7 @@ def test_a_frozen_weight_gets_no_gradient_and_keeps_no_input():
     assert logits.grad_fn.saved_tensors[0] is None
     logits.sum().backward()
     torch.testing.assert_close(hidden.grad, weight.sum(0).expand(4, -1), rtol=1e-12, atol=1e-12)
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))
