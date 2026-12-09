@@ -352,10 +352,11 @@ def test_only_sm90_sm100_and_sm103_launch_many_tensors_at_once(capability, major
     ("parameter", "major_minor", "named_step"),
     [
         (_CudaParameter, (10, 3), f"(SR, fused Triton step, up to {_MAX_TENSORS_PER_LAUNCH} per launch)"),
-        (_CudaParameter, (9, 0), "(SR, fused Triton step, up to 1 per launch)"),
+        (_CudaParameter, (9, 0), f"(SR, fused Triton step, up to {_MAX_TENSORS_PER_LAUNCH} per launch)"),
+        (_CudaParameter, (8, 0), "(SR, fused Triton step, up to 1 per launch)"),
         (nn.Parameter, (10, 3), "(SR, eager step)"),
     ],
-    ids=["sm103", "sm90", "off_cuda"],
+    ids=["sm103", "sm90", "sm80", "off_cuda"],
 )
 def test_the_build_line_names_the_step_the_bf16_params_take(capability, caplog, parameter, major_minor, named_step):
     """The launch width moves step time between GPUs."""
