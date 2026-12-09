@@ -60,13 +60,14 @@ def _grouped_gemm_kernel(
     rows = row_start + (m_tile - first_tile) * BLOCK_M + tl.arange(0, BLOCK_M)
     row_ok = rows < row_end
     cols = n_tile * BLOCK_N + tl.arange(0, BLOCK_N)
+    col_ok = cols < N
     ks = tl.arange(0, BLOCK_K)
     a_ptrs = A + rows[:, None] * stride_am + ks[None, :] * stride_ak
     b_ptrs = B + group.to(tl.int64) * stride_bg + ks[:, None] * stride_bk + cols[None, :] * stride_bn
     acc = tl.zeros([BLOCK_M, BLOCK_N], tl.float32)
     for _ in range(0, K, BLOCK_K):
         a = tl.load(a_ptrs, mask=row_ok[:, None], other=0.0)
-        b = tl.load(b_ptrs)
+        b = tl.load(b_ptrs, mask=col_ok[None, :], other=0.0)
         acc = tl.dot(a, b, acc)
         a_ptrs += BLOCK_K * stride_ak
         b_ptrs += BLOCK_K * stride_bk
@@ -89,7 +90,7 @@ def triton_grouped_mm(a, b, offs, config):
     return out
 
 
-CONFIGS = tuple(itertools.product((64, 128), (128, 256), (64,), (4, 8), (3, 4))) + (
+CONFIGS = tuple(itertools.product((64, 128), (128, 256), (64,), (4, 8), (3, 4, 5))) + (
     (64, 128, 128, 4, 3),
     (64, 256, 128, 8, 3),
     (128, 128, 128, 8, 3),
@@ -114,6 +115,33 @@ def _projections():
     )
 
 
+def _bench_projection(name: str, tokens: int, offs: torch.Tensor, k: int, n: int, transposed: bool) -> None:
+    rows = int(offs[-1])
+    stored = torch.randn(EXPERTS, n, k, device="cuda", dtype=torch.bfloat16) * k**-0.5
+    weight = stored.transpose(1, 2) if transposed else stored.transpose(1, 2).contiguous()
+    a = torch.randn(rows, k, device="cuda", dtype=torch.bfloat16)
+    reference = F.grouped_mm(a, weight, offs=offs).float()
+    weight_bytes, flops = weight.numel() * 2, 2 * rows * k * n
+
+    def report(label, fn, error):
+        ms = triton.testing.do_bench(fn, warmup=10, rep=50)
+        print(
+            f"{name:<12} T={tokens:<6} {label:<28} {ms:7.3f} ms  {weight_bytes / ms / 1e9:5.2f} TB/s  "
+            f"{flops / ms / 1e9:6.0f} TF/s  err {error:.1e}",
+            flush=True,
+        )
+        return ms
+
+    base = report("F.grouped_mm", lambda: F.grouped_mm(a, weight, offs=offs), 0.0)
+    best = (float("inf"), None)
+    for config in CONFIGS:
+        got = triton_grouped_mm(a, weight, offs, config).float()
+        error = ((got - reference).norm() / reference.norm()).item()
+        ms = report(f"triton {config}", lambda config=config: triton_grouped_mm(a, weight, offs, config), error)
+        best = min(best, (ms, config))
+    print(f"BEST {name:<12} T={tokens:<6} {best[1]} {best[0]:.3f} ms vs {base:.3f} ms: {base / best[0]:.2f}x")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--tokens", type=int, action="append")
@@ -123,34 +151,8 @@ def main() -> None:
     generator = torch.Generator().manual_seed(0)
     for tokens in args.tokens or (1024, 2048, 4096, 8192, 16384):
         offs = _offsets(tokens, generator)
-        rows = int(offs[-1])
         for name, k, n, transposed in _projections():
-            stored = torch.randn(EXPERTS, n, k, device="cuda", dtype=torch.bfloat16) * k**-0.5
-            weight = stored.transpose(1, 2) if transposed else stored.transpose(1, 2).contiguous()
-            a = torch.randn(rows, k, device="cuda", dtype=torch.bfloat16)
-            reference = F.grouped_mm(a, weight, offs=offs).float()
-            weight_bytes, flops = weight.numel() * 2, 2 * rows * k * n
-
-            def report(label, fn, error):
-                ms = triton.testing.do_bench(fn, warmup=10, rep=50)
-                print(
-                    f"{name:<12} T={tokens:<6} {label:<28} {ms:7.3f} ms  {weight_bytes / ms / 1e9:5.2f} TB/s  "
-                    f"{flops / ms / 1e9:6.0f} TF/s  err {error:.1e}",
-                    flush=True,
-                )
-                return ms
-
-            base = report("F.grouped_mm", lambda: F.grouped_mm(a, weight, offs=offs), 0.0)
-            best = (float("inf"), None)
-            for config in CONFIGS:
-                try:
-                    got = triton_grouped_mm(a, weight, offs, config).float()
-                    error = ((got - reference).norm() / reference.norm()).item()
-                    ms = report(f"triton {config}", lambda c=config: triton_grouped_mm(a, weight, offs, c), error)
-                    best = min(best, (ms, config))
-                except Exception as exc:  # noqa: BLE001 - a config that fails is a sweep result
-                    print(f"{name:<12} T={tokens:<6} triton {config} failed: {str(exc).splitlines()[0][:90]}")
-            print(f"BEST {name:<12} T={tokens:<6} {best[1]} {best[0]:.3f} ms vs {base:.3f} ms: {base / best[0]:.2f}x")
+            _bench_projection(name, tokens, offs, k, n, transposed)
 
 
 if __name__ == "__main__":
