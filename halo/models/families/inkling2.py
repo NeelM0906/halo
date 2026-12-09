@@ -19,6 +19,7 @@ from halo.kernels.head_norm import head_l2_clip, head_rms_norm, warm_head_norm_k
 from halo.kernels.message_gate import message_gate_inputs, message_gate_mix, warm_message_gate_kernels
 from halo.kernels.short_convolution import short_convolution, warm_short_convolution_kernels
 from halo.kernels.sigmoid_gate import sigmoid_gate, warm_sigmoid_gate_kernels
+from halo.kernels.softcap import softcap, warm_softcap_kernels
 from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX, build_relative_logits
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.introspection.param_roles import FP32_INTERLAYER_RESIDUAL_ATTR
@@ -142,6 +143,18 @@ def _gated_output_projection_forward(upstream):
         if not attn_output.is_cuda:
             return upstream(self, attn_output, hidden_states)
         return self.linear(sigmoid_gate(attn_output, self.gate_proj(hidden_states)))
+
+    return forward
+
+
+def _softcap_forward(upstream):
+    """On CUDA, :func:`softcap`: one kernel each way where upstream's divide, tanh and scale make three."""
+
+    @functools.wraps(upstream)
+    def forward(self, hidden_states):
+        if not hidden_states.is_cuda:
+            return upstream(self, hidden_states)
+        return softcap(hidden_states, self.softcap)
 
     return forward
 
@@ -402,6 +415,7 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
         "log_scaled_l2_clip": cls("LogScaledL2Clip").forward,
         "unweighted_rms_norm": cls("UnweightedRMSNorm").forward,
         "gated_output_projection": cls("GatedOutputProjection").forward,
+        "softcap": cls("Softcap").forward,
     }
     verify_upstream_parameters(router.forward, ("self", "hidden_states"), "_router_forward")
     verify_upstream_parameters(
@@ -431,6 +445,7 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
         ("self", "attn_output", "hidden_states"),
         "_gated_output_projection_forward",
     )
+    verify_upstream_parameters(upstream["softcap"], ("self", "hidden_states"), "_softcap_forward")
     verify_upstream_parameters(
         cls("BlockAttentionResidual").forward,
         ("self", "block_states", "partial_block_states"),
@@ -453,6 +468,7 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
     patch_layer_forward(
         cls("GatedOutputProjection"), _gated_output_projection_forward(upstream["gated_output_projection"])
     )
+    patch_layer_forward(cls("Softcap"), _softcap_forward(upstream["softcap"]))
     for name in decoder_layers:
         layer = cls(name)
         patch_layer_forward(layer, _decoder_layer_forward(layer.forward))
@@ -563,6 +579,8 @@ def warm_inkling2_kernels(model: nn.Module) -> None:
         }
         for device, logits_dtype in sorted(output_gates, key=str):
             warm_sigmoid_gate_kernels(device, block_dtype, logits_dtype)
+        # The logits and the expert activation's softcaps both run on fp32.
+        warm_softcap_kernels(text_model.embed_tokens.weight.device, torch.float32)
 
 
 def apply_inkling2_patches() -> None:
