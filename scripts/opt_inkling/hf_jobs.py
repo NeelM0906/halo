@@ -131,7 +131,7 @@ def _render_profile_configs(stage: Path, points: list[str], steps: int) -> None:
         (stage / f"profile-{point}.yaml").write_text(rendered)
 
 
-def _profile_script(points: list[str], results: str) -> str:
+def _profile_script(points: list[str], results: str, env: list[str]) -> str:
     """Per point, a short run with TorchProfilerCallback over steps 3 to 5 and profile_summary.py over the window."""
     model, revision = _row_model()
     seqs = " ".join(f"--seq {point.split('x')[0]}" for point in points)
@@ -144,7 +144,7 @@ def _profile_script(points: list[str], results: str) -> str:
     for point in points:
         trace = f"{SCRATCH}/profile/{point}/trace"
         steps += [
-            f"( PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/sft.py "
+            f"( {shlex.join(env)} PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/sft.py "
             f"/overlay/profile-{point}.yaml --enable_torch_profiler=true --profiler_wait=1 --profiler_warmup=1 "
             f"--profiler_active=3 --profiler_output_dir={trace} > {results}/train-{point}.log 2>&1 )",
             f"python scripts/opt_inkling/profile_summary.py --trace $(ls {trace}/*.trace.json.gz | tail -1) "
@@ -182,6 +182,7 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--preview", action="store_true", help="compare through relaxed_repeats.py preview")
     parser.add_argument("--timeout", default="")
+    parser.add_argument("--env", action="append", default=[], help="KEY=VALUE set on each profiled run")
     parser.add_argument("--bucket", default="LordNeel/halo-runs")
     parser.add_argument("--flavor", default=FLAVOR, help="h200 for measurements; h200x4 for multi-GPU tests")
     parser.add_argument("--results", default=str(CHECKOUT.parent / "opt-inkling-results"))
@@ -201,7 +202,7 @@ def main() -> None:
         script = _tests_script([c.strip() for c in args.tests.split(";") if c.strip()], results)
     elif args.stage == "profile":
         _render_profile_configs(stage, args.points.split(","), steps=6)
-        script = _profile_script(args.points.split(","), results)
+        script = _profile_script(args.points.split(","), results, args.env)
     else:
         script = _compare_script(args.points, args.repeats, results, args.preview)
     timeout = args.timeout or ("1h" if args.stage == "tests" else "8h")
