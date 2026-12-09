@@ -15,7 +15,7 @@ import torch.distributed as dist
 from accelerate import PartialState
 
 from halo.callbacks.efficiency import EfficiencyCallback
-from halo.hardware import is_blackwell_gpu
+from halo.hardware import is_blackwell_gpu, is_hopper_gpu
 from halo.log import configure_training_logging
 from tests.common.distributed import (
     cleanup_dirs,
@@ -157,6 +157,14 @@ def skip_unless_blackwell(what: str) -> None:
     line as a skip."""
     if not is_blackwell_gpu():
         log(f"SKIP: {what} runs FlashAttention 4, which needs a Blackwell GPU")
+        sys.exit(0)
+
+
+def skip_unless_hopper(what: str) -> None:
+    """Decline to run on a GPU other than Hopper, for a suite on an SM90-only kernel; the launcher reads exit 0 with a
+    ``SKIP:`` line as a skip."""
+    if not is_hopper_gpu():
+        log(f"SKIP: {what} runs only on a Hopper GPU")
         sys.exit(0)
 
 

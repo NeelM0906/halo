@@ -126,6 +126,12 @@ On compute capability 9.x and 10.x, torch's bf16 grouped GEMM runs a CUTLASS ker
 
 For the forward and the input gradient the rows per group are the received rows over the local expert count (their mean, not any one expert's), which change with every receive: under EP with the routing, at `ep_size` 1 with the micro-batch's token count. The weight gradient is ragged along its contraction, so its tile follows the weight's shape alone. Other dtypes and other architectures take a per-group matmul loop that reads the offsets back to the host. CUDA loads a kernel on its first launch, so the EP warm-up runs the expert FFN on both sides of the switch before the first dispatch ([Expert Parallelism](../parallelism/expert-parallelism.md#kernels)).
 
+### Hopper Triton kernel
+
+On SM90 `grouped_mm()` sends the forward and the input gradient of a short receive to a Triton grouped GEMM in the same module, behind `HALO_TRITON_GROUPED_MM` ([Configuration Reference](../reference/configuration-reference.md#environment-variables)). It serves bf16 `[rows, K] × [groups, K, N]` with at most 16,384 rows, both widths at least 1,024, `K` a multiple of 64 and a power-of-two group count of at most 256; every other call, and every weight gradient, stays on `F.grouped_mm`.
+
+At Inkling-2-Mini's projections (128 experts, 2,304 and 1,152 wide) on one H200, torch's kernel reads the weights at about 2.6 TB/s at 8,192 rows, and the Triton kernel's one 128×256 tile runs those products 1.26 to 1.43× faster, 1.22 to 1.36× at 16,384 rows and about even at 32,768 (`scripts/opt_inkling/bench_grouped_gemm.py`). Each program counts the groups' row tiles from the device offsets itself, so the launch reads nothing back to the host and replays inside a CUDA graph. The expert warm-up's one-row-per-expert pass compiles it at load.
+
 ### Detection and disabling
 
 At model load the EP MoE layer enables grouped GEMM when `use_grouped_gemm` is on and `supports_grouped_mm()` (`halo/hardware.py`) holds: CUDA is available and the compute capability is 9.0 or above. A run asking for grouped GEMM on pre-SM90 hardware gets the loop path. A failing capability read raises, because the answer picks the expert weight layout, which every rank must share.
