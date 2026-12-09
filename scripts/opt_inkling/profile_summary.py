@@ -160,6 +160,7 @@ def summarize_trace(path: Path, steps: int) -> dict:
     by_module_launches: Counter = Counter()
     by_phase_module: Counter = Counter()
     by_halo_frame: Counter = Counter()
+    by_module_kernel: Counter = Counter()
     for index, kernel in enumerate(gpu):
         duration = kernel.get("dur", 0) / 1e3
         entry = by_kernel[_short_kernel(kernel["name"])]
@@ -173,6 +174,7 @@ def summarize_trace(path: Path, steps: int) -> dict:
         by_module[module] += duration
         by_module_launches[module] += 1
         by_phase_module[f"{phase} | {module}"] += duration
+        by_module_kernel[f"{module} | {_short_kernel(kernel['name'])[:70]}"] += duration
         if frame := _innermost_halo_frame(stack):
             by_halo_frame[frame] += duration
 
@@ -256,6 +258,7 @@ def summarize_trace(path: Path, steps: int) -> dict:
         "by_module_ms": top(by_module, 40),
         "by_module_launches": by_module_launches.most_common(40),
         "by_phase_module_ms": top(by_phase_module, 60),
+        "by_module_kernel_ms": top(by_module_kernel, 80),
         "by_halo_or_modeling_frame_ms": top(by_halo_frame, 30),
         "host_syncs": {name: [round(total, 3), count] for name, (total, count) in syncs.items()},
         "host_sync_sites": top(sync_sites, 25),
