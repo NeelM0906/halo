@@ -135,7 +135,11 @@ def _bench_projection(name: str, tokens: int, offs: torch.Tensor, k: int, n: int
     base = report("F.grouped_mm", lambda: F.grouped_mm(a, weight, offs=offs), 0.0)
     best = (float("inf"), None)
     for config in CONFIGS:
-        got = triton_grouped_mm(a, weight, offs, config).float()
+        try:
+            got = triton_grouped_mm(a, weight, offs, config).float()
+        except triton.runtime.errors.OutOfResources:
+            print(f"{name:<12} T={tokens:<6} triton {config} needs more shared memory than the GPU has")
+            continue
         error = ((got - reference).norm() / reference.norm()).item()
         ms = report(f"triton {config}", lambda config=config: triton_grouped_mm(a, weight, offs, config), error)
         best = min(best, (ms, config))
