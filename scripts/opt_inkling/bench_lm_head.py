@@ -15,6 +15,7 @@ import triton
 
 HIDDEN, VOCAB = 2304, 200058
 PADDED = -(-VOCAB // 64) * 64
+ALIGNED = VOCAB // 8 * 8
 
 
 def _rel(x: torch.Tensor, ref: torch.Tensor) -> float:
@@ -29,6 +30,19 @@ def _bench(label: str, fn, ref: torch.Tensor | None = None) -> torch.Tensor:
     return out
 
 
+def _split_forward(hidden: torch.Tensor, weight: torch.Tensor, out_padded: torch.Tensor) -> torch.Tensor:
+    """The head's first ``ALIGNED`` rows in one GEMM a multiple of 8 wide, the rest in a sliver."""
+    torch.mm(hidden, weight[:ALIGNED].t(), out=out_padded[:, :ALIGNED])
+    torch.mm(hidden, weight[ALIGNED:].t(), out=out_padded[:, ALIGNED:VOCAB])
+    return out_padded[:, :VOCAB]
+
+
+def _split_input_grad(grad_padded: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
+    """``grad @ weight`` contracted over the first ``ALIGNED`` rows, the sliver added in the same GEMM's epilogue."""
+    sliver = torch.mm(grad_padded[:, ALIGNED:VOCAB], weight[ALIGNED:])
+    return torch.addmm(sliver, grad_padded[:, :ALIGNED], weight[:ALIGNED])
+
+
 def _bench_tokens(tokens: int, weight: torch.Tensor, padded_weight: torch.Tensor) -> None:
     print(f"T={tokens}", flush=True)
     hidden = torch.randn(tokens, HIDDEN, device="cuda", dtype=torch.bfloat16)
@@ -39,6 +53,7 @@ def _bench_tokens(tokens: int, weight: torch.Tensor, padded_weight: torch.Tensor
     ref = _bench("fwd F.linear (ld 200058)", lambda: F.linear(hidden, weight))
     _bench("fwd mm into padded rows", lambda: torch.mm(hidden, weight.t(), out=out_padded[:, :VOCAB]), ref)
     _bench("fwd padded weight, sliced", lambda: F.linear(hidden, padded_weight)[:, :VOCAB], ref)
+    _bench("fwd split at a multiple of 8", lambda: _split_forward(hidden, weight, out_padded), ref)
     _bench("cast fwd: contiguous bf16 -> fp32", lambda: ref.float())
     _bench("cast fwd: padded rows bf16 -> fp32", lambda: out_padded[:, :VOCAB].float())
 
@@ -47,6 +62,7 @@ def _bench_tokens(tokens: int, weight: torch.Tensor, padded_weight: torch.Tensor
     grad_padded[:, :VOCAB] = grad_bf16
     _bench("dX mm, padded rows, K 200058", lambda: torch.mm(grad_padded[:, :VOCAB], weight), ref_dx)
     _bench("dX mm, padded rows and weight, K padded", lambda: torch.mm(grad_padded, padded_weight), ref_dx)
+    _bench("dX split at a multiple of 8", lambda: _split_input_grad(grad_padded, weight), ref_dx)
     _bench("cast bwd: fp32 -> contiguous bf16", lambda: grad.to(torch.bfloat16))
     _bench("cast bwd: fp32 -> padded rows bf16", lambda: grad_padded[:, :VOCAB].copy_(grad))
 
