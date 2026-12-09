@@ -21,6 +21,7 @@ import halo.models.upstream.seq_cls_heads  # noqa: F401  registers the heads bef
 from halo.checkpoint.model_card import HUB_TAGS
 from halo.model_loading.checkpoint_coverage import from_pretrained_verified, reject_adapter_directory
 from halo.model_loading.remote_code import apply_remote_code_compat_shims
+from halo.models.aligned_head import apply_aligned_output_head
 from halo.models.attention.backend_setup import (
     ensure_cudnn_sdpa_off_on_affected_hopper,
     install_fa4_varlen_softcap_refusal,
@@ -251,7 +252,7 @@ def apply_run_model_policies(
     model, model_config, *, sinks_policy: SinksPolicy, attn_implementation: str, sinks_pretrained: bool = True
 ) -> None:
     """The run policies every loaded model takes: Hub tags, generation config, prefix-LM causal default, family patches
-    present, sinks policy.
+    present, sinks policy, an output head off a multiple of 8 split for cuBLAS.
     ``sinks_pretrained=False`` skips only a neutralized policy, with no pretrained sinks to neutralize. A sink-dropping
     backend over live sinks raises."""
     model.add_model_tags(list(HUB_TAGS))
@@ -261,3 +262,4 @@ def apply_run_model_policies(
     if sinks_pretrained or sinks_policy is not SinksPolicy.NEUTRALIZED:
         apply_sinks_policy(model, model_config, policy=sinks_policy, attn_implementation=attn_implementation)
     verify_live_sinks_carried(model)
+    apply_aligned_output_head(model)

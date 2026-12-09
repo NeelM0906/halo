@@ -307,6 +307,12 @@ In eval, Liger's `lce_forward` defaults `skip_logits` to `self.training and labe
 unless something still needs real logits: CP mode, a subclass loss that reads `outputs.logits`, or a forward
 with no `skip_logits` parameter.
 
+### A head width off a multiple of 8
+
+With the logits materialized, `lm_head` is one GEMM over the vocabulary, and cuBLAS runs it several times slower when the head's row count is off a [multiple of 8](../reference/gpu-training-theory.md#multiples-of-8). At load, `apply_run_model_policies` gives a bias-free `nn.Linear` head of that kind, with an unsharded weight, the forward of `AlignedHeadLinear` (`halo/models/aligned_head.py`). On CUDA in bf16 or fp16 that forward runs the head as one GEMM over the rows up to the last multiple of 8 and one over the rest, both ways. It writes the logits into rows padded to that multiple and returns a view of them. A sharded weight, an autocast to another dtype or `HALO_ALIGNED_HEAD=0` runs `nn.Linear`'s forward ([Environment variables](../reference/configuration-reference.md#environment-variables)).
+
+Inkling-2-Mini's head is 200,058 wide. On one H200 at 16,384 tokens its forward takes 22.4 ms against 55.0 ms, and its input gradient 22.3 ms against 54.6 ms. The padded rows cost about 5 ms more in the casts on either side, so a step saves about 60 ms (`scripts/opt_inkling/bench_lm_head.py`, `tests/gpu/models/test_aligned_head.py`).
+
 ### Known issue: metrics on fp32 logits
 
 Liger's cross-entropy kernel writes into its input: the gradient on a training step
