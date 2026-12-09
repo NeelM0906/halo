@@ -29,6 +29,28 @@ def _bench(label: str, fn, ref: torch.Tensor | None = None) -> torch.Tensor:
     return out
 
 
+def _bench_tokens(tokens: int, weight: torch.Tensor, padded_weight: torch.Tensor) -> None:
+    print(f"T={tokens}", flush=True)
+    hidden = torch.randn(tokens, HIDDEN, device="cuda", dtype=torch.bfloat16)
+    grad = torch.randn(tokens, VOCAB, device="cuda", dtype=torch.float32)
+    out_padded = torch.empty(tokens, PADDED, device="cuda", dtype=torch.bfloat16)
+    grad_padded = torch.zeros(tokens, PADDED, device="cuda", dtype=torch.bfloat16)
+
+    ref = _bench("fwd F.linear (ld 200058)", lambda: F.linear(hidden, weight))
+    _bench("fwd mm into padded rows", lambda: torch.mm(hidden, weight.t(), out=out_padded[:, :VOCAB]), ref)
+    _bench("fwd padded weight, sliced", lambda: F.linear(hidden, padded_weight)[:, :VOCAB], ref)
+    _bench("cast fwd: contiguous bf16 -> fp32", lambda: ref.float())
+    _bench("cast fwd: padded rows bf16 -> fp32", lambda: out_padded[:, :VOCAB].float())
+
+    grad_bf16 = grad.to(torch.bfloat16)
+    ref_dx = _bench("dX mm (ld 200058)", lambda: torch.mm(grad_bf16, weight))
+    grad_padded[:, :VOCAB] = grad_bf16
+    _bench("dX mm, padded rows, K 200058", lambda: torch.mm(grad_padded[:, :VOCAB], weight), ref_dx)
+    _bench("dX mm, padded rows and weight, K padded", lambda: torch.mm(grad_padded, padded_weight), ref_dx)
+    _bench("cast bwd: fp32 -> contiguous bf16", lambda: grad.to(torch.bfloat16))
+    _bench("cast bwd: fp32 -> padded rows bf16", lambda: grad_padded[:, :VOCAB].copy_(grad))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--tokens", type=int, action="append")
@@ -39,25 +61,7 @@ def main() -> None:
     padded_weight = torch.zeros(PADDED, HIDDEN, device="cuda", dtype=torch.bfloat16)
     padded_weight[:VOCAB] = weight
     for tokens in args.tokens or (1024, 4096, 16384):
-        print(f"T={tokens}", flush=True)
-        hidden = torch.randn(tokens, HIDDEN, device="cuda", dtype=torch.bfloat16)
-        grad = torch.randn(tokens, VOCAB, device="cuda", dtype=torch.float32)
-        out_padded = torch.empty(tokens, PADDED, device="cuda", dtype=torch.bfloat16)
-        grad_padded = torch.zeros(tokens, PADDED, device="cuda", dtype=torch.bfloat16)
-
-        ref = _bench("fwd F.linear (ld 200058)", lambda: F.linear(hidden, weight))
-        _bench("fwd mm into padded rows", lambda: torch.mm(hidden, weight.t(), out=out_padded[:, :VOCAB]), ref)
-        _bench("fwd padded weight, sliced", lambda: F.linear(hidden, padded_weight)[:, :VOCAB], ref)
-        _bench("cast fwd: contiguous bf16 -> fp32", lambda: ref.float())
-        _bench("cast fwd: padded rows bf16 -> fp32", lambda: out_padded[:, :VOCAB].float())
-
-        grad_bf16 = grad.to(torch.bfloat16)
-        ref_dx = _bench("dX mm (ld 200058)", lambda: torch.mm(grad_bf16, weight))
-        grad_padded[:, :VOCAB] = grad_bf16
-        _bench("dX mm, padded rows, K 200058", lambda: torch.mm(grad_padded[:, :VOCAB], weight), ref_dx)
-        _bench("dX mm, padded rows and weight, K padded", lambda: torch.mm(grad_padded, padded_weight), ref_dx)
-        _bench("cast bwd: fp32 -> contiguous bf16", lambda: grad.to(torch.bfloat16))
-        _bench("cast bwd: fp32 -> padded rows bf16", lambda: grad_padded[:, :VOCAB].copy_(grad))
+        _bench_tokens(tokens, weight, padded_weight)
 
 
 if __name__ == "__main__":
