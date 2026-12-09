@@ -131,7 +131,7 @@ def _render_profile_configs(stage: Path, points: list[str], steps: int) -> None:
         (stage / f"profile-{point}.yaml").write_text(rendered)
 
 
-def _profile_script(points: list[str], results: str, env: list[str]) -> str:
+def _profile_script(points: list[str], results: str) -> str:
     """Per point, a short run with TorchProfilerCallback over steps 3 to 5 and profile_summary.py over the window."""
     model, revision = _row_model()
     seqs = " ".join(f"--seq {point.split('x')[0]}" for point in points)
@@ -144,7 +144,7 @@ def _profile_script(points: list[str], results: str, env: list[str]) -> str:
     for point in points:
         trace = f"{SCRATCH}/profile/{point}/trace"
         steps += [
-            f"( {shlex.join(env)} PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/sft.py "
+            f"( PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/sft.py "
             f"/overlay/profile-{point}.yaml --enable_torch_profiler=true --profiler_wait=1 --profiler_warmup=1 "
             f"--profiler_active=3 --profiler_output_dir={trace} > {results}/train-{point}.log 2>&1 )",
             f"python scripts/opt_inkling/profile_summary.py --trace $(ls {trace}/*.trace.json.gz | tail -1) "
@@ -154,13 +154,16 @@ def _profile_script(points: list[str], results: str, env: list[str]) -> str:
     return " && ".join(steps)
 
 
-def _job_spec(name: str, stage: Path, script: str, timeout: str, bucket: str, flavor: str, dry_run: bool) -> list[str]:
+def _job_spec(
+    name: str, stage: Path, script: str, timeout: str, bucket: str, flavor: str, env: list[str], dry_run: bool
+) -> list[str]:
     return [
         "hf", "jobs", "run", "--dry-run" if dry_run else "--detach",
         "--name", name, "--flavor", flavor, "--timeout", timeout,
         "--secrets", "HF_TOKEN",
         "-e", f"HF_HOME={SCRATCH}/hf", "-e", f"HALO_DATA_ROOT={SCRATCH}/halo", "-e", f"TMPDIR={SCRATCH}/tmp",
         "-e", "PYTHONPATH=/workspace", "-e", "PYTHONDONTWRITEBYTECODE=1", "-e", "HALO_IN_CONTAINER=1",
+        *(flag for pair in env for flag in ("-e", pair)),
         "-v", f"{stage}:/overlay:ro",
         "-v", f"hf://buckets/{bucket}:/outputs",
         IMAGE, "--", "bash", "-lc", f"set -uo pipefail; mkdir -p {SCRATCH}/tmp; {script}",
@@ -182,7 +185,9 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--preview", action="store_true", help="compare through relaxed_repeats.py preview")
     parser.add_argument("--timeout", default="")
-    parser.add_argument("--env", action="append", default=[], help="KEY=VALUE set on each profiled run")
+    parser.add_argument(
+        "--env", action="append", default=[], help="KEY=VALUE set in the job, so on both sides of a compare"
+    )
     parser.add_argument("--bucket", default="LordNeel/halo-runs")
     parser.add_argument("--flavor", default=FLAVOR, help="h200 for measurements; h200x4 for multi-GPU tests")
     parser.add_argument("--results", default=str(CHECKOUT.parent / "opt-inkling-results"))
@@ -202,12 +207,14 @@ def main() -> None:
         script = _tests_script([c.strip() for c in args.tests.split(";") if c.strip()], results)
     elif args.stage == "profile":
         _render_profile_configs(stage, args.points.split(","), steps=6)
-        script = _profile_script(args.points.split(","), results, args.env)
+        script = _profile_script(args.points.split(","), results)
     else:
         script = _compare_script(args.points, args.repeats, results, args.preview)
     timeout = args.timeout or ("1h" if args.stage == "tests" else "8h")
     name = f"opt-inkling-{'preview' if args.preview else args.stage}-{commit[:8]}"
-    spec = _job_spec(name, stage, f"{_prologue(commit)} && {script}", timeout, args.bucket, args.flavor, args.dry_run)
+    spec = _job_spec(
+        name, stage, f"{_prologue(commit)} && {script}", timeout, args.bucket, args.flavor, args.env, args.dry_run
+    )
     print(shlex.join(spec))
     submitted = subprocess.run(spec, capture_output=True, text=True)
     print(submitted.stdout + submitted.stderr)
