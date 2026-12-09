@@ -56,7 +56,7 @@ class KernelConfigs(NamedTuple):
 
 _CONFIGS = KernelConfigs(
     forward=LaunchConfig(queries=128, keys=64, warps=8, stages=3),
-    key_value_grads=LaunchConfig(queries=64, keys=64, warps=4, stages=2),
+    key_value_grads=LaunchConfig(queries=32, keys=64, warps=4, stages=2),
     query_grads=LaunchConfig(queries=128, keys=64, warps=8, stages=3),
 )
 
