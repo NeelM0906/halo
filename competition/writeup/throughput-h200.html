@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inkling-2-Mini throughput on one H200</title>
+<link rel="stylesheet" href="../../skills/visuals/kit/figure.css">
+<style>
+  body { width: 1600px; }
+
+  .rows {
+    display: grid;
+    grid-template-columns: 300px 1fr 150px;
+    column-gap: 28px;
+    row-gap: 22px;
+    align-items: center;
+  }
+
+  .colhead {
+    font-size: 22px;
+    font-weight: 500;
+    color: var(--text);
+  }
+
+  .colhead.right { text-align: right; }
+
+  .label {
+    font-size: 25px;
+    color: var(--body);
+    white-space: nowrap;
+  }
+
+  .label small {
+    display: block;
+    font-size: 20px;
+    color: var(--secondary);
+  }
+
+  .pair { display: grid; row-gap: 6px; }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    height: 30px;
+  }
+
+  .bar i {
+    display: block;
+    height: 100%;
+    border-radius: 7px;
+  }
+
+  .bar.base i { background: var(--tertiary); }
+
+  .bar.head i { background: var(--text); }
+
+  .bar span {
+    margin-left: 14px;
+    font-size: 21px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .bar.base span { color: var(--secondary); }
+
+  .bar.head span { color: var(--text); }
+
+  .speedup {
+    text-align: right;
+    font-size: 30px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+
+  .key {
+    display: flex;
+    gap: 36px;
+    margin-bottom: 28px;
+    font-size: 22px;
+    color: var(--body);
+  }
+
+  .key span { display: inline-flex; align-items: center; gap: 12px; }
+
+  .key i { width: 30px; height: 20px; border-radius: 6px; background: var(--fill); }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <header>
+    <h1 id="title"></h1>
+    <p class="subtitle">Tokens per second per GPU, LoRA SFT on the reference row, base commit against head 6fb868a9</p>
+  </header>
+
+  <div class="figure">
+    <div class="key">
+      <span style="--fill: var(--tertiary)"><i></i>Base, Halo db5cca3f</span>
+      <span style="--fill: var(--text)"><i></i>With the kernels, layer graphs and aligned head</span>
+    </div>
+    <div class="rows" id="rows"></div>
+  </div>
+
+  <footer>
+    <p>
+      <span class="s">One H200, compare.py run of inkling2-mini-sft-lora-1gpu, 25 steps, the median of 3 interleaved launches per side, seed 42.</span>
+      <span class="s">Every point passed all seven training-equivalence checks on every repeat.</span>
+      <span class="s">At 16k the largest batch that fits is 1, so that point appears once.</span>
+      <span class="s">Seq 32k does not fit on either side.</span>
+      <span class="s" id="gain"></span>
+    </p>
+  </footer>
+</div>
+
+<script src="../../skills/visuals/kit/figure.js"></script>
+<script>
+  // competition/artifacts/full-h200-20261208-6fb868a9/report.txt, transcribed.
+  const POINTS = [
+    { seq: "1k", batch: "batch 1", base: 1289.1, head: 4615.5, speedup: 3.581 },
+    { seq: "1k", batch: "batch 16, largest", base: 2706.5, head: 8671.2, speedup: 3.204 },
+    { seq: "2k", batch: "batch 1", base: 2342.6, head: 6214.6, speedup: 2.653 },
+    { seq: "2k", batch: "batch 8, largest", base: 2869.5, head: 8448.5, speedup: 2.944 },
+    { seq: "4k", batch: "batch 1", base: 2681.5, head: 6862.7, speedup: 2.559 },
+    { seq: "4k", batch: "batch 5, largest", base: 2902.4, head: 8329.2, speedup: 2.870 },
+    { seq: "8k", batch: "batch 1", base: 2747.1, head: 7404.9, speedup: 2.696 },
+    { seq: "8k", batch: "batch 2, largest", base: 2816.5, head: 8044.7, speedup: 2.856 },
+    { seq: "16k", batch: "batch 1, largest", base: 2613.8, head: 7683.4, speedup: 2.940 },
+  ];
+  const GAIN = 2.9085;
+
+  for (const p of POINTS) {
+    if (Math.abs(p.head / p.base - p.speedup) > 0.002) {
+      throw new Error(`speedup ${p.speedup} disagrees with ${p.head}/${p.base}`);
+    }
+  }
+  const geo = Math.exp(POINTS.reduce((s, p) => s + Math.log(p.head / p.base), 0) / POINTS.length);
+  if (Math.abs(geo - GAIN) > 0.001) {
+    throw new Error(`geometric mean ${geo} disagrees with ${GAIN}`);
+  }
+
+  document.getElementById("title").innerHTML = `Triton kernels and layer graphs train <span class="nw">Inkling-2-Mini</span> ${GAIN}× faster on one H200`;
+  document.getElementById("gain").textContent =
+    `The gain is the geometric mean of the ${POINTS.length} speedups, each outside its point’s noise margin.`;
+
+  const fmt = (v) => v.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const rows = document.getElementById("rows");
+  rows.append(el("div", "colhead", "Sequence, batch"), el("div", "colhead", "Tokens/s/GPU"), el("div", "colhead right", "Speedup"));
+  const scaleMax = Math.max(...POINTS.map((p) => p.head)) * 1.12;
+
+  for (const p of POINTS) {
+    const label = el("div", "label", `Seq ${p.seq}`);
+    label.append(el("small", undefined, p.batch));
+    const pair = el("div", "pair");
+    for (const side of ["base", "head"]) {
+      const bar = el("div", `bar ${side}`);
+      const fill = el("i");
+      fill.style.width = `${(p[side] / scaleMax) * 100}%`;
+      bar.append(fill, el("span", undefined, fmt(p[side])));
+      pair.append(bar);
+    }
+    rows.append(label, pair, el("div", "speedup", `${p.speedup.toFixed(3)}×`));
+  }
+</script>
+</body>
+</html>
