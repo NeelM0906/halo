@@ -117,6 +117,12 @@ def _forward_rows(module, kind: str, inputs: dict[str, torch.Tensor], positions:
     return results
 
 
+def _summed_gradient_tolerance(module, name: str) -> float:
+    """A gradient summed in one launch against two rounded apart differs by the parameter dtype's rounding."""
+    parameters = dict(module.named_parameters())
+    return 1e-5 if name not in parameters else max(1e-5, 2 * torch.finfo(parameters[name].dtype).eps)
+
+
 def check_rows_with_their_own_documents(kind: str) -> None:
     """A batch whose rows each pack their own documents gives every row the output and input gradients that row gets
     alone, and the taps' gradient their sum: bit for bit where no GEMM runs (a dynamic convolution projects its taps,
@@ -139,7 +145,7 @@ def check_rows_with_their_own_documents(kind: str) -> None:
             assert torch.equal(batch[name], expected), f"{name} differs from the rows alone"
             continue
         gap = ((batch[name] - expected).norm() / expected.norm()).item()
-        assert gap < 1e-5, f"{name}: the batch's is {gap:.2e} from the rows' alone"
+        assert gap < _summed_gradient_tolerance(module, name), f"{name}: the batch's is {gap:.2e} from the rows' alone"
 
 
 def check_backward_repeatable() -> None:
