@@ -334,29 +334,33 @@ def _key_value_span(
     MASK: tl.constexpr,
     HAS_VALID: tl.constexpr,
 ):
+    """Keys along the rows of every tile: the scores come out transposed from ``k @ q^T``, so the probabilities and
+    score gradients feed the dV and dK products as they are, with no transpose in registers."""
+    if HAS_VALID:
+        valid_cols = tl.load(VALID + first_base + cols, mask=cols < length, other=0)
     for q0 in range(q_from, q_to, BLOCK_Q):
         rows = q0 + tl.arange(0, BLOCK_Q)
         row_ok = rows < length
-        q = tl.load(q_base + rows[:, None] * stride_ql + dims[None, :], mask=row_ok[:, None], other=0.0)
+        q_t = tl.load(q_base + rows[None, :] * stride_ql + dims[:, None], mask=row_ok[None, :], other=0.0)
         dout = tl.load(DOUT + o_base + rows[:, None] * stride_ol + dims[None, :], mask=row_ok[:, None], other=0.0)
-        first = tl.load(FIRST + first_base + rows, mask=row_ok, other=length)
         # A row past the end takes an infinite normalizer: its probabilities are zero.
         lse2 = tl.load(LSE + stats_base + rows, mask=row_ok, other=float("inf")) * 1.4426950408889634
         delta = tl.load(DELTA + stats_base + rows, mask=row_ok, other=0.0)
-        s = _tile_scores(
-            q, k, BAND, band_base, VALID, first_base, rows, cols, row_ok, first, length, scale_log2,
-            ROW, BIAS, MASK, HAS_VALID,
-        )  # fmt: skip
-        p = tl.math.exp2(s - lse2[:, None])
-        dv += tl.dot(tl.trans(p.to(dout.dtype)), dout)
-        ds = p * (tl.dot(dout, tl.trans(v)) - delta[:, None])
-        dk += tl.dot(tl.trans(ds.to(q.dtype)), q)
+        s_t = tl.dot(k, q_t) * scale_log2
         if BIAS:
-            tl.store(
-                DBAND + band_base + rows[:, None] * (ROW - 1) + cols[None, :],
-                ds.to(DBAND.dtype.element_ty),
-                mask=row_ok[:, None],
-            )
+            band_t = band_base + rows[None, :] * (ROW - 1) + cols[:, None]
+            s_t += tl.load(BAND + band_t, mask=row_ok[None, :], other=0.0).to(tl.float32) * 1.4426950408889634
+        if MASK:
+            first = tl.load(FIRST + first_base + rows, mask=row_ok, other=length)
+            s_t = tl.where((cols[:, None] <= rows[None, :]) & (cols[:, None] >= first[None, :]), s_t, float("-inf"))
+        if HAS_VALID:
+            s_t = tl.where(valid_cols[:, None] > 0, s_t, float("-inf"))
+        p_t = tl.math.exp2(s_t - lse2[None, :])
+        dv += tl.dot(p_t.to(dout.dtype), dout)
+        ds_t = p_t * (tl.dot(v, tl.trans(dout)) - delta[None, :])
+        dk += tl.dot(ds_t.to(q_t.dtype), tl.trans(q_t))
+        if BIAS:
+            tl.store(DBAND + band_t, ds_t.to(DBAND.dtype.element_ty), mask=row_ok[None, :])
     return dk, dv
 
 
