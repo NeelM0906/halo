@@ -72,7 +72,9 @@ def _grouped_gemm_kernel(
         a_ptrs += BLOCK_K * stride_ak
         b_ptrs += BLOCK_K * stride_bk
     tl.store(
-        C + rows[:, None] * stride_cm + cols[None, :] * stride_cn, acc.to(C.dtype.element_ty), mask=row_ok[:, None]
+        C + rows[:, None] * stride_cm + cols[None, :] * stride_cn,
+        acc.to(C.dtype.element_ty),
+        mask=row_ok[:, None] & col_ok[None, :],
     )
 
 
