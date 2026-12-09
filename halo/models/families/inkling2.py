@@ -267,29 +267,27 @@ def _layer_crossing_taps(convolution, hidden_states: torch.Tensor) -> tuple[tupl
     if positions.shape[0] != 1:
         if _has_restart(positions):
             raise ValueError(
-                f"position_ids of shape {tuple(positions.shape)} restart inside a row: the short convolutions stop "
-                "their taps at document starts on one [1, N] row only; packed documents run as one [1, N] row."
+                f"position_ids of shape {tuple(positions.shape)} restart inside a row: off the CUDA kernel (on CPU "
+                "or under a cache) the short convolutions stop their taps at document starts on one [1, N] row only; "
+                "packed documents run as one [1, N] row."
             )
         return ()
     taps = crossing_taps(positions, convolution.conv_kernel_size)
     if taps and hidden_states.shape[0] != 1:
         raise ValueError(
-            f"A batch of {hidden_states.shape[0]} rows shares one position_ids row that restarts; packed documents "
-            "run as one [1, N] row."
+            f"A batch of {hidden_states.shape[0]} rows shares one position_ids row that restarts, which the short "
+            "convolutions off the CUDA kernel (on CPU or under a cache) do not take; packed documents run as one "
+            "[1, N] row."
         )
     return taps
 
 
-def _kernel_positions(convolution, hidden_states: torch.Tensor) -> torch.Tensor | None:
-    """The one-row ``position_ids`` the convolution kernel stops each tap at, or None for rows of one document each;
-    refuses what :func:`_layer_crossing_taps` refuses."""
+def _kernel_positions(convolution) -> torch.Tensor | None:
+    """The ``position_ids`` the convolution kernel stops each tap at, one row shared by the batch or one per row: the
+    kernel reads them on the device, so a row of any documents needs no host read, which a CUDA graph capture of the
+    layer refuses."""
     positions = getattr(convolution, "document_positions", None)
-    if positions is None or positions.dim() != 2:
-        return None
-    if positions.shape[0] != 1 or hidden_states.shape[0] != 1:
-        _layer_crossing_taps(convolution, hidden_states)
-        return None
-    return positions
+    return positions if positions is not None and positions.dim() == 2 else None
 
 
 def _kernel_mask(conv_mask: torch.Tensor | None) -> torch.Tensor | None:
@@ -315,7 +313,7 @@ def _short_convolution_forward(upstream):
         if _runs_convolution_kernel(hidden_states, cache, kwargs):
             # conv1d's taps run oldest first; the kernel's row ``lag`` weights the token ``lag`` back.
             weight = self.conv1d.weight.squeeze(1).flip(-1).t().contiguous()
-            positions = _kernel_positions(self, hidden_states)
+            positions = _kernel_positions(self)
             divisor = math.sqrt(self.conv_kernel_size + 1)
             return short_convolution(hidden_states, weight, None, positions, _kernel_mask(conv_mask), divisor)
         taps = () if cache is not None else _layer_crossing_taps(self, hidden_states)
@@ -355,7 +353,7 @@ def _dynamic_short_convolution_forward(upstream):
             batch_size, seq_len, _ = hidden_states.shape
             dynamic = self.weight_proj(dynamic_input).float()
             dynamic = dynamic.view(batch_size, seq_len, self.num_heads, self.conv_kernel_size)
-            positions = _kernel_positions(self, hidden_states)
+            positions = _kernel_positions(self)
             divisor = math.sqrt(2 * self.conv_kernel_size + 1)
             return short_convolution(
                 hidden_states, self.static_weight, dynamic, positions, _kernel_mask(conv_mask), divisor

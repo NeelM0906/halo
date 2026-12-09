@@ -3,7 +3,8 @@
 module forwards at Inkling-2-Mini's widths (2,304 channels static, 1,024 over 8 heads static and dynamic, 4 taps):
 on a batch of two rows, one left-padded, and on one row of three packed documents, the bf16 output and the gradients
 of the states, the taps and the dynamic input are no further from the same modules in fp64 on the CPU than those
-modules' own bf16 run there; and the backward is bitwise repeatable."""
+modules' own bf16 run there; a batch whose rows pack their own documents gives each row what it gets alone; and the
+backward is bitwise repeatable."""
 
 import math
 
@@ -99,6 +100,48 @@ def check_against_fp64(kind: str, packed: bool) -> None:
         )
 
 
+def _forward_rows(module, kind: str, inputs: dict[str, torch.Tensor], positions: torch.Tensor) -> dict:
+    """Output and gradients of one kernel forward over ``inputs``' rows with one ``position_ids`` row each."""
+    module.zero_grad(set_to_none=True)
+    leaves = {name: value.to(DEV, torch.bfloat16).detach().requires_grad_() for name, value in inputs.items()}
+    module.document_positions = positions.to(DEV)
+    try:
+        args = (leaves["states"], leaves["dynamic_input"]) if kind == "dynamic" else (leaves["states"],)
+        out = module(*args)
+    finally:
+        module.document_positions = None
+    out.float().square().sum().backward()
+    results = {"output": out.detach().float()}
+    results.update({name: leaf.grad.float() for name, leaf in leaves.items()})
+    results.update({name: param.grad.float() for name, param in module.named_parameters()})
+    return results
+
+
+def check_rows_with_their_own_documents(kind: str) -> None:
+    """A batch whose rows each pack their own documents gives every row the output and input gradients that row gets
+    alone, and the taps' gradient their sum: bit for bit where no GEMM runs (a dynamic convolution projects its taps,
+    which cuBLAS may tile by the batch's rows)."""
+    module = _module(kind).to(DEV)
+    inputs = _inputs(kind, 2)
+    rows = (DOCUMENTS, DOCUMENTS[::-1])
+    positions = torch.stack([torch.cat([torch.arange(n) for n in documents]) for documents in rows])
+    batch = _forward_rows(module, kind, inputs, positions)
+    alone = [
+        _forward_rows(
+            module, kind, {name: value[row : row + 1] for name, value in inputs.items()}, positions[row : row + 1]
+        )
+        for row in range(2)
+    ]
+    for name in batch:
+        per_row = name in inputs or name == "output"
+        expected = torch.cat([a[name] for a in alone]) if per_row else alone[0][name] + alone[1][name]
+        if per_row and kind != "dynamic":
+            assert torch.equal(batch[name], expected), f"{name} differs from the rows alone"
+            continue
+        gap = ((batch[name] - expected).norm() / expected.norm()).item()
+        assert gap < 1e-5, f"{name}: the batch's is {gap:.2e} from the rows' alone"
+
+
 def check_backward_repeatable() -> None:
     inputs = _inputs("dynamic", 2)
     runs = [_run(_module("dynamic"), "dynamic", False, DEV, None, inputs) for _ in range(2)]
@@ -115,6 +158,11 @@ def run(ctx) -> dict:
         for packed in (False, True):
             label = f"{kind}_{'packed' if packed else 'padded'}_against_fp64"
             record_check(checks, label, lambda kind=kind, packed=packed: check_against_fp64(kind, packed))
+        record_check(
+            checks,
+            f"{kind}_rows_with_their_own_documents",
+            lambda kind=kind: check_rows_with_their_own_documents(kind),
+        )
     record_check(checks, "backward_repeatable", check_backward_repeatable)
     return {"checks": checks}
 
