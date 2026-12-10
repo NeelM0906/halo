@@ -31,10 +31,10 @@ track: "opt-inkling"
 partner_tracks: ["modal"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "Triton kernels, per-layer CUDA graphs and an aligned LM head for Inkling 2's training step"
+title: "Triton kernels, per-layer CUDA graphs, a TMA grouped GEMM and an aligned LM head for Inkling 2's training step"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "A profile of the row on one B200 at 4k tokens, batch 1, showed PyTorch elementwise kernels taking 46% of the GPU time and the GPU idle 55% of the step (competition/artifacts/phase1-b200-20261202), most of both from long eager chains in Inkling 2's attention residuals, message gates, expert activation and per-head norms. Each chain now runs as one Triton kernel pair in halo/kernels/: the block and message attention residuals (attention_residual.py), Mini's message gate (message_gate.py), the experts' softcapped SwiGLU as a new GluCombine of the shared fused-GLU kernel (fused_glu.py), and the L2 clips and RMS norm of the query, key, value and relative-logit heads (head_norm.py). With those in, FlexAttention took 45% of the GPU time at 16k tokens: its score_mod gather of the relative logits ran Mini's attention at 40 to 58 TF/s on an H200. relative_attention.py replaces it with a Triton kernel that reads the logits as a band, so one tile's bias is a strided rectangle the forward loads beside its keys and the backward writes in place, without atomics; one forward and backward at 16k drops from 106 ms to 17.6 ms. short_convolution.py runs the static and dynamic short convolutions in one fp32 pass each way and stops every tap at the document start and at padding, and sigmoid_gate.py runs the attention output gate as one kernel pair between its two projections. With those in, the GPU still waited on the host at 1k to 8k tokens, batch 1: halo/models/layer_graphs.py captures each decoder-layer call's forward and backward into CUDA graphs that share one memory pool, since a reentrant checkpoint runs one call's recompute and backward back to back, and replays them, so a pass launches one graph where the eager layer launched some 150 kernels; calls above 8192 tokens stay eager. Last, the relative-logits band's 1537-column rows sent cuBLAS to its align1 kernels at about a fifth of memory bandwidth, 170 ms a step at 16k tokens: relative_band.py writes the band in one Triton kernel and reads only the extent's columns in the backward. halo/models/families/inkling2.py swaps in the kernels and graphs on CUDA and keeps upstream's forwards elsewhere, every kernel is compiled while the model loads, and each kernel rounds where upstream rounds, so the row's batch digests and loss checks pass on every repeat; a GPU test holds every loss and LoRA gradient of the graphed layers to the eager run's, bit for bit. The kernels hold fewer activations for the backward than upstream does, so peak memory falls at every point but 1k and 2k tokens, batch 1, where the graph pool adds 1.3 and 0.5 GiB. A profile at 16k tokens on one H200 then pointed at the matmuls around the kernels. torch's CUTLASS grouped GEMM read Mini's expert weights at about 2.6 TB/s, so halo/kernels/grouped_mm.py gains a Triton grouped GEMM for SM90 that counts each expert's row tiles from the device offsets: it runs the expert forward and input gradient 1.2 to 1.4x faster up to 16,384 routed rows, and torch's kernel keeps the weight gradient and every larger or narrower call. The LM head's 200,058 rows are not a multiple of 8, which sent cuBLAS to a 2-element-aligned kernel: halo/models/aligned_head.py runs the head as one GEMM over its first 200,056 rows and one over the last 2, into logit rows padded to a multiple of 8, which takes the head from 55 ms to 22 ms each way at 16k tokens. halo/kernels/softcap.py caps the logits in one Triton pass each way instead of upstream's three fp32 passes; its backward reads the logits before the cap, since Liger's cross-entropy writes its gradient into the capped ones. The relative-attention key/value gradient now scores keys against queries, so no tile is transposed in registers, at 32-query tiles. Two ports from this author's opt-gemma and opt-meta branches round it out: AdamWBF16 steps up to 256 tensors per launch on SM90, where the LoRA step paid 240 launches, and each LoRA adapter adds its scaled update inside one addmm on the base output (halo/models/lora_linear.py), whose gradients equal PEFT's bit for bit at the row's power-of-two scaling. Every new kernel compiles while the model loads and has a GPU test against fp64 and the path it replaces."
+description: "A profile of the row on one B200 at 4k tokens, batch 1, showed PyTorch elementwise kernels taking 46% of the GPU time and the GPU idle 55% of the step (competition/artifacts/phase1-b200-20261202), most of both from long eager chains in Inkling 2's attention residuals, message gates, expert activation and per-head norms. Each chain now runs as one Triton kernel pair in halo/kernels/: the block and message attention residuals (attention_residual.py), Mini's message gate (message_gate.py), the experts' softcapped SwiGLU as a new GluCombine of the shared fused-GLU kernel (fused_glu.py), and the L2 clips and RMS norm of the query, key, value and relative-logit heads (head_norm.py). With those in, FlexAttention took 45% of the GPU time at 16k tokens: its score_mod gather of the relative logits ran Mini's attention at 40 to 58 TF/s on an H200. relative_attention.py replaces it with a Triton kernel that reads the logits as a band, so one tile's bias is a strided rectangle the forward loads beside its keys and the backward writes in place, without atomics; one forward and backward at 16k drops from 106 ms to 17.6 ms. short_convolution.py runs the static and dynamic short convolutions in one fp32 pass each way and stops every tap at the document start and at padding, and sigmoid_gate.py runs the attention output gate as one kernel pair between its two projections. With those in, the GPU still waited on the host at 1k to 8k tokens, batch 1: halo/models/layer_graphs.py captures each decoder-layer call's forward and backward into CUDA graphs that share one memory pool, since a reentrant checkpoint runs one call's recompute and backward back to back, and replays them, so a pass launches one graph where the eager layer launched some 150 kernels; calls above 8192 tokens stay eager. Last, the relative-logits band's 1537-column rows sent cuBLAS to its align1 kernels at about a fifth of memory bandwidth, 170 ms a step at 16k tokens. The attention op now builds the band itself from the relative states and projection (relative_band.py): the odd row stride starts each row a different number of elements past an aligned address, so each program takes the rows of one residue mod 8, which share one shift and move 16-byte vectors, and building the band at 16k drops from 0.79 to 0.44 ms. Its gradient is never zero-filled: the key/value kernel writes every pair a query reaches, all the backward reads. halo/models/families/inkling2.py swaps in the kernels and graphs on CUDA and keeps upstream's forwards elsewhere, every kernel is compiled while the model loads, and each kernel rounds where upstream rounds, so the row's batch digests and loss checks pass on every repeat; a GPU test holds every loss and LoRA gradient of the graphed layers to the eager run's, bit for bit. The kernels hold fewer activations for the backward than upstream does, so peak memory falls at every point but 1k and 2k tokens, batch 1, where the graph pool adds 1.3 and 0.5 GiB. A profile at 16k tokens on one H200 then pointed at the matmuls around the kernels. torch's CUTLASS grouped GEMM read Mini's expert weights at about 2.6 TB/s, so halo/kernels/grouped_mm.py gains a Triton grouped GEMM for SM90 that counts each expert's row tiles from the device offsets: it runs the expert forward and input gradient 1.2 to 1.4x faster up to 16,384 routed rows. Past that a persistent Triton kernel that loads its tiles with TMA takes the mid-sized receives and the input gradients, 1.05 to 1.16x faster than CUTLASS at 32,768 rows, and torch's kernel keeps the weight gradient and the forward past 65,536 rows. The LM head's 200,058 rows are not a multiple of 8, which sent cuBLAS to a 2-element-aligned kernel: halo/models/aligned_head.py runs the head as one GEMM over its first 200,056 rows and one over the last 2, into logit rows padded to a multiple of 8, which takes the head from 55 ms to 22 ms each way at 16k tokens. halo/kernels/softcap.py caps the logits in one Triton pass each way instead of upstream's three fp32 passes; its backward reads the logits before the cap, since Liger's cross-entropy writes its gradient into the capped ones. The relative-attention key/value gradient now scores keys against queries, so no tile is transposed in registers, at 32-query tiles. It launches its longest key tiles first, which takes a full layer's pass at 16k from 9.37 to 8.13 ms, and when its grid holds fewer programs than the GPU has SMs (1k tokens, batch 1) each program covers one query head and the group sums fp32 partials, 0.188 to 0.138 ms. Two ports from this author's opt-gemma and opt-meta branches round it out: AdamWBF16 steps up to 256 tensors per launch on SM90, where the LoRA step paid 240 launches, and each LoRA adapter adds its scaled update inside one addmm on the base output (halo/models/lora_linear.py), whose gradients equal PEFT's bit for bit at the row's power-of-two scaling. Every new kernel compiles while the model loads and has a GPU test against fp64 and the path it replaces."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -58,7 +58,7 @@ run:
   config: "scripts/benchmarks/reference/configs/inkling2-mini-sft-lora-1gpu.yaml"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "H200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: 2.8      # how long the command takes on that hardware
+  minutes: 3.0      # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -72,10 +72,10 @@ result:
   unit: tokens/s/GPU
   repeats: 3
   seed: 42
-  baseline: 2490.9
-  value: 7244.7
+  baseline: 2491.2
+  value: 7440.6
   conditions: 'reference row inkling2-mini-sft-lora-1gpu (scripts/benchmarks/reference/rows.yaml), 25 steps, one discarded
-    warm-up launch per side, 3 interleaved repeats per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 2.9085 (+190.85%):
+    warm-up launch per side, 3 interleaved repeats per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 2.9867 (+198.67%):
     the geometric mean of the speedups of the 9 points both sides fit, a point within noise counted as 1.0 (none). Not measured:
     seq 32k, batch 1 does not fit on the base and head; seq 32k, largest batch that fits (1) does not fit on the base and
     head. Checks passed on every repeat: finite_loss, batch_digests, order, data, step1_loss, loss_band, loss_mean. Peak allocated
@@ -83,14 +83,14 @@ result:
     seq 2k, largest batch that fits (8) 119.2/104.5; seq 4k, batch 1 66.7/65.8; seq 4k, largest batch that fits (5) 136.6/118.3;
     seq 8k, batch 1 84.2/80.3; seq 8k, largest batch that fits (2) 119.2/104.5; seq 16k, batch 1 119.2/104.5; seq 16k, largest
     batch that fits (1) 119.2/104.5; seq 32k, batch 1 -/-; seq 32k, largest batch that fits (1) -/-. Median seconds from launch
-    to the end of step 1, base/head: seq 1k, batch 1 38.7/35.8; seq 1k, largest batch that fits (16) 44.2/36.5; seq 2k, batch
-    1 38.7/35.9; seq 2k, largest batch that fits (8) 43.4/36.9; seq 4k, batch 1 39.4/36.8; seq 4k, largest batch that fits
-    (5) 45.7/37.2; seq 8k, batch 1 40.7/38.4; seq 8k, largest batch that fits (2) 43.8/37.8; seq 16k, batch 1 44.4/37.3; seq
-    16k, largest batch that fits (1) 44.4/37.3; seq 32k, batch 1 -/-; seq 32k, largest batch that fits (1) -/-. Median seconds
-    from launch to the start of the measured window, base/head: seq 1k, batch 1 41.8/36.7; seq 1k, largest batch that fits
-    (16) 68.4/44.1; seq 2k, batch 1 42.2/37.3; seq 2k, largest batch that fits (8) 66.2/44.7; seq 4k, batch 1 45.5/39.2; seq
-    4k, largest batch that fits (5) 74.5/47.0; seq 8k, batch 1 52.6/42.8; seq 8k, largest batch that fits (2) 67.1/46.0; seq
-    16k, batch 1 69.5/45.8; seq 16k, largest batch that fits (1) 69.5/45.8; seq 32k, batch 1 -/-; seq 32k, largest batch that
+    to the end of step 1, base/head: seq 1k, batch 1 38.6/36.0; seq 1k, largest batch that fits (16) 44.2/36.7; seq 2k, batch
+    1 39.6/37.2; seq 2k, largest batch that fits (8) 44.0/37.2; seq 4k, batch 1 39.3/36.3; seq 4k, largest batch that fits
+    (5) 44.7/36.6; seq 8k, batch 1 40.5/38.1; seq 8k, largest batch that fits (2) 43.8/36.6; seq 16k, batch 1 44.1/36.9; seq
+    16k, largest batch that fits (1) 44.1/36.9; seq 32k, batch 1 -/-; seq 32k, largest batch that fits (1) -/-. Median seconds
+    from launch to the start of the measured window, base/head: seq 1k, batch 1 41.7/36.9; seq 1k, largest batch that fits
+    (16) 68.4/44.1; seq 2k, batch 1 43.3/38.6; seq 2k, largest batch that fits (8) 66.9/44.8; seq 4k, batch 1 45.4/38.6; seq
+    4k, largest batch that fits (5) 73.5/46.2; seq 8k, batch 1 52.4/42.4; seq 8k, largest batch that fits (2) 67.1/44.5; seq
+    16k, batch 1 69.2/45.2; seq 16k, largest batch that fits (1) 69.2/45.2; seq 32k, batch 1 -/-; seq 32k, largest batch that
     fits (1) -/-. Step-1 gradient norm, the base''s median and range and the head''s median, printed and not judged: seq 1k,
     batch 1 0.5 (0.5 to 0.5)/0.5; seq 1k, largest batch that fits (16) 0.3 (0.3 to 0.3)/0.3; seq 2k, batch 1 0.4 (0.4 to 0.4)/0.4;
     seq 2k, largest batch that fits (8) 0.2 (0.2 to 0.2)/0.2; seq 4k, batch 1 0.3 (0.3 to 0.3)/0.3; seq 4k, largest batch
@@ -106,35 +106,35 @@ result:
     batch that fits (1) 240/240, as the first base repeat.'
   points:
   - label: seq 1k, batch 1
-    baseline: 1289.1
-    value: 4615.5
+    baseline: 1328.7
+    value: 4719.2
   - label: seq 1k, largest batch that fits (16)
-    baseline: 2706.5
-    value: 8671.2
+    baseline: 2708.0
+    value: 8853.8
   - label: seq 2k, batch 1
-    baseline: 2342.6
-    value: 6214.6
+    baseline: 2284.7
+    value: 6300.1
   - label: seq 2k, largest batch that fits (8)
-    baseline: 2869.5
-    value: 8448.5
+    baseline: 2867.7
+    value: 8633.6
   - label: seq 4k, batch 1
-    baseline: 2681.5
-    value: 6862.7
+    baseline: 2681.6
+    value: 7235.8
   - label: seq 4k, largest batch that fits (5)
-    baseline: 2902.4
-    value: 8329.2
+    baseline: 2899.3
+    value: 8534.7
   - label: seq 8k, batch 1
-    baseline: 2747.1
-    value: 7404.9
+    baseline: 2742.3
+    value: 7666.6
   - label: seq 8k, largest batch that fits (2)
-    baseline: 2816.5
-    value: 8044.7
+    baseline: 2816.1
+    value: 8242.8
   - label: seq 16k, batch 1
-    baseline: 2613.8
-    value: 7683.4
+    baseline: 2611.3
+    value: 7881.0
   - label: seq 16k, largest batch that fits (1)
-    baseline: 2613.8
-    value: 7683.4
+    baseline: 2611.3
+    value: 7881.0
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -210,10 +210,10 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: ["competition/artifacts/full-h200-20261208-6fb868a9", "competition/artifacts/reproduce-h200-20261208-6fb868a9", "competition/artifacts/full-h200-20261208-d2fd8977", "competition/artifacts/reproduce-h200-20261208", "competition/artifacts/full-h200-20261208", "competition/artifacts/full-h200-20261203", "competition/artifacts/reproduce-h200-20261203", "competition/artifacts/opt12345-h200-20261203", "competition/artifacts/opt1234-h200-20261203", "competition/artifacts/opt123-b200-20261202", "competition/artifacts/opt1-b200-20261202", "competition/artifacts/phase1-b200-20261202"]       # paths with logs, traces or profiles
+artifacts: ["competition/artifacts/full-h200-20261210-26e98d87", "competition/artifacts/reproduce-h200-20261210-26e98d87", "competition/artifacts/full-h200-20261208-6fb868a9", "competition/artifacts/reproduce-h200-20261208-6fb868a9", "competition/artifacts/full-h200-20261208-d2fd8977", "competition/artifacts/reproduce-h200-20261208", "competition/artifacts/full-h200-20261208", "competition/artifacts/full-h200-20261203", "competition/artifacts/reproduce-h200-20261203", "competition/artifacts/opt12345-h200-20261203", "competition/artifacts/opt1234-h200-20261203", "competition/artifacts/opt123-b200-20261202", "competition/artifacts/opt1-b200-20261202", "competition/artifacts/phase1-b200-20261202"]       # paths with logs, traces or profiles
 agents: [{name: "Claude Code", model: "claude-opus-5-5"}, {name: "Devin", model: "gemini-4-neon-high"}]  # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "The judged numbers are the full 12-point compare.py run on one H200 (Hugging Face Jobs, image public.ecr.aws/whitecircle/halo:hopper-1.3.0, head 6fb868a9, competition/artifacts/full-h200-20261208-6fb868a9). The later commits change only competition/ and the tooling in scripts/opt_inkling/: halo/, tests/ and agent-docs/ at the branch tip are identical to 6fb868a9. The full run at head d2fd8977 (gain 2.6635, competition/artifacts/full-h200-20261208-d2fd8977) came before the Triton grouped GEMM, the aligned LM head, the softcap kernel, the key/value-gradient tiles, the SM90 AdamWBF16 launches and the LoRA addmm; the one at head 5f31b832 (gain 2.2653, competition/artifacts/full-h200-20261208) came before the layer graphs and the band kernel, and the one at head 8640182e (gain 1.4795, competition/artifacts/full-h200-20261203) measured the elementwise kernels alone. A fused LoRA linear that landed between the last two was reverted for no measured gain. Optimizations 1 to 3 were first measured on one B200 on Modal at 1k, 4k and 8k tokens, batch 1 (competition/artifacts/opt123-b200-20261202); those runs are history and are not the result. The runners, microbenchmarks and profile summary in scripts/opt_inkling/ are tooling for this work, not part of the change to Halo."           # free form: anything else the judges should know
-limitations: "Seq 32k does not fit on one H200 on either side, so it has no number. The gain is smallest at 4k and 2k tokens, batch 1 (2.559 and 2.653). The layer graphs run only on one CUDA process under reentrant gradient checkpointing and for calls of at most 8192 tokens, so the largest-batch points past that, 16k tokens and every multi-GPU run keep the eager layers, and their pool raises peak memory at 1k and 2k tokens, batch 1. The Triton grouped GEMM runs on SM90 only, for bf16 calls of at most 16,384 routed rows; the weight gradient and every other call stay on torch's kernel, and it was timed on H200 only. The aligned head serves a bias-free nn.Linear head with a plain weight, so a sharded (FSDP2 or TP) head runs nn.Linear. The kernels run on CUDA only; on CPU the upstream forwards run, fp32 attention stays on FlexAttention, and cached decoding keeps upstream's short convolutions. The message-gate kernel serves Inkling-2-Mini only. The attention-residual, SwiGLU and head-norm kernels also run on Inkling-2-Small, which GPU parity tests at its widths and Halo's EP and EP+ETP tests on four H200s checked; the relative-attention, short-convolution, output-gate, band and softcap kernels, the grouped GEMM and the layer graphs were tested at Mini's widths only. No reference row of Inkling-2-Small was measured. Not measured on H100, B300 or RTX 6000 PRO, and the full 12-point sweep was not run on B200."     # free form: where it does not help, what it costs, what you did not test
+notes: "The judged numbers are the full 12-point compare.py run on one H200 (Hugging Face Jobs, image public.ecr.aws/whitecircle/halo:hopper-1.3.0, head 26e98d87, competition/artifacts/full-h200-20261210-26e98d87). The later commits change only competition/: halo/, tests/, agent-docs/ and scripts/ at the branch tip are identical to 26e98d87. The full run at head 6fb868a9 (gain 2.9085, competition/artifacts/full-h200-20261208-6fb868a9) came before the TMA grouped GEMM, the band built inside the attention op with 16-byte accesses, the longest-key-tile-first order and the per-head key/value-gradient split. The full run at head d2fd8977 (gain 2.6635, competition/artifacts/full-h200-20261208-d2fd8977) came before the Triton grouped GEMM, the aligned LM head, the softcap kernel, the key/value-gradient tiles, the SM90 AdamWBF16 launches and the LoRA addmm; the one at head 5f31b832 (gain 2.2653, competition/artifacts/full-h200-20261208) came before the layer graphs and the band kernel, and the one at head 8640182e (gain 1.4795, competition/artifacts/full-h200-20261203) measured the elementwise kernels alone. A fused LoRA linear that landed between the last two was reverted for no measured gain. Optimizations 1 to 3 were first measured on one B200 on Modal at 1k, 4k and 8k tokens, batch 1 (competition/artifacts/opt123-b200-20261202); those runs are history and are not the result. The runners, microbenchmarks and profile summary in scripts/opt_inkling/ are tooling for this work, not part of the change to Halo."           # free form: anything else the judges should know
+limitations: "Seq 32k does not fit on one H200 on either side, so it has no number. The gain is smallest at 4k and 2k tokens, batch 1 (2.698 and 2.758). The layer graphs run only on one CUDA process under reentrant gradient checkpointing and for calls of at most 8192 tokens, so the largest-batch points past that, 16k tokens and every multi-GPU run keep the eager layers, and their pool raises peak memory at 1k and 2k tokens, batch 1. The Triton grouped GEMMs run on SM90 only, in bf16; the weight gradient and the forward past 65,536 routed rows stay on torch's kernel, and they were timed on H200 only. The relative-attention tiles were tuned on H200 only. The aligned head serves a bias-free nn.Linear head with a plain weight, so a sharded (FSDP2 or TP) head runs nn.Linear. The kernels run on CUDA only; on CPU the upstream forwards run, fp32 attention stays on FlexAttention, and cached decoding keeps upstream's short convolutions. The message-gate kernel serves Inkling-2-Mini only. The attention-residual, SwiGLU and head-norm kernels also run on Inkling-2-Small, which GPU parity tests at its widths and Halo's EP and EP+ETP tests on four H200s checked; the relative-attention, short-convolution, output-gate, band and softcap kernels, the grouped GEMM and the layer graphs were tested at Mini's widths only. No reference row of Inkling-2-Small was measured. Not measured on H100, B300 or RTX 6000 PRO, and the full 12-point sweep was not run on B200."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.

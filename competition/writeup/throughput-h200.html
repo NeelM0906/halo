@@ -88,13 +88,13 @@
 <div class="canvas">
   <header>
     <h1 id="title"></h1>
-    <p class="subtitle">Tokens per second per GPU, LoRA SFT on the reference row, base commit against head 6fb868a9</p>
+    <p class="subtitle">Tokens per second per GPU, LoRA SFT on the reference row, base commit against head 26e98d87</p>
   </header>
 
   <div class="figure">
     <div class="key">
       <span style="--fill: var(--tertiary)"><i></i>Base, Halo db5cca3f</span>
-      <span style="--fill: var(--text)"><i></i>With the kernels, layer graphs and aligned head</span>
+      <span style="--fill: var(--text)"><i></i>With the kernels, layer graphs, grouped GEMMs and aligned head</span>
     </div>
     <div class="rows" id="rows"></div>
   </div>
@@ -112,19 +112,19 @@
 
 <script src="../../skills/visuals/kit/figure.js"></script>
 <script>
-  // competition/artifacts/full-h200-20261208-6fb868a9/report.txt, transcribed.
+  // competition/artifacts/full-h200-20261210-26e98d87/report.txt, transcribed.
   const POINTS = [
-    { seq: "1k", batch: "batch 1", base: 1289.1, head: 4615.5, speedup: 3.581 },
-    { seq: "1k", batch: "batch 16, largest", base: 2706.5, head: 8671.2, speedup: 3.204 },
-    { seq: "2k", batch: "batch 1", base: 2342.6, head: 6214.6, speedup: 2.653 },
-    { seq: "2k", batch: "batch 8, largest", base: 2869.5, head: 8448.5, speedup: 2.944 },
-    { seq: "4k", batch: "batch 1", base: 2681.5, head: 6862.7, speedup: 2.559 },
-    { seq: "4k", batch: "batch 5, largest", base: 2902.4, head: 8329.2, speedup: 2.870 },
-    { seq: "8k", batch: "batch 1", base: 2747.1, head: 7404.9, speedup: 2.696 },
-    { seq: "8k", batch: "batch 2, largest", base: 2816.5, head: 8044.7, speedup: 2.856 },
-    { seq: "16k", batch: "batch 1, largest", base: 2613.8, head: 7683.4, speedup: 2.940 },
+    { seq: "1k", batch: "batch 1", base: 1328.7, head: 4719.2, speedup: 3.552 },
+    { seq: "1k", batch: "batch 16, largest", base: 2708.0, head: 8853.8, speedup: 3.269 },
+    { seq: "2k", batch: "batch 1", base: 2284.7, head: 6300.1, speedup: 2.758 },
+    { seq: "2k", batch: "batch 8, largest", base: 2867.7, head: 8633.6, speedup: 3.011 },
+    { seq: "4k", batch: "batch 1", base: 2681.6, head: 7235.8, speedup: 2.698 },
+    { seq: "4k", batch: "batch 5, largest", base: 2899.3, head: 8534.7, speedup: 2.944 },
+    { seq: "8k", batch: "batch 1", base: 2742.3, head: 7666.6, speedup: 2.796 },
+    { seq: "8k", batch: "batch 2, largest", base: 2816.1, head: 8242.8, speedup: 2.927 },
+    { seq: "16k", batch: "batch 1, largest", base: 2611.3, head: 7881.0, speedup: 3.018 },
   ];
-  const GAIN = 2.9085;
+  const GAIN = 2.9867;
 
   for (const p of POINTS) {
     if (Math.abs(p.head / p.base - p.speedup) > 0.002) {
