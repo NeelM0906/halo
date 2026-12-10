@@ -2,18 +2,18 @@
 """Inkling 2 on ``inkling2_relative_flex``: the tiny model's logits and parameter gradients match the eager path on a
 batch whose rows outrun the sliding window and the relative extent and one of which is left-padded, at 48 and at 300
 tokens; a packed row of three documents scores each document as that document alone, in its logits and its gradients;
-the tiny Inkling-2-Mini, whose looped layers run three times, does both at 48 tokens; in bf16, where the layers emit
-the band the relative-attention kernel reads, both tiny models' logits and gradients on a padded batch and on a packed
-row are no further from the fp32 eager model's than the bf16 eager model's; one Inkling-2-Small attention call at
+the tiny Inkling-2-Mini, whose looped layers run three times, does both at 48 tokens; in bf16, where the layers hand
+the relative-attention kernel their relative states, both tiny models' logits and gradients on a padded batch and on a
+packed row are no further from the fp32 eager model's than the bf16 eager model's; one Inkling-2-Small attention call at
 8,192 tokens runs forward and backward faster and in less memory than eager; and at 2,048 tokens its bf16 gradients
 are no further from the fp64 eager attention's than the bf16 eager attention's."""
 
 import time
+from types import SimpleNamespace
 
 import torch
 import transformers.models.inkling2.modeling_inkling2 as inkling2_modeling
 
-from halo.kernels.relative_attention import band_layout
 from halo.models.attention.inkling2_relative_flex import (
     INKLING2_RELATIVE_FLEX,
     inkling2_relative_flex_attention,
@@ -160,17 +160,15 @@ class _Layer(torch.nn.Module):
     rel_extent = 1024
     training = True
 
-
-def _band(relative: torch.Tensor) -> torch.Tensor:
-    """The compact ``[..., rel_extent]`` logits in the band layout a 16-bit layer emits."""
-    extent = relative.shape[-1]
-    layout = band_layout(extent)
-    return torch.nn.functional.pad(relative.flip(-1), (layout.offset - extent + 1, layout.row - layout.offset - 1))
+    def __init__(self, projection: torch.Tensor):
+        super().__init__()
+        self.relative_position_bias = SimpleNamespace(proj=projection)
 
 
-def _eager_attention(query, key, value, relative, sinks) -> torch.Tensor:
-    """The eager path of one full-attention call: the dense relative bias gathered per distance, under a causal
-    mask. Returns ``[B, Q, H, D]``."""
+def _eager_attention(query, key, value, states, projection, sinks) -> torch.Tensor:
+    """The eager path of one full-attention call: the dense relative bias ``states @ projection`` gathered per
+    distance, under a causal mask. Returns ``[B, Q, H, D]``."""
+    relative = (states @ projection).transpose(1, 2)
     length, extent = query.shape[2], relative.shape[-1]
     positions = torch.arange(length, device=query.device)
     distance = positions[:, None] - positions[None, :]
@@ -178,15 +176,16 @@ def _eager_attention(query, key, value, relative, sinks) -> torch.Tensor:
     bias = relative.gather(-1, index).masked_fill((distance < 0) | (distance >= extent), 0.0)
     causal = torch.full((length, length), float("-inf"), device=query.device, dtype=query.dtype).triu(1)[None, None]
     out, _ = inkling2_modeling.eager_attention_forward(
-        _Layer(), query, key, value, causal, scaling=query.shape[-1] ** -0.5, position_bias=bias, sinks=sinks
+        _Layer(projection), query, key, value, causal, scaling=query.shape[-1] ** -0.5, position_bias=bias, sinks=sinks
     )
     return out
 
 
-def _flex_attention(query, key, value, relative, sinks) -> torch.Tensor:
-    logits = relative if relative.dtype == torch.float32 else _band(relative)
+def _flex_attention(query, key, value, states, projection, sinks) -> torch.Tensor:
+    """In fp32 on the compact logits a layer emits, in 16 bits on the relative states."""
+    bias = (states @ projection).transpose(1, 2) if states.dtype == torch.float32 else states
     out, _ = inkling2_relative_flex_attention(
-        _Layer(), query, key, value, None, scaling=query.shape[-1] ** -0.5, position_bias=logits, sinks=sinks
+        _Layer(projection), query, key, value, None, scaling=query.shape[-1] ** -0.5, position_bias=bias, sinks=sinks
     )
     return out
 
@@ -217,16 +216,18 @@ def check_speed_and_memory() -> None:
         tensor(1, kv_heads, length, head_dim),
         tensor(1, kv_heads, length, head_dim),
     )
-    rel = tensor(1, heads, length, extent)
+    states = tensor(1, length, heads, 16)
+    projection = tensor(16, extent)
     sinks = tensor(1, heads, length, 1)
     positions = torch.arange(length, device=DEV)
     causal = torch.full((length, length), float("-inf"), device=DEV, dtype=torch.bfloat16).triu(1)[None, None]
-    layer = _Layer()
+    layer = _Layer(projection)
 
     def eager():
         distance = positions[:, None] - positions[None, :]
         index = distance.clamp(0, extent - 1)[None, None].expand(1, heads, -1, -1)
-        bias = rel.gather(-1, index).masked_fill((distance < 0) | (distance >= extent), 0.0)
+        relative = (states @ projection).transpose(1, 2)
+        bias = relative.gather(-1, index).masked_fill((distance < 0) | (distance >= extent), 0.0)
         out, _ = inkling2_modeling.eager_attention_forward(
             layer, q, k, v, causal, scaling=head_dim**-0.5, position_bias=bias, sinks=sinks
         )
@@ -234,14 +235,14 @@ def check_speed_and_memory() -> None:
 
     def flex():
         out, _ = inkling2_relative_flex_attention(
-            layer, q, k, v, None, scaling=head_dim**-0.5, position_bias=_band(rel), sinks=sinks
+            layer, q, k, v, None, scaling=head_dim**-0.5, position_bias=states, sinks=sinks
         )
         out.float().square().mean().backward()
 
     times = {}
     for name, fn in (("eager", eager), ("flex", flex)):
         times[name] = _time_and_peak(fn)
-        q.grad = k.grad = v.grad = rel.grad = sinks.grad = None
+        q.grad = k.grad = v.grad = states.grad = projection.grad = sinks.grad = None
     log(
         f"  8,192 tokens fwd+bwd: eager {times['eager'][0]:.1f} ms / {times['eager'][1]:.1f} GiB peak, "
         f"flex {times['flex'][0]:.1f} ms / {times['flex'][1]:.1f} GiB peak"
@@ -252,20 +253,22 @@ def check_speed_and_memory() -> None:
 
 def check_bf16_against_fp64() -> None:
     """One full-attention call at Inkling-2-Small's head shape (48 query and 8 KV heads of 128, relative extent 1024),
-    2,048 tokens, the bf16 call on the band the relative-attention kernel reads."""
+    2,048 tokens, the bf16 call on the relative-attention kernel, which builds the logits from the states."""
     heads, kv_heads, head_dim, extent, length = 48, 8, 128, 1024, 2048
     generator = torch.Generator(device=DEV).manual_seed(4)
     shapes = {
         "query": (1, heads, length, head_dim),
         "key": (1, kv_heads, length, head_dim),
         "value": (1, kv_heads, length, head_dim),
-        "relative": (1, heads, length, extent),
+        "states": (1, length, heads, 16),
+        "projection": (16, extent),
         "sinks": (1, heads, length, 1),
     }
     reference_inputs = {
         name: torch.randn(*shape, device=DEV, dtype=torch.float64, generator=generator)
         for name, shape in shapes.items()
     }
+    reference_inputs["projection"] *= 16**-0.5
 
     def output_and_gradients(attention, dtype: torch.dtype) -> dict[str, torch.Tensor]:
         inputs = {name: tensor.to(dtype).detach().requires_grad_() for name, tensor in reference_inputs.items()}

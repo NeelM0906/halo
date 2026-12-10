@@ -1,16 +1,16 @@
 #!/usr/bin/env python
 """The relative-attention kernel (``halo/kernels/relative_attention.py``): its bf16 output and the gradients of the
-query, key, value, relative logits and sinks are no further from an fp64 eager attention than the same eager attention
-in bf16 is, on one call at Inkling-2-Mini's head shape (full and sliding, 2,048 tokens past the 1,024 extent) and on a
-batch of two short rows, one of three packed documents under a sliding window and one left-padded, at a small extent
-whose tiles straddle it; its backward is bitwise repeatable; and at 4,096 tokens it runs forward and backward faster
-than ``inkling2_relative_flex``'s FlexAttention call."""
+query, key, value, relative states, projection and sinks are no further from an fp64 eager attention than the same
+eager attention in bf16 is, on one call at Inkling-2-Mini's head shape (full and sliding, 2,048 tokens past the 1,024
+extent) and on a batch of two short rows, one of three packed documents under a sliding window and one left-padded, at
+a small extent whose tiles straddle it; its backward is bitwise repeatable; and at 4,096 tokens it runs forward and
+backward faster than ``inkling2_relative_flex``'s FlexAttention call."""
 
 import time
 
 import torch
 
-from halo.kernels.relative_attention import band_layout, relative_attention, warm_relative_attention_kernels
+from halo.kernels.relative_attention import relative_attention, warm_relative_attention_kernels
 from halo.models.attention.inkling2_relative_flex import (
     _compiled_flex,
     _first_keys,
@@ -21,18 +21,15 @@ from tests.common.harness import gpu_test_main, record_check
 from tests.common.rank_log import log
 
 DEV = "cuda"
-MINI = {"heads": 24, "kv_heads": 8, "head_dim": 128, "extent": 1024}
+MINI = {"heads": 24, "kv_heads": 8, "head_dim": 128, "d_rel": 16, "extent": 1024}
 
 
-def _band(relative: torch.Tensor, extent: int) -> torch.Tensor:
-    layout = band_layout(extent)
-    return torch.nn.functional.pad(relative.flip(-1), (layout.offset - extent + 1, layout.row - layout.offset - 1))
-
-
-def _eager(query, key, value, relative, sinks, first, valid, extent) -> torch.Tensor:
-    """Dense attention with the relative bias gathered per distance, the sink as an extra logit of value zero.
-    Returns ``[batch, length, heads, head_dim]``."""
+def _eager(query, key, value, states, projection, sinks, first, valid) -> torch.Tensor:
+    """Dense attention with the relative bias ``states @ projection`` gathered per distance, the sink as an extra logit
+    of value zero. Returns ``[batch, length, heads, head_dim]``."""
     batch, heads, length, head_dim = query.shape
+    extent = projection.shape[-1]
+    relative = (states @ projection).transpose(1, 2)
     group = heads // key.shape[1]
     key, value = key.repeat_interleave(group, 1), value.repeat_interleave(group, 1)
     positions = torch.arange(length, device=query.device)
@@ -48,37 +45,39 @@ def _eager(query, key, value, relative, sinks, first, valid, extent) -> torch.Te
     return (probabilities @ value).transpose(1, 2)
 
 
-def _kernel(query, key, value, relative, sinks, first, valid, extent) -> torch.Tensor:
-    band = _band(relative, extent)
-    return relative_attention(query, key, value, band, sinks, first, valid, query.shape[-1] ** -0.5, extent)
+def _kernel(query, key, value, states, projection, sinks, first, valid) -> torch.Tensor:
+    return relative_attention(query, key, value, states, projection, sinks, first, valid, query.shape[-1] ** -0.5)
 
 
-def _inputs(batch, heads, kv_heads, head_dim, extent, length, seed):
+def _inputs(batch, heads, kv_heads, head_dim, d_rel, extent, length, seed):
     generator = torch.Generator(device=DEV).manual_seed(seed)
     shapes = {
         # The layers hand the kernel transposed views of [batch, length, heads, head_dim].
         "query": (batch, length, heads, head_dim),
         "key": (batch, length, kv_heads, head_dim),
         "value": (batch, length, kv_heads, head_dim),
-        "relative": (batch, length, heads, extent),
+        "states": (batch, length, heads, d_rel),
+        "projection": (d_rel, extent),
         "sinks": (batch, length, heads),
     }
-    return {
+    inputs = {
         name: torch.randn(*shape, device=DEV, dtype=torch.float64, generator=generator)
         for name, shape in shapes.items()
     }
+    inputs["projection"] *= d_rel**-0.5
+    return inputs
 
 
 def _as_call(inputs: dict, dtype: torch.dtype) -> tuple[dict, dict]:
     leaves = {name: tensor.to(dtype).detach().requires_grad_() for name, tensor in inputs.items()}
-    call = {name: tensor.transpose(1, 2) for name, tensor in leaves.items()}
+    call = {name: leaves[name].transpose(1, 2) for name in ("query", "key", "value", "sinks")}
     call["sinks"] = call["sinks"].unsqueeze(-1)
-    return leaves, call
+    return leaves, {**call, "states": leaves["states"], "projection": leaves["projection"]}
 
 
-def _output_and_gradients(attention, inputs, dtype, first, valid, extent, rows) -> dict[str, torch.Tensor]:
+def _output_and_gradients(attention, inputs, dtype, first, valid, rows) -> dict[str, torch.Tensor]:
     leaves, call = _as_call(inputs, dtype)
-    out = attention(**call, first=first, valid=valid, extent=extent)
+    out = attention(**call, first=first, valid=valid)
     (out.double().square() * rows[:, :, None, None]).mean().backward()
     return {
         "output": (out.detach().double() * rows[:, :, None, None]),
@@ -86,15 +85,15 @@ def _output_and_gradients(attention, inputs, dtype, first, valid, extent, rows) 
     }
 
 
-def _check_against_fp64(batch, heads, kv_heads, head_dim, extent, length, first, valid, seed) -> None:
-    inputs = _inputs(batch, heads, kv_heads, head_dim, extent, length, seed)
+def _check_against_fp64(batch, heads, kv_heads, head_dim, d_rel, extent, length, first, valid, seed) -> None:
+    inputs = _inputs(batch, heads, kv_heads, head_dim, d_rel, extent, length, seed)
     # A padded query's output is never read; its row is left out of the loss.
     rows = torch.ones(batch, length, device=DEV, dtype=torch.float64) if valid is None else valid.double()
-    reference = _output_and_gradients(_eager, inputs, torch.float64, first, valid, extent, rows)
+    reference = _output_and_gradients(_eager, inputs, torch.float64, first, valid, rows)
     assert all(torch.isfinite(t).all() for t in reference.values()), "premise: a finite reference"
     errors = {}
     for label, attention in (("eager", _eager), ("kernel", _kernel)):
-        got = _output_and_gradients(attention, inputs, torch.bfloat16, first, valid, extent, rows)
+        got = _output_and_gradients(attention, inputs, torch.bfloat16, first, valid, rows)
         errors[label] = {n: ((got[n] - reference[n]).norm() / reference[n].norm()).item() for n in reference}
     for name in reference:
         log(f"    bf16 vs fp64, {name}: eager {errors['eager'][name]:.2e}, kernel {errors['kernel'][name]:.2e}")
@@ -113,8 +112,8 @@ def check_mini_shape(window: int | None) -> None:
 
 
 def check_packed_and_padded_rows() -> None:
-    """Extent 48 and length 300: tiles of 32 to 128 queries straddle the extent. Row 0 packs documents of 140, 90 and
-    70 tokens under a 64-token window; row 1 is one document whose first 37 tokens are padding."""
+    """Extent 48, ``d_rel`` 4 and length 300: tiles of 32 to 128 queries straddle the extent. Row 0 packs documents of
+    140, 90 and 70 tokens under a 64-token window; row 1 is one document whose first 37 tokens are padding."""
     length, extent = 300, 48
     row0 = torch.cat([torch.arange(n) for n in (140, 90, 70)])
     position_ids = torch.stack([row0, torch.arange(length)]).to(DEV)
@@ -123,7 +122,7 @@ def check_packed_and_padded_rows() -> None:
     ).contiguous()
     valid = torch.ones(2, length, device=DEV, dtype=torch.int32)
     valid[1, :37] = 0
-    _check_against_fp64(2, 6, 2, 64, extent, length, first, valid, seed=2)
+    _check_against_fp64(2, 6, 2, 64, 4, extent, length, first, valid, seed=2)
 
 
 def check_backward_repeatable() -> None:
@@ -131,9 +130,7 @@ def check_backward_repeatable() -> None:
     inputs = _inputs(1, **MINI, length=length, seed=3)
     first = torch.zeros(1, length, device=DEV, dtype=torch.int32)
     rows = torch.ones(1, length, device=DEV, dtype=torch.float64)
-    runs = [
-        _output_and_gradients(_kernel, inputs, torch.bfloat16, first, None, MINI["extent"], rows) for _ in range(2)
-    ]
+    runs = [_output_and_gradients(_kernel, inputs, torch.bfloat16, first, None, rows) for _ in range(2)]
     for name in runs[0]:
         assert torch.equal(runs[0][name], runs[1][name]), f"{name} differs between two identical calls"
 
@@ -149,7 +146,7 @@ def _time(fn) -> float:
 
 
 def check_faster_than_flex() -> None:
-    length, extent = 4096, MINI["extent"]
+    length = 4096
     inputs = _inputs(1, **MINI, length=length, seed=4)
     leaves, call = _as_call(inputs, torch.bfloat16)
     positions = torch.arange(length, device=DEV).unsqueeze(0)
@@ -157,12 +154,13 @@ def check_faster_than_flex() -> None:
     block_mask = _row_block_masks(positions, None, None, 1, length)[0]
 
     def kernel():
-        _kernel(**call, first=first, valid=None, extent=extent).float().square().mean().backward()
+        _kernel(**call, first=first, valid=None).float().square().mean().backward()
 
     def flex():
         query, key, value = (call[n].contiguous() for n in ("query", "key", "value"))
+        relative = (call["states"] @ call["projection"]).transpose(1, 2)
         out = _compiled_flex(
-            query, key, value, score_mod=_relative_score_mod(call["relative"]), block_mask=block_mask,
+            query, key, value, score_mod=_relative_score_mod(relative), block_mask=block_mask,
             scale=MINI["head_dim"] ** -0.5, enable_gqa=True,
         )  # fmt: skip
         out.float().square().mean().backward()

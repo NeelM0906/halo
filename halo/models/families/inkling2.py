@@ -1,5 +1,5 @@
 """Inkling 2's patched forwards, on its classes and on Inkling-2-Mini's copies of them: the router and Mini's message
-gates at the run dtype, the relative logits ``inkling2_relative_flex`` reads, short convolutions whose taps
+gates at the run dtype, the position bias ``inkling2_relative_flex`` reads, short convolutions whose taps
 stop at the start of each packed document, and the block and message attention residuals, message gates and per-head
 query, key, value and relative-logit norms on fused kernels, which the load warms."""
 
@@ -21,7 +21,7 @@ from halo.kernels.message_gate import message_gate_inputs, message_gate_mix, war
 from halo.kernels.short_convolution import short_convolution, warm_short_convolution_kernels
 from halo.kernels.sigmoid_gate import sigmoid_gate, warm_sigmoid_gate_kernels
 from halo.kernels.softcap import softcap, warm_softcap_kernels
-from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX, build_relative_logits
+from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX, build_position_bias
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.introspection.param_roles import FP32_INTERLAYER_RESIDUAL_ATTR
 from halo.models.kernel_warmups import register_kernel_warmup
@@ -182,7 +182,7 @@ def _relative_distance_forward(upstream):
 
 
 def _relative_position_bias_forward(upstream):
-    """Under ``inkling2_relative_flex``, the logits :func:`build_relative_logits` emits in place of the dense
+    """Under ``inkling2_relative_flex``, the position bias :func:`build_position_bias` emits in place of the dense
     ``[batch, heads, q_len, kv_len]`` bias the eager path adds."""
 
     def forward(self, hidden_states, relative_distance, position_ids):
@@ -195,7 +195,7 @@ def _relative_position_bias_forward(upstream):
             return upstream(self, hidden_states, relative_distance, position_ids)
         relative_states = self.linear(hidden_states).view(*hidden_states.shape[:-1], self.num_heads, -1)
         relative_states = self.norm(relative_states, position_ids)
-        return build_relative_logits(relative_states, self.proj)
+        return build_position_bias(relative_states, self.proj)
 
     return forward
 

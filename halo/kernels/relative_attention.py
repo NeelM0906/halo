@@ -1,8 +1,9 @@
 """Causal attention with a query-conditioned relative-logits bias and a per-query sink, in Triton, CUDA only: Inkling 2's
 attention. Each query ``q`` reaches the keys from ``first[q]`` (its document start or sliding-window edge) to itself,
-and adds ``bias[q, q - k]`` to the score of key ``k`` for distances under the extent, none past it. The bias is read
-from a band layout in which one tile's entries form a strided rectangle, so the forward loads it as it loads a key tile
-and the backward stores its gradient in place, with no atomics: both directions are deterministic."""
+and adds ``bias[q, q - k] = states[q] @ projection[:, q - k]`` to the score of key ``k`` for distances under the extent,
+none past it. The bias is built into a band in which one tile's entries form a strided rectangle, so the forward loads
+it as it loads a key tile and the backward stores its gradient in place, with no atomics: both directions are
+deterministic."""
 
 from __future__ import annotations
 
@@ -13,9 +14,8 @@ import torch
 import triton
 import triton.language as tl
 
-SUPPORTED_DTYPES = (torch.bfloat16, torch.float16)
-# The band's margin on each side of the extent, at least the widest tile's rows plus keys.
-_BAND_SLACK = 256
+from halo.kernels.relative_band import SUPPORTED_DTYPES, band_layout, build_relative_band, relative_band_backward
+
 _LOG2E = 1.4426950408889634
 # Lengths and the strides that scale with them change per call, and the sinks' strides with the layout a caller hands
 # over; specialized, each divisibility class would compile a binary of its own mid-run.
@@ -31,14 +31,6 @@ _RUNTIME_ARGUMENTS = [
     "stride_sl",
     "stride_ob",
 ]
-
-
-class BandLayout(NamedTuple):
-    """Row ``q`` of the band holds ``bias[q, d]`` at column ``offset - d``; every other column is zero. ``row - 1`` and
-    ``offset`` are multiples of 16, so a tile's entries start 16-byte aligned on every row."""
-
-    row: int
-    offset: int
 
 
 class LaunchConfig(NamedTuple):
@@ -59,11 +51,6 @@ _CONFIGS = KernelConfigs(
     key_value_grads=LaunchConfig(queries=32, keys=64, warps=4, stages=2),
     query_grads=LaunchConfig(queries=128, keys=64, warps=8, stages=3),
 )
-
-
-def band_layout(extent: int) -> BandLayout:
-    offset = triton.cdiv(extent - 1 + _BAND_SLACK, 16) * 16
-    return BandLayout(row=triton.cdiv(offset + _BAND_SLACK, 16) * 16 + 1, offset=offset)
 
 
 @triton.jit
@@ -607,7 +594,7 @@ def _query_grads_kernel(
     tl.store(DQ + q_offsets, (dq * scale_log2 * 0.6931471805599453).to(DQ.dtype.element_ty), mask=row_ok[:, None])
 
 
-def _require_inputs(query, key, value, band, sinks, first, valid, extent) -> None:
+def _require_inputs(query, key, value, states, projection, sinks, first, valid) -> None:
     batch, heads, length, head_dim = query.shape
     if not query.is_cuda or query.dtype not in SUPPORTED_DTYPES:
         raise ValueError(f"relative_attention runs on CUDA in {SUPPORTED_DTYPES}, got {query.dtype} on {query.device}")
@@ -621,11 +608,11 @@ def _require_inputs(query, key, value, band, sinks, first, valid, extent) -> Non
             "relative_attention reads query, key and value with a unit stride along head_dim and the other strides "
             f"multiples of 8, got {query.stride()}, {key.stride()}, {value.stride()}"
         )
-    layout = band_layout(extent)
-    if band.shape != (batch, heads, length, layout.row) or band.stride()[2:] != (layout.row, 1):
+    if states.shape[:3] != (batch, length, heads) or (states.dtype, projection.dtype) != (query.dtype, query.dtype):
         raise ValueError(
-            f"relative_attention reads the bias as a contiguous band of shape {(batch, heads, length, layout.row)} "
-            f"(band_layout({extent})), got {tuple(band.shape)} with strides {band.stride()}"
+            f"relative_attention takes {query.dtype} relative states [{batch}, {length}, {heads}, d_rel] and a "
+            f"projection [d_rel, extent], got {states.dtype} {tuple(states.shape)} and {projection.dtype} "
+            f"{tuple(projection.shape)}"
         )
     if sinks.shape != (batch, heads, length, 1):
         raise ValueError(
@@ -656,10 +643,12 @@ def _band_aligned(band: torch.Tensor) -> bool:
 
 class _RelativeAttention(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, query, key, value, band, sinks, first, valid, scale, extent):
+    def forward(ctx, query, key, value, states, projection, sinks, first, valid, scale):
         batch, heads, length, head_dim = query.shape
         kv_heads = key.shape[1]
+        extent = projection.shape[1]
         layout = band_layout(extent)
+        band = build_relative_band(states, projection)
         out = torch.empty(batch, length, heads, head_dim, device=query.device, dtype=query.dtype)
         lse = torch.empty(batch, heads, length, device=query.device, dtype=torch.float32)
         config = _CONFIGS.forward
@@ -673,16 +662,17 @@ class _RelativeAttention(torch.autograd.Function):
             BLOCK_Q=config.queries, BLOCK_K=config.keys,
             num_warps=config.warps, num_stages=config.stages,
         )  # fmt: skip
-        ctx.save_for_backward(query, key, value, band, sinks, first, valid, out, lse)
-        ctx.scale, ctx.extent = scale, extent
+        ctx.save_for_backward(query, key, value, states, projection, band, sinks, first, valid, out, lse)
+        ctx.scale = scale
         return out
 
     @staticmethod
     def backward(ctx, dout):
-        query, key, value, band, sinks, first, valid, out, lse = ctx.saved_tensors
+        query, key, value, states, projection, band, sinks, first, valid, out, lse = ctx.saved_tensors
         batch, heads, length, head_dim = query.shape
         kv_heads = key.shape[1]
-        layout = band_layout(ctx.extent)
+        extent = projection.shape[1]
+        layout = band_layout(extent)
         dout = dout.contiguous()
         delta = torch.empty_like(lse)
         dsinks = torch.empty_like(sinks)
@@ -693,11 +683,11 @@ class _RelativeAttention(torch.autograd.Function):
             HEADS=heads, HEAD_DIM=head_dim, BLOCK_Q=config.queries, num_warps=4,
         )  # fmt: skip
         dquery, dkey, dvalue = torch.empty_like(query), torch.empty_like(key), torch.empty_like(value)
-        # A band entry no tile reaches (past a document start or the window) holds no score.
-        dband = torch.zeros_like(band)
+        # The key/value kernel writes every pair a query reaches, all the band's backward reads.
+        dband = torch.empty_like(band)
         valid_or_first = first if valid is None else valid
         shared = {
-            "GROUP": heads // kv_heads, "HEAD_DIM": head_dim, "EXTENT": ctx.extent, "ROW": layout.row,
+            "GROUP": heads // kv_heads, "HEAD_DIM": head_dim, "EXTENT": extent, "ROW": layout.row,
             "OFFSET": layout.offset, "HAS_VALID": valid is not None, "BAND_ALIGNED": _band_aligned(band),
         }  # fmt: skip
         strides = (
@@ -718,43 +708,47 @@ class _RelativeAttention(torch.autograd.Function):
             HEADS=heads, BLOCK_Q=config.queries, BLOCK_K=config.keys, **shared,
             num_warps=config.warps, num_stages=config.stages,
         )  # fmt: skip
-        return dquery, dkey, dvalue, dband, dsinks, None, None, None, None
+        dstates, dprojection = relative_band_backward(
+            dband, states, projection, first, ctx.needs_input_grad[3], ctx.needs_input_grad[4]
+        )
+        return dquery, dkey, dvalue, dstates, dprojection, dsinks, None, None, None
 
 
 def relative_attention(
     query: torch.Tensor,
     key: torch.Tensor,
     value: torch.Tensor,
-    band: torch.Tensor,
+    states: torch.Tensor,
+    projection: torch.Tensor,
     sinks: torch.Tensor,
     first: torch.Tensor,
     valid: torch.Tensor | None,
     scale: float,
-    extent: int,
 ) -> torch.Tensor:
     """``query`` ``[batch, heads, length, head_dim]``, ``key``/``value`` ``[batch, kv_heads, length, head_dim]`` (any
-    strides with a unit last one), ``band`` the relative logits in :func:`band_layout`, ``sinks``
-    ``[batch, heads, length, 1]``, ``first`` int32 ``[batch, length]`` the first key each query reaches (ascending
-    along a row), ``valid`` int32 ``[batch, length]`` the keys that hold a token or None. Returns the attention output
-    ``[batch, length, heads, head_dim]``, the sink's share of the softmax mass removed from it."""
-    _require_inputs(query, key, value, band, sinks, first, valid, extent)
-    return _RelativeAttention.apply(query, key, value, band, sinks, first, valid, scale, extent)
+    strides with a unit last one), ``states`` ``[batch, length, heads, d_rel]`` and ``projection``
+    ``[d_rel, extent]`` the relative logits' factors, ``sinks`` ``[batch, heads, length, 1]``, ``first`` int32
+    ``[batch, length]`` the first key each query reaches (ascending along a row), ``valid`` int32 ``[batch, length]``
+    the keys that hold a token or None. Returns the attention output ``[batch, length, heads, head_dim]``, the sink's
+    share of the softmax mass removed from it."""
+    _require_inputs(query, key, value, states, projection, sinks, first, valid)
+    return _RelativeAttention.apply(query, key, value, states, projection, sinks, first, valid, scale)
 
 
 def warm_relative_attention_kernels(
-    device: torch.device, dtype: torch.dtype, heads: int, kv_heads: int, head_dim: int, extent: int
+    device: torch.device, dtype: torch.dtype, heads: int, kv_heads: int, head_dim: int, d_rel: int, extent: int
 ) -> None:
-    """Compile the forward and backward kernels at these shapes and dtype, with and without a padding mask, on bands
-    whose head strides are and are not multiples of 16."""
-    layout = band_layout(extent)
+    """Compile the band, forward and backward kernels at these shapes and dtype, with and without a padding mask, on
+    lengths whose band head strides are and are not multiples of 16."""
     base = 2 * _CONFIGS.key_value_grads.keys
     for length, with_valid in itertools.product((base, base + 3), (False, True)):
         tensors = [
             torch.zeros(1, count, length, head_dim, device=device, dtype=dtype, requires_grad=True)
             for count in (heads, kv_heads, kv_heads)
         ]
-        band = torch.zeros(1, heads, length, layout.row, device=device, dtype=dtype, requires_grad=True)
+        states = torch.zeros(1, length, heads, d_rel, device=device, dtype=dtype, requires_grad=True)
+        projection = torch.zeros(d_rel, extent, device=device, dtype=dtype)
         sinks = torch.zeros(1, heads, length, 1, device=device, dtype=dtype, requires_grad=True)
         first = torch.zeros(1, length, device=device, dtype=torch.int32)
         valid = torch.ones(1, length, device=device, dtype=torch.int32) if with_valid else None
-        relative_attention(*tensors, band, sinks, first, valid, head_dim**-0.5, extent).sum().backward()
+        relative_attention(*tensors, states, projection, sinks, first, valid, head_dim**-0.5).sum().backward()

@@ -1,6 +1,6 @@
 """Time each launch of Inkling-2-Mini's relative attention apart on one GPU, at its full and sliding layers: the band
-kernel and its two backward reads, the attention forward, and the backward's preprocess, ``zeros_like(dband)``,
-key/value-gradient and query-gradient kernels. Each attention kernel also runs with its extent cut to one distance,
+kernel and its two backward reads, the attention forward, and the backward's preprocess, key/value-gradient and
+query-gradient kernels. Each attention kernel also runs with its extent cut to one distance,
 which skips nearly every band read and store, and FA3 runs the same causal or sliding shape as a floor. Prints one line
 per piece with its time and effective TFLOP/s or GB/s.
 
@@ -38,7 +38,7 @@ def _inputs(seq: int, window: int | None):
     value = randn(1, seq, KV_HEADS, HEAD_DIM).transpose(1, 2)
     states = randn(1, seq, HEADS, D_REL)
     projection = randn(D_REL, EXTENT, scale=0.25)
-    band = band_kernel.relative_band(states, projection)
+    band = band_kernel.build_relative_band(states, projection)
     sinks = randn(1, HEADS, seq, 1)
     first = flex._first_keys(torch.arange(seq, device="cuda").unsqueeze(0), window, 1, seq).contiguous()
     return query, key, value, states, projection, band, sinks, first
@@ -51,7 +51,7 @@ def _time(fn) -> float:
 def _launch_forward(query, key, value, band, sinks, first, extent):
     """The forward kernel as ``_RelativeAttention.forward`` launches it, with ``extent`` as its EXTENT."""
     batch, heads, length, head_dim = query.shape
-    layout = kernel.band_layout(EXTENT)
+    layout = band_kernel.band_layout(EXTENT)
     out = torch.empty(batch, length, heads, head_dim, device=query.device, dtype=query.dtype)
     lse = torch.empty(batch, heads, length, device=query.device, dtype=torch.float32)
     config = kernel._CONFIGS.forward
@@ -76,11 +76,11 @@ class _Backward:
         self.delta = torch.empty_like(self.lse)
         self.dsinks = torch.empty_like(sinks)
         self.dq, self.dk, self.dv = torch.empty_like(query), torch.empty_like(key), torch.empty_like(value)
-        self.dband = torch.zeros_like(band)
+        self.dband = torch.empty_like(band)
         self.bounds = kernel._query_bounds(first, kernel._CONFIGS.key_value_grads.keys)
 
     def _shared(self, extent):
-        layout = kernel.band_layout(EXTENT)
+        layout = band_kernel.band_layout(EXTENT)
         return {
             "GROUP": HEADS // KV_HEADS, "HEAD_DIM": HEAD_DIM, "EXTENT": extent, "ROW": layout.row,
             "OFFSET": layout.offset, "HAS_VALID": False, "BAND_ALIGNED": kernel._band_aligned(self.band),
@@ -100,9 +100,6 @@ class _Backward:
             self.out.stride(0), self.out.stride(2), self.out.stride(1), *self.sinks.stride()[:3],
             HEADS=HEADS, HEAD_DIM=HEAD_DIM, BLOCK_Q=config.queries, num_warps=4,
         )  # fmt: skip
-
-    def zeros(self):
-        return torch.zeros_like(self.band)
 
     def key_value_grads(self, extent=EXTENT):
         config = kernel._CONFIGS.key_value_grads
@@ -149,7 +146,7 @@ def _bench(seq: int, window: int | None) -> None:
     band_bytes = band.numel() * band.element_size()
     extent_bytes = HEADS * seq * EXTENT * band.element_size()
     with torch.no_grad():
-        _report(seq, kind, "band forward", _time(lambda: band_kernel.relative_band(states, projection)),
+        _report(seq, kind, "band forward", _time(lambda: band_kernel.build_relative_band(states, projection)),
                 bytes_moved=band_bytes)  # fmt: skip
     grad_band = torch.randn_like(band)
     grad_states = torch.empty_like(states)
@@ -157,11 +154,11 @@ def _bench(seq: int, window: int | None) -> None:
 
     def states_grad():
         band_kernel._states_grad_kernel[(triton.cdiv(seq, band_kernel._BLOCK_Q), HEADS)](
-            grad_band, projection, grad_states, seq, *grad_states.stride()[:3], projection.stride(0),
+            grad_band, projection, first, grad_states, seq, *grad_states.stride()[:3], projection.stride(0),
             *grad_band.stride()[:2], **constants, num_warps=band_kernel._NUM_WARPS,
         )  # fmt: skip
 
-    layout = kernel.band_layout(EXTENT)
+    layout = band_kernel.band_layout(EXTENT)
     columns = grad_band[..., layout.offset - EXTENT + 1 : layout.offset + 1]
     _report(seq, kind, "band backward: states grad", _time(states_grad), bytes_moved=extent_bytes)
     _report(seq, kind, "band backward: projection grad",
@@ -172,7 +169,6 @@ def _bench(seq: int, window: int | None) -> None:
             _time(lambda: _launch_forward(query, key, value, band, sinks, first, 1)), flops=fwd_flops)  # fmt: skip
     backward = _Backward(query, key, value, band, sinks, first)
     _report(seq, kind, "backward: preprocess", _time(backward.preprocess))
-    _report(seq, kind, "backward: zeros_like(dband)", _time(backward.zeros), bytes_moved=band_bytes)
     kv_flops, q_flops = 8 * pairs * HEAD_DIM, 6 * pairs * HEAD_DIM
     _report(seq, kind, "backward: key/value grads", _time(backward.key_value_grads), flops=kv_flops)
     _report(seq, kind, "backward: key/value grads, extent 1",

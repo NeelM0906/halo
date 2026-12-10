@@ -14,7 +14,7 @@ import triton
 from halo.kernels import relative_attention as kernel
 from halo.models.attention import inkling2_relative_flex as flex
 
-HEADS, KV_HEADS, HEAD_DIM, EXTENT, WINDOW = 24, 8, 128, 1024, 1024
+HEADS, KV_HEADS, HEAD_DIM, EXTENT, WINDOW, D_REL = 24, 8, 128, 1024, 1024, 16
 # (queries, keys, warps, stages) per pass.
 CANDIDATES = {
     "forward": ((128, 64, 8, 3), (128, 64, 8, 2), (128, 64, 8, 4), (128, 128, 8, 2), (64, 64, 4, 3), (128, 32, 4, 3)),
@@ -50,31 +50,31 @@ def _inputs(seq: int, window: int | None):
     query = randn(1, seq, HEADS, HEAD_DIM).transpose(1, 2).requires_grad_()
     key = randn(1, seq, KV_HEADS, HEAD_DIM).transpose(1, 2).requires_grad_()
     value = randn(1, seq, KV_HEADS, HEAD_DIM).transpose(1, 2).requires_grad_()
-    layout = kernel.band_layout(EXTENT)
-    band = torch.zeros(1, HEADS, seq, layout.row, device="cuda", dtype=torch.bfloat16)
-    band[..., layout.offset - EXTENT + 1 : layout.offset + 1] = randn(1, HEADS, seq, EXTENT)
-    band.requires_grad_()
+    states = randn(1, seq, HEADS, D_REL).requires_grad_()
+    # Frozen, as on the row: the backward computes no projection gradient.
+    projection = randn(D_REL, EXTENT) * D_REL**-0.5
     sinks = randn(1, HEADS, seq, 1).requires_grad_()
     positions = torch.arange(seq, device="cuda").unsqueeze(0)
     first = flex._first_keys(positions, window, 1, seq).contiguous()
-    return (query, key, value, band, sinks), first
+    return (query, key, value, states, sinks), projection, first
 
 
-def _call(tensors, first):
-    return kernel.relative_attention(*tensors, first, None, HEAD_DIM**-0.5, EXTENT)
+def _call(tensors, projection, first):
+    query, key, value, states, sinks = tensors
+    return kernel.relative_attention(query, key, value, states, projection, sinks, first, None, HEAD_DIM**-0.5)
 
 
-def _results(tensors, first, dout):
-    out = _call(tensors, first)
+def _results(tensors, projection, first, dout):
+    out = _call(tensors, projection, first)
     grads = torch.autograd.grad(out, tensors, dout)
     return (out, *grads)
 
 
-def _time_pass(name: str, tensors, first, dout) -> float:
+def _time_pass(name: str, tensors, projection, first, dout) -> float:
     if name == "forward":
         with torch.no_grad():
-            return triton.testing.do_bench(lambda: _call(tensors, first), warmup=5, rep=40)
-    out = _call(tensors, first)
+            return triton.testing.do_bench(lambda: _call(tensors, projection, first), warmup=5, rep=40)
+    out = _call(tensors, projection, first)
     # The whole backward; the other two passes run their shipped configs in every row.
     return triton.testing.do_bench(
         lambda: torch.autograd.grad(out, tensors, dout, retain_graph=True), warmup=5, rep=40
@@ -83,22 +83,22 @@ def _time_pass(name: str, tensors, first, dout) -> float:
 
 def _sweep(seq: int, window: int | None, passes: list[str]) -> None:
     kind = "sliding" if window else "full"
-    tensors, first = _inputs(seq, window)
+    tensors, projection, first = _inputs(seq, window)
     dout = torch.randn_like(tensors[0].transpose(1, 2))
     shipped = kernel._CONFIGS
-    reference = _results(tensors, first, dout)
+    reference = _results(tensors, projection, first, dout)
     for name in passes:
         candidates = CANDIDATES[name]
         for candidate in candidates:
             kernel._CONFIGS = shipped._replace(**{name: kernel.LaunchConfig(*candidate)})
             label = f"seq {seq:>6} {kind:<7} {name:<15} {candidate!s:<18}"
             try:
-                got = _results(tensors, first, dout)
+                got = _results(tensors, projection, first, dout)
                 error = max(
                     ((g.float() - r.float()).norm() / r.float().norm()).item()
                     for g, r in zip(got, reference, strict=True)
                 )
-                ms = _time_pass(name, tensors, first, dout)
+                ms = _time_pass(name, tensors, projection, first, dout)
                 print(f"{label} {ms:8.3f} ms  max rel diff vs shipped {error:.1e}", flush=True)
             except Exception as error:  # noqa: BLE001 - a config that does not compile is a result of the sweep
                 print(f"{label} failed: {type(error).__name__}: {str(error).splitlines()[0][:100]}", flush=True)

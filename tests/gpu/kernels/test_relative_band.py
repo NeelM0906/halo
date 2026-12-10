@@ -1,15 +1,16 @@
 #!/usr/bin/env python
-"""The relative-logits band kernel (``halo/kernels/relative_band.py``): its bf16 band and the gradients of the states
-and the projection are no further from an fp64 reference than cuBLAS's bf16 ``states @ padded profiles`` is, at
-Inkling-2-Mini's shape past a tile edge and on a two-row batch of strided states at a small extent and ``d_rel``; every
-column outside the extent is exactly zero; and at 16,384 tokens it runs forward and backward faster than that GEMM."""
+"""The relative-logits band (``halo/kernels/relative_band.py``): its bf16 band, and the states and projection gradients
+its backward takes from a band gradient whose entries no query reaches hold NaN, are no further from an fp64 reference
+than cuBLAS's bf16 ``states @ padded profiles`` is, at Inkling-2-Mini's shape past a tile edge under a sliding window
+and on a two-row batch of strided states at a small extent and ``d_rel`` with packed documents; every column outside
+the extent is exactly zero; and at 16,384 tokens it runs forward and backward faster than that GEMM."""
 
 import time
 
 import torch
 
-from halo.kernels.relative_attention import band_layout
-from halo.kernels.relative_band import relative_band, warm_relative_band_kernels
+from halo.kernels.relative_band import band_layout, build_relative_band, relative_band_backward
+from halo.models.attention.inkling2_relative_flex import _first_keys
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.rank_log import log
 
@@ -25,29 +26,45 @@ def _cublas_band(states: torch.Tensor, projection: torch.Tensor) -> torch.Tensor
     return states.transpose(1, 2) @ padded
 
 
+def _reached(first: torch.Tensor, extent: int) -> torch.Tensor:
+    """``[batch, 1, length, row]``: the band entries a query reaches, distance under the extent and past its first key."""
+    layout = band_layout(extent)
+    distance = layout.offset - torch.arange(layout.row, device=DEV)
+    reach = torch.arange(first.shape[1], device=DEV) - first
+    return ((distance >= 0) & (distance < extent) & (distance <= reach[..., None])).unsqueeze(1)
+
+
 def _inputs(batch, length, heads, d_rel, extent, seed, strided=False):
     generator = torch.Generator(device=DEV).manual_seed(seed)
     wide = torch.randn(batch, length, heads, 2 * d_rel if strided else d_rel, device=DEV, generator=generator)
     states = wide[..., :d_rel]
     projection = torch.randn(d_rel, extent, device=DEV, generator=generator) * 0.5
-    layout = band_layout(extent)
-    weight = torch.randn(batch, heads, length, layout.row, device=DEV, generator=generator)
+    weight = torch.randn(batch, heads, length, band_layout(extent).row, device=DEV, generator=generator)
     return states, projection, weight
 
 
-def _band_and_gradients(build, states, projection, weight, dtype):
+def _reference(build, states, projection, weight, reached, dtype) -> dict[str, torch.Tensor]:
     leaves = [t.detach().to(dtype).requires_grad_() for t in (states, projection)]
     band = build(*leaves)
-    (band.double() * weight.double()).sum().backward()
+    (band.double() * weight.double().masked_fill(~reached, 0.0)).sum().backward()
     return {"band": band.detach(), "states": leaves[0].grad, "projection": leaves[1].grad}
 
 
-def _check_against_fp64(batch, length, heads, d_rel, extent, seed, strided=False) -> None:
+def _kernel(states, projection, weight, reached, first) -> dict[str, torch.Tensor]:
+    states, projection = states.to(torch.bfloat16), projection.to(torch.bfloat16)
+    band = build_relative_band(states, projection)
+    grad_band = weight.to(torch.bfloat16).masked_fill(~reached, float("nan"))
+    grad_states, grad_projection = relative_band_backward(grad_band, states, projection, first, True, True)
+    return {"band": band, "states": grad_states, "projection": grad_projection}
+
+
+def _check_against_fp64(batch, length, heads, d_rel, extent, first, seed, strided=False) -> None:
     states, projection, weight = _inputs(batch, length, heads, d_rel, extent, seed, strided)
-    reference = _band_and_gradients(_cublas_band, states, projection, weight, torch.float64)
+    reached = _reached(first, extent)
+    reference = _reference(_cublas_band, states, projection, weight, reached, torch.float64)
     results = {
-        "kernel": _band_and_gradients(relative_band, states, projection, weight, torch.bfloat16),
-        "cublas": _band_and_gradients(_cublas_band, states, projection, weight, torch.bfloat16),
+        "kernel": _kernel(states, projection, weight, reached, first),
+        "cublas": _reference(_cublas_band, states, projection, weight, reached, torch.bfloat16),
     }
     for name, want in reference.items():
         errors = {path: (got[name].double() - want).abs().max().item() for path, got in results.items()}
@@ -62,11 +79,20 @@ def _check_against_fp64(batch, length, heads, d_rel, extent, seed, strided=False
 
 
 def check_mini_shape() -> None:
-    _check_against_fp64(1, 2048 + 3, **MINI, seed=0)
+    length = 2048 + 3
+    positions = torch.arange(length, device=DEV).unsqueeze(0)
+    first = _first_keys(positions, MINI["extent"] // 2, 1, length).contiguous()
+    _check_against_fp64(1, length, **MINI, first=first, seed=0)
 
 
-def check_strided_batch_at_small_extent() -> None:
-    _check_against_fp64(2, 131, heads=3, d_rel=4, extent=40, seed=1, strided=True)
+def check_strided_packed_batch_at_small_extent() -> None:
+    length = 131
+    row0 = torch.cat([torch.arange(n) for n in (70, 40, 21)])
+    position_ids = torch.stack([row0, torch.arange(length)]).to(DEV)
+    first = torch.cat(
+        [_first_keys(position_ids[:1], None, 1, length), _first_keys(position_ids[1:], 24, 1, length)]
+    ).contiguous()
+    _check_against_fp64(2, length, heads=3, d_rel=4, extent=40, first=first, seed=1, strided=True)
 
 
 def _time(fn) -> float:
@@ -85,12 +111,18 @@ def check_faster_than_cublas() -> None:
     states = torch.randn(
         1, length, MINI["heads"], MINI["d_rel"], device=DEV, dtype=torch.bfloat16, generator=generator
     )
-    states.requires_grad_()
     projection = torch.randn(MINI["d_rel"], MINI["extent"], device=DEV, dtype=torch.bfloat16, generator=generator)
     grad = torch.randn(1, MINI["heads"], length, band_layout(MINI["extent"]).row, device=DEV, dtype=torch.bfloat16)
+    first = torch.zeros(1, length, device=DEV, dtype=torch.int32)
+    leaf = states.detach().requires_grad_()
+
+    def kernel():
+        build_relative_band(states, projection)
+        relative_band_backward(grad, states, projection, first, True, False)
+
     times = {
-        name: _time(lambda build=build: build(states, projection).backward(grad))
-        for name, build in (("kernel", relative_band), ("cublas", _cublas_band))
+        "kernel": _time(kernel),
+        "cublas": _time(lambda: _cublas_band(leaf, projection).backward(grad)),
     }
     log(f"  16,384 tokens, fwd+bwd: kernel {times['kernel']:.2f} ms, cuBLAS {times['cublas']:.2f} ms")
     assert times["kernel"] < times["cublas"], "the band kernel is slower than the cuBLAS GEMM"
@@ -98,10 +130,11 @@ def check_faster_than_cublas() -> None:
 
 @gpu_test_main(exact_world_size=1, prefix="relative_band", partial_state=False)
 def run(ctx) -> dict:
-    warm_relative_band_kernels(torch.device(DEV), torch.bfloat16, **MINI)
     checks: dict[str, bool] = {}
     record_check(checks, "mini_against_fp64", check_mini_shape)
-    record_check(checks, "strided_batch_at_small_extent_against_fp64", check_strided_batch_at_small_extent)
+    record_check(
+        checks, "strided_packed_batch_at_small_extent_against_fp64", check_strided_packed_batch_at_small_extent
+    )
     record_check(checks, "faster_than_cublas", check_faster_than_cublas)
     return {"checks": checks}
 
