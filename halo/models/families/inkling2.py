@@ -15,6 +15,7 @@ import transformers.models.inkling2.modeling_inkling2 as inkling2_modeling
 import transformers.models.inkling2_loop.modeling_inkling2_loop as inkling2_loop_modeling
 
 from halo.kernels.attention_residual import attention_residual, warm_attention_residual_kernels
+from halo.kernels.grouped_mm import warm_grouped_mm_kernels
 from halo.kernels.head_norm import head_l2_clip, head_rms_norm, warm_head_norm_kernels
 from halo.kernels.message_gate import message_gate_inputs, message_gate_mix, warm_message_gate_kernels
 from halo.kernels.short_convolution import short_convolution, warm_short_convolution_kernels
@@ -519,6 +520,8 @@ _GATED_OUTPUT_PROJECTIONS = (
     inkling2_loop_modeling.Inkling2LoopGatedOutputProjection,
 )
 _SHORT_CONVOLUTIONS = (inkling2_modeling.Inkling2ShortConvolution, inkling2_loop_modeling.Inkling2LoopShortConvolution)
+# The stacked ``[experts, K, N]`` projections an expert layer runs through ``grouped_mm``.
+_EXPERT_WEIGHTS = ("gate_up_proj", "down_proj")
 _DYNAMIC_SHORT_CONVOLUTIONS = (
     inkling2_modeling.Inkling2DynamicShortConvolution,
     inkling2_loop_modeling.Inkling2LoopDynamicShortConvolution,
@@ -539,9 +542,9 @@ def _convolution_layouts(text_model: nn.Module) -> set[tuple]:
 
 
 def warm_inkling2_kernels(model: nn.Module) -> None:
-    """Compile the attention-residual, message-gate, head-norm, short-convolution and output-gate kernels each CUDA text
-    model of ``model`` runs, at its dtypes: the finished blocks and the projections' outputs at the embedding's dtype, the
-    partial block at it or in fp32. Rank-local, no collective."""
+    """Compile the attention-residual, message-gate, head-norm, short-convolution, output-gate and expert grouped-GEMM
+    kernels each CUDA text model of ``model`` runs, at its dtypes: the finished blocks and the projections' outputs at
+    the embedding's dtype, the partial block at it or in fp32. Rank-local, no collective."""
     for text_model in model.modules():
         if not isinstance(text_model, _TEXT_MODELS) or not text_model.embed_tokens.weight.is_cuda:
             continue
@@ -581,6 +584,14 @@ def warm_inkling2_kernels(model: nn.Module) -> None:
             warm_sigmoid_gate_kernels(device, block_dtype, logits_dtype)
         # The logits and the expert activation's softcaps both run on fp32.
         warm_softcap_kernels(text_model.embed_tokens.weight.device, torch.float32)
+        expert_weights = {
+            (weight.shape, weight.dtype, weight.device, weight.stride()): weight
+            for module in text_model.modules()
+            for name in _EXPERT_WEIGHTS
+            if isinstance(weight := getattr(module, name, None), torch.Tensor) and weight.dim() == 3 and weight.is_cuda
+        }
+        for weight in expert_weights.values():
+            warm_grouped_mm_kernels(weight)
 
 
 def apply_inkling2_patches() -> None:
