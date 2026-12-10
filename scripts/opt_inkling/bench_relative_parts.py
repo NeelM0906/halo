@@ -153,7 +153,7 @@ def _bench(seq: int, window: int | None) -> None:
     constants = band_kernel._launch_constants(HEADS, D_REL, EXTENT)
 
     def states_grad():
-        band_kernel._states_grad_kernel[(triton.cdiv(seq, band_kernel._BLOCK_Q), HEADS)](
+        band_kernel._states_grad_kernel[(band_kernel._row_programs(seq), HEADS)](
             grad_band, projection, first, grad_states, seq, *grad_states.stride()[:3], projection.stride(0),
             *grad_band.stride()[:2], **constants, num_warps=band_kernel._NUM_WARPS,
         )  # fmt: skip

@@ -1,9 +1,8 @@
 """The ``inkling2_relative_flex`` attention: Inkling 2's attention layers with the relative logits read per score,
-never as a ``[q_len, kv_len]`` plane, and causality, the sliding window, padding and packed documents taken from
-``position_ids`` and the padding mask. On CUDA in 16 bits they run the relative-attention kernel, which builds the
-logits from the relative states and the layer's projection; otherwise compiled FlexAttention on their compact
-``[batch, heads, q_len, rel_extent]`` size, the sinks applied from the softmax normalizer. A KV-cache decode step runs
-the eager attention."""
+never as a ``[q_len, kv_len]`` plane, causality, window, padding and packed documents taken from ``position_ids`` and
+the padding mask. On CUDA in 16 bits they run the relative-attention kernel, which builds the logits from the relative
+states and the layer's projection; otherwise compiled FlexAttention on their compact ``[batch, heads, q_len,
+rel_extent]`` size, the sinks applied from the softmax normalizer. A KV-cache decode step runs the eager attention."""
 
 from __future__ import annotations
 

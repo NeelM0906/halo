@@ -1,9 +1,8 @@
 """Causal attention with a query-conditioned relative-logits bias and a per-query sink, in Triton, CUDA only: Inkling 2's
 attention. Each query ``q`` reaches the keys from ``first[q]`` (its document start or sliding-window edge) to itself,
-and adds ``bias[q, q - k] = states[q] @ projection[:, q - k]`` to the score of key ``k`` for distances under the extent,
-none past it. The bias is built into a band in which one tile's entries form a strided rectangle, so the forward loads
-it as it loads a key tile and the backward stores its gradient in place, with no atomics: both directions are
-deterministic."""
+and adds ``bias[q, q - k] = states[q] @ projection[:, q - k]`` to key ``k``'s score under the extent, none past it.
+The bias is built into a band in which one tile's entries form a strided rectangle, so the forward loads it beside a
+key tile and the backward stores its gradient in place, with no atomics: both directions are deterministic."""
 
 from __future__ import annotations
 
@@ -14,7 +13,13 @@ import torch
 import triton
 import triton.language as tl
 
-from halo.kernels.relative_band import SUPPORTED_DTYPES, band_layout, build_relative_band, relative_band_backward
+from halo.kernels.relative_band import (
+    MAX_TILE_SPAN,
+    SUPPORTED_DTYPES,
+    band_layout,
+    build_relative_band,
+    relative_band_backward,
+)
 
 _LOG2E = 1.4426950408889634
 # Lengths and the strides that scale with them change per call, and the sinks' strides with the layout a caller hands
@@ -395,7 +400,8 @@ def _key_value_grads_kernel(
 ):
     """One key tile of one key/value head: dK and dV over its group's query heads, and the band's gradient, the score
     gradient of each (query, key) pair it holds, stored where the forward read the bias."""
-    tile = tl.num_programs(0) - 1 - tl.program_id(0)
+    # The first key tiles, which the most queries reach, launch first.
+    tile = tl.program_id(0)
     batch = tl.program_id(1) // KV_HEADS
     kv_head = tl.program_id(1) % KV_HEADS
     k0 = tile * BLOCK_K
@@ -641,9 +647,19 @@ def _band_aligned(band: torch.Tensor) -> bool:
     return band.stride(0) % 16 == 0 and band.stride(1) % 16 == 0
 
 
+def _require_band_reach(configs: KernelConfigs) -> None:
+    widest = max(config.queries + config.keys for config in configs)
+    if widest > MAX_TILE_SPAN:
+        raise ValueError(
+            f"a relative-attention tile spans {widest} query rows plus keys, past the band's MAX_TILE_SPAN of "
+            f"{MAX_TILE_SPAN}: its far-side band reads would leave the written columns. Shrink the tile."
+        )
+
+
 class _RelativeAttention(torch.autograd.Function):
     @staticmethod
     def forward(ctx, query, key, value, states, projection, sinks, first, valid, scale):
+        _require_band_reach(_CONFIGS)
         batch, heads, length, head_dim = query.shape
         kv_heads = key.shape[1]
         extent = projection.shape[1]
