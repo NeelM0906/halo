@@ -1,8 +1,8 @@
 """Time each launch of Inkling-2-Mini's relative attention apart on one GPU, at its full and sliding layers: the band
 kernel and its two backward reads, the attention forward, and the backward's preprocess, key/value-gradient and
-query-gradient kernels. Each attention kernel also runs with its extent cut to one distance,
-which skips nearly every band read and store, and FA3 runs the same causal or sliding shape as a floor. Prints one line
-per piece with its time and effective TFLOP/s or GB/s.
+query-gradient kernels. The forward also runs with its extent cut to one distance, which skips nearly every band
+read, the key/value gradients without the per-head split, and FA3 runs the same causal or sliding shape as a floor.
+Prints one line per piece with its time and effective TFLOP/s or GB/s.
 
     python scripts/opt_inkling/bench_relative_parts.py --seq 1024 --seq 4096 --seq 16384"""
 
@@ -75,22 +75,7 @@ class _Backward:
         self.dout = torch.randn_like(self.out)
         self.delta = torch.empty_like(self.lse)
         self.dsinks = torch.empty_like(sinks)
-        self.dq, self.dk, self.dv = torch.empty_like(query), torch.empty_like(key), torch.empty_like(value)
         self.dband = torch.empty_like(band)
-        self.bounds = kernel._query_bounds(first, kernel._CONFIGS.key_value_grads.keys)
-
-    def _shared(self, extent):
-        layout = band_kernel.band_layout(EXTENT)
-        return {
-            "GROUP": HEADS // KV_HEADS, "HEAD_DIM": HEAD_DIM, "EXTENT": extent, "ROW": layout.row,
-            "OFFSET": layout.offset, "HAS_VALID": False, "BAND_ALIGNED": kernel._band_aligned(self.band),
-        }  # fmt: skip
-
-    def _strides(self):
-        return (
-            *self.query.stride()[:3], *self.key.stride()[:3], *self.value.stride()[:3], *self.band.stride()[:2],
-            self.out.stride(0), self.out.stride(2), self.out.stride(1),
-        )  # fmt: skip
 
     def preprocess(self):
         length = self.query.shape[2]
@@ -101,23 +86,24 @@ class _Backward:
             HEADS=HEADS, HEAD_DIM=HEAD_DIM, BLOCK_Q=config.queries, num_warps=4,
         )  # fmt: skip
 
-    def key_value_grads(self, extent=EXTENT):
-        config = kernel._CONFIGS.key_value_grads
-        kernel._key_value_grads_kernel[(self.bounds.shape[1] // 2, KV_HEADS)](
-            self.query, self.key, self.value, self.band, self.first, self.first, self.bounds, self.dout, self.lse,
-            self.delta, self.dk, self.dv, self.dband, self.query.shape[2], HEAD_DIM**-0.5 * kernel._LOG2E,
-            *self._strides(), KV_HEADS=KV_HEADS, BLOCK_Q=config.queries, BLOCK_K=config.keys, **self._shared(extent),
-            num_warps=config.warps, num_stages=config.stages,
+    def key_value_grads(self):
+        kernel._key_value_grads(
+            self.query, self.key, self.value, self.band, self.first, None, self.dout, self.out, self.lse, self.delta,
+            self.dband, HEAD_DIM**-0.5, EXTENT,
         )  # fmt: skip
 
-    def query_grads(self, extent=EXTENT):
-        length = self.query.shape[2]
-        config = kernel._CONFIGS.query_grads
-        kernel._query_grads_kernel[(triton.cdiv(length, config.queries), HEADS)](
-            self.query, self.key, self.value, self.band, self.first, self.first, self.dout, self.lse, self.delta,
-            self.dq, length, HEAD_DIM**-0.5 * kernel._LOG2E, *self._strides(),
-            HEADS=HEADS, BLOCK_Q=config.queries, BLOCK_K=config.keys, **self._shared(extent),
-            num_warps=config.warps, num_stages=config.stages,
+    def key_value_grads_unsplit(self):
+        split = kernel._KEY_VALUE_SPLIT_WAVES
+        kernel._KEY_VALUE_SPLIT_WAVES = 0
+        try:
+            self.key_value_grads()
+        finally:
+            kernel._KEY_VALUE_SPLIT_WAVES = split
+
+    def query_grads(self):
+        kernel._query_grads(
+            self.query, self.key, self.value, self.band, self.first, None, self.dout, self.out, self.lse, self.delta,
+            HEAD_DIM**-0.5, EXTENT,
         )  # fmt: skip
 
 
@@ -171,10 +157,8 @@ def _bench(seq: int, window: int | None) -> None:
     _report(seq, kind, "backward: preprocess", _time(backward.preprocess))
     kv_flops, q_flops = 8 * pairs * HEAD_DIM, 6 * pairs * HEAD_DIM
     _report(seq, kind, "backward: key/value grads", _time(backward.key_value_grads), flops=kv_flops)
-    _report(seq, kind, "backward: key/value grads, extent 1",
-            _time(lambda: backward.key_value_grads(1)), flops=kv_flops)  # fmt: skip
+    _report(seq, kind, "backward: key/value grads, unsplit", _time(backward.key_value_grads_unsplit), flops=kv_flops)
     _report(seq, kind, "backward: query grads", _time(backward.query_grads), flops=q_flops)
-    _report(seq, kind, "backward: query grads, extent 1", _time(lambda: backward.query_grads(1)), flops=q_flops)
     fa3 = _fa3()
     if fa3 is None:
         print(f"seq {seq:>6} {kind:<7} FA3 not importable", flush=True)

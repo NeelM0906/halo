@@ -2,14 +2,17 @@
 """The relative-attention kernel (``halo/kernels/relative_attention.py``): its bf16 output and the gradients of the
 query, key, value, relative states, projection and sinks are no further from an fp64 eager attention than the same
 eager attention in bf16 is, on one call at Inkling-2-Mini's head shape (full and sliding, 2,048 tokens past the 1,024
-extent) and on a batch of two short rows, one of three packed documents under a sliding window and one left-padded, at
-a small extent whose tiles straddle it; its backward is bitwise repeatable; and at 4,096 tokens it runs forward and
+extent, with the key/value gradients split per query head and not, and on query, key and value sliced out of one fused
+projection) and on a batch of two short rows, one of three packed documents under a sliding window and one left-padded,
+at a small extent whose tiles straddle it; its backward is bitwise repeatable; and at 4,096 tokens it runs forward and
 backward faster than ``inkling2_relative_flex``'s FlexAttention call."""
 
+import contextlib
 import time
 
 import torch
 
+from halo.kernels import relative_attention as attention_kernel
 from halo.kernels.relative_attention import relative_attention, warm_relative_attention_kernels
 from halo.models.attention.inkling2_relative_flex import (
     _compiled_flex,
@@ -68,15 +71,22 @@ def _inputs(batch, heads, kv_heads, head_dim, d_rel, extent, length, seed):
     return inputs
 
 
-def _as_call(inputs: dict, dtype: torch.dtype) -> tuple[dict, dict]:
+def _as_call(inputs: dict, dtype: torch.dtype, fused: bool = False) -> tuple[dict, dict]:
+    """Fused, query, key and value are slices of one ``[batch, length, heads + 2 * kv_heads, head_dim]`` tensor, as a
+    fused projection hands them over: views whose gradients cannot share their strides."""
     leaves = {name: tensor.to(dtype).detach().requires_grad_() for name, tensor in inputs.items()}
     call = {name: leaves[name].transpose(1, 2) for name in ("query", "key", "value", "sinks")}
+    if fused:
+        names = ("query", "key", "value")
+        packed = torch.cat([leaves[name] for name in names], dim=2)
+        slices = packed.split([leaves[name].shape[2] for name in names], dim=2)
+        call.update({name: piece.transpose(1, 2) for name, piece in zip(names, slices, strict=True)})
     call["sinks"] = call["sinks"].unsqueeze(-1)
     return leaves, {**call, "states": leaves["states"], "projection": leaves["projection"]}
 
 
-def _output_and_gradients(attention, inputs, dtype, first, valid, rows) -> dict[str, torch.Tensor]:
-    leaves, call = _as_call(inputs, dtype)
+def _output_and_gradients(attention, inputs, dtype, first, valid, rows, fused=False) -> dict[str, torch.Tensor]:
+    leaves, call = _as_call(inputs, dtype, fused)
     out = attention(**call, first=first, valid=valid)
     (out.double().square() * rows[:, :, None, None]).mean().backward()
     return {
@@ -85,7 +95,9 @@ def _output_and_gradients(attention, inputs, dtype, first, valid, rows) -> dict[
     }
 
 
-def _check_against_fp64(batch, heads, kv_heads, head_dim, d_rel, extent, length, first, valid, seed) -> None:
+def _check_against_fp64(
+    batch, heads, kv_heads, head_dim, d_rel, extent, length, first, valid, seed, fused=False
+) -> None:
     inputs = _inputs(batch, heads, kv_heads, head_dim, d_rel, extent, length, seed)
     # A padded query's output is never read; its row is left out of the loss.
     rows = torch.ones(batch, length, device=DEV, dtype=torch.float64) if valid is None else valid.double()
@@ -93,7 +105,7 @@ def _check_against_fp64(batch, heads, kv_heads, head_dim, d_rel, extent, length,
     assert all(torch.isfinite(t).all() for t in reference.values()), "premise: a finite reference"
     errors = {}
     for label, attention in (("eager", _eager), ("kernel", _kernel)):
-        got = _output_and_gradients(attention, inputs, torch.bfloat16, first, valid, rows)
+        got = _output_and_gradients(attention, inputs, torch.bfloat16, first, valid, rows, fused)
         errors[label] = {n: ((got[n] - reference[n]).norm() / reference[n].norm()).item() for n in reference}
     for name in reference:
         log(f"    bf16 vs fp64, {name}: eager {errors['eager'][name]:.2e}, kernel {errors['kernel'][name]:.2e}")
@@ -104,11 +116,26 @@ def _check_against_fp64(batch, heads, kv_heads, head_dim, d_rel, extent, length,
         )
 
 
-def check_mini_shape(window: int | None) -> None:
+@contextlib.contextmanager
+def _key_value_split(split: bool):
+    """Every key/value-gradient grid splits per query head, or none does."""
+    waves = attention_kernel._KEY_VALUE_SPLIT_WAVES
+    attention_kernel._KEY_VALUE_SPLIT_WAVES = 10**9 if split else 0
+    try:
+        yield
+    finally:
+        attention_kernel._KEY_VALUE_SPLIT_WAVES = waves
+
+
+def check_mini_shape(window: int | None, split: bool, fused: bool = False) -> None:
     length = 2048
     positions = torch.arange(length, device=DEV).unsqueeze(0)
     first = _first_keys(positions, window, 1, length).contiguous()
-    _check_against_fp64(1, **MINI, length=length, first=first, valid=None, seed=1)
+    group, tiles = MINI["heads"] // MINI["kv_heads"], length // attention_kernel._CONFIGS.key_value_grads.keys
+    with _key_value_split(split):
+        members = attention_kernel._key_value_members(1, MINI["kv_heads"], group, tiles, torch.device(DEV))
+        assert members == (1 if split else group), f"premise: the key/value grid covers {members} heads a program"
+        _check_against_fp64(1, **MINI, length=length, first=first, valid=None, seed=1, fused=fused)
 
 
 def check_packed_and_padded_rows() -> None:
@@ -174,8 +201,16 @@ def check_faster_than_flex() -> None:
 def run(ctx) -> dict:
     warm_relative_attention_kernels(torch.device(DEV), torch.bfloat16, **MINI)
     checks: dict[str, bool] = {}
-    record_check(checks, "mini_full_against_fp64", lambda: check_mini_shape(None))
-    record_check(checks, "mini_sliding_against_fp64", lambda: check_mini_shape(MINI["extent"]))
+    record_check(checks, "mini_full_against_fp64", lambda: check_mini_shape(None, split=False))
+    record_check(checks, "mini_full_split_against_fp64", lambda: check_mini_shape(None, split=True))
+    record_check(checks, "mini_sliding_against_fp64", lambda: check_mini_shape(MINI["extent"], split=False))
+    record_check(checks, "mini_sliding_split_against_fp64", lambda: check_mini_shape(MINI["extent"], split=True))
+    for split in (False, True):
+        record_check(
+            checks,
+            f"mini_fused_projection{'_split' if split else ''}_against_fp64",
+            lambda split=split: check_mini_shape(None, split=split, fused=True),
+        )
     record_check(checks, "packed_and_padded_rows_against_fp64", check_packed_and_padded_rows)
     record_check(checks, "backward_repeatable", check_backward_repeatable)
     record_check(checks, "faster_than_flex", check_faster_than_flex)

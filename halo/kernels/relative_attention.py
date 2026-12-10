@@ -6,6 +6,7 @@ key tile and the backward stores its gradient in place, with no atomics: both di
 
 from __future__ import annotations
 
+import functools
 import itertools
 from typing import NamedTuple
 
@@ -35,6 +36,9 @@ _RUNTIME_ARGUMENTS = [
     "stride_sh",
     "stride_sl",
     "stride_ob",
+    "stride_dqb",
+    "stride_dkb",
+    "stride_dvb",
 ]
 
 
@@ -56,6 +60,9 @@ _CONFIGS = KernelConfigs(
     key_value_grads=LaunchConfig(queries=32, keys=64, warps=4, stages=2),
     query_grads=LaunchConfig(queries=128, keys=64, warps=8, stages=3),
 )
+# A key/value-gradient grid of fewer programs than this many per SM splits each group into one program per query head.
+# At one wave a 1,024-token row splits; a 2,048-token sliding layer runs slower split.
+_KEY_VALUE_SPLIT_WAVES = 1
 
 
 @triton.jit
@@ -387,8 +394,15 @@ def _key_value_grads_kernel(
     stride_ob,
     stride_oh,
     stride_ol,
+    stride_dkb,
+    stride_dkh,
+    stride_dkl,
+    stride_dvb,
+    stride_dvh,
+    stride_dvl,
     KV_HEADS: tl.constexpr,
     GROUP: tl.constexpr,
+    MEMBERS: tl.constexpr,
     HEAD_DIM: tl.constexpr,
     EXTENT: tl.constexpr,
     ROW: tl.constexpr,
@@ -398,12 +412,14 @@ def _key_value_grads_kernel(
     BLOCK_Q: tl.constexpr,
     BLOCK_K: tl.constexpr,
 ):
-    """One key tile of one key/value head: dK and dV over its group's query heads, and the band's gradient, the score
-    gradient of each (query, key) pair it holds, stored where the forward read the bias."""
+    """One key tile of one key/value head over ``MEMBERS`` of its group's query heads: their share of dK and dV, stored
+    in output slot ``kv_head * GROUP // MEMBERS + part``, and the band's gradient, the score gradient of each (query,
+    key) pair it holds, stored where the forward read the bias."""
     # The first key tiles, which the most queries reach, launch first.
     tile = tl.program_id(0)
-    batch = tl.program_id(1) // KV_HEADS
-    kv_head = tl.program_id(1) % KV_HEADS
+    batch = tl.program_id(1) // (KV_HEADS * (GROUP // MEMBERS))
+    slot = tl.program_id(1) % (KV_HEADS * (GROUP // MEMBERS))
+    kv_head = slot // (GROUP // MEMBERS)
     k0 = tile * BLOCK_K
     cols = k0 + tl.arange(0, BLOCK_K)
     dims = tl.arange(0, HEAD_DIM)
@@ -429,8 +445,8 @@ def _key_value_grads_kernel(
     near_end = tl.minimum(tl.maximum(tl.cdiv(k0 + BLOCK_K - 1 + EXTENT, BLOCK_Q) * BLOCK_Q, diagonal_end), q_end)
     cut = tl.minimum(tl.maximum(tl.load(bounds + tile) // BLOCK_Q * BLOCK_Q, diagonal_end), q_end)
     first_base = batch * length
-    for member in range(GROUP):
-        head = kv_head * GROUP + member
+    for member in range(MEMBERS):
+        head = slot * MEMBERS + member
         stats_base = (batch * KV_HEADS * GROUP + head) * length
         q_base = Q + tl.multiple_of(batch * stride_qb + head * stride_qh, 8)
         o_base = tl.multiple_of(batch * stride_ob + head * stride_oh, 8)
@@ -461,9 +477,9 @@ def _key_value_grads_kernel(
             BLOCK_Q, False, True, HAS_VALID,
         )  # fmt: skip
     scale = scale_log2 * 0.6931471805599453
-    offsets = tl.multiple_of(batch * stride_kb + kv_head * stride_kh, 8) + cols[:, None] * stride_kl + dims[None, :]
+    offsets = tl.multiple_of(batch * stride_dkb + slot * stride_dkh, 8) + cols[:, None] * stride_dkl + dims[None, :]
     tl.store(DK + offsets, (dk * scale).to(DK.dtype.element_ty), mask=col_ok[:, None])
-    offsets = tl.multiple_of(batch * stride_vb + kv_head * stride_vh, 8) + cols[:, None] * stride_vl + dims[None, :]
+    offsets = tl.multiple_of(batch * stride_dvb + slot * stride_dvh, 8) + cols[:, None] * stride_dvl + dims[None, :]
     tl.store(DV + offsets, dv.to(DV.dtype.element_ty), mask=col_ok[:, None])
 
 
@@ -542,6 +558,9 @@ def _query_grads_kernel(
     stride_ob,
     stride_oh,
     stride_ol,
+    stride_dqb,
+    stride_dqh,
+    stride_dql,
     HEADS: tl.constexpr,
     GROUP: tl.constexpr,
     HEAD_DIM: tl.constexpr,
@@ -597,7 +616,8 @@ def _query_grads_kernel(
         dq, q, dout, lse2, delta, k_base, v_base, BAND, band_base, VALID, first_base, rows, row_ok, first, dims,
         diagonal, k_end, length, scale_log2, stride_kl, stride_vl, ROW, BLOCK_K, True, True, HAS_VALID,
     )  # fmt: skip
-    tl.store(DQ + q_offsets, (dq * scale_log2 * 0.6931471805599453).to(DQ.dtype.element_ty), mask=row_ok[:, None])
+    dq_offsets = tl.multiple_of(batch * stride_dqb + head * stride_dqh, 8) + rows[:, None] * stride_dql + dims[None, :]
+    tl.store(DQ + dq_offsets, (dq * scale_log2 * 0.6931471805599453).to(DQ.dtype.element_ty), mask=row_ok[:, None])
 
 
 def _require_inputs(query, key, value, states, projection, sinks, first, valid) -> None:
@@ -643,6 +663,76 @@ def _query_bounds(first: torch.Tensor, block_keys: int) -> torch.Tensor:
     return torch.searchsorted(first, keys, right=True, out_int32=True)
 
 
+@functools.cache
+def _multiprocessors(device: torch.device) -> int:
+    return torch.cuda.get_device_properties(device).multi_processor_count
+
+
+def _key_value_members(batch: int, kv_heads: int, group: int, tiles: int, device: torch.device) -> int:
+    """Query heads one key/value-gradient program covers: its whole group, or one when a program per group would leave
+    the SMs underfilled. Split, each head's dK and dV go to an fp32 partial that the group then sums."""
+    if batch * kv_heads * tiles >= _KEY_VALUE_SPLIT_WAVES * _multiprocessors(device):
+        return group
+    return 1
+
+
+def _backward_launch(query, key, value, band, out, extent, has_valid) -> tuple[tuple[int, ...], dict[str, int]]:
+    """The input strides and constants both gradient kernels take."""
+    layout = band_layout(extent)
+    strides = (
+        *query.stride()[:3], *key.stride()[:3], *value.stride()[:3], *band.stride()[:2],
+        out.stride(0), out.stride(2), out.stride(1),
+    )  # fmt: skip
+    constants = {
+        "GROUP": query.shape[1] // key.shape[1], "HEAD_DIM": query.shape[3], "EXTENT": extent, "ROW": layout.row,
+        "OFFSET": layout.offset, "HAS_VALID": has_valid, "BAND_ALIGNED": _band_aligned(band),
+    }  # fmt: skip
+    return strides, constants
+
+
+def _key_value_grads(query, key, value, band, first, valid, dout, out, lse, delta, dband, scale, extent):
+    """dK and dV, and every reached pair's score gradient stored in ``dband``."""
+    batch, heads, length, head_dim = query.shape
+    kv_heads = key.shape[1]
+    group = heads // kv_heads
+    config = _CONFIGS.key_value_grads
+    bounds = _query_bounds(first, config.keys)
+    tiles = bounds.shape[1] // 2
+    members = _key_value_members(batch, kv_heads, group, tiles, query.device)
+    dkey, dvalue = torch.empty_like(key), torch.empty_like(value)
+    if members == group:
+        grad_key, grad_value = dkey, dvalue
+    else:
+        grad_key, grad_value = (
+            torch.empty(batch, heads, length, head_dim, device=query.device, dtype=torch.float32) for _ in range(2)
+        )
+    strides, constants = _backward_launch(query, key, value, band, out, extent, valid is not None)
+    _key_value_grads_kernel[(tiles, batch * kv_heads * (group // members))](
+        query, key, value, band, first, first if valid is None else valid, bounds, dout, lse, delta, grad_key,
+        grad_value, dband, length, scale * _LOG2E, *strides, *grad_key.stride()[:3], *grad_value.stride()[:3],
+        KV_HEADS=kv_heads, MEMBERS=members, BLOCK_Q=config.queries, BLOCK_K=config.keys, **constants,
+        num_warps=config.warps, num_stages=config.stages,
+    )  # fmt: skip
+    if members != group:
+        dkey.copy_(grad_key.view(batch, kv_heads, group, length, head_dim).sum(2))
+        dvalue.copy_(grad_value.view(batch, kv_heads, group, length, head_dim).sum(2))
+    return dkey, dvalue
+
+
+def _query_grads(query, key, value, band, first, valid, dout, out, lse, delta, scale, extent):
+    batch, heads, length, _ = query.shape
+    config = _CONFIGS.query_grads
+    dquery = torch.empty_like(query)
+    strides, constants = _backward_launch(query, key, value, band, out, extent, valid is not None)
+    _query_grads_kernel[(triton.cdiv(length, config.queries), batch * heads)](
+        query, key, value, band, first, first if valid is None else valid, dout, lse, delta, dquery,
+        length, scale * _LOG2E, *strides, *dquery.stride()[:3],
+        HEADS=heads, BLOCK_Q=config.queries, BLOCK_K=config.keys, **constants,
+        num_warps=config.warps, num_stages=config.stages,
+    )  # fmt: skip
+    return dquery
+
+
 def _band_aligned(band: torch.Tensor) -> bool:
     return band.stride(0) % 16 == 0 and band.stride(1) % 16 == 0
 
@@ -686,9 +776,7 @@ class _RelativeAttention(torch.autograd.Function):
     def backward(ctx, dout):
         query, key, value, states, projection, band, sinks, first, valid, out, lse = ctx.saved_tensors
         batch, heads, length, head_dim = query.shape
-        kv_heads = key.shape[1]
         extent = projection.shape[1]
-        layout = band_layout(extent)
         dout = dout.contiguous()
         delta = torch.empty_like(lse)
         dsinks = torch.empty_like(sinks)
@@ -698,32 +786,12 @@ class _RelativeAttention(torch.autograd.Function):
             out.stride(0), out.stride(2), out.stride(1), *sinks.stride()[:3],
             HEADS=heads, HEAD_DIM=head_dim, BLOCK_Q=config.queries, num_warps=4,
         )  # fmt: skip
-        dquery, dkey, dvalue = torch.empty_like(query), torch.empty_like(key), torch.empty_like(value)
         # The key/value kernel writes every pair a query reaches, all the band's backward reads.
         dband = torch.empty_like(band)
-        valid_or_first = first if valid is None else valid
-        shared = {
-            "GROUP": heads // kv_heads, "HEAD_DIM": head_dim, "EXTENT": extent, "ROW": layout.row,
-            "OFFSET": layout.offset, "HAS_VALID": valid is not None, "BAND_ALIGNED": _band_aligned(band),
-        }  # fmt: skip
-        strides = (
-            *query.stride()[:3], *key.stride()[:3], *value.stride()[:3], *band.stride()[:2],
-            out.stride(0), out.stride(2), out.stride(1),
-        )  # fmt: skip
-        kv_config = _CONFIGS.key_value_grads
-        query_bounds = _query_bounds(first, kv_config.keys)
-        _key_value_grads_kernel[(query_bounds.shape[1] // 2, batch * kv_heads)](
-            query, key, value, band, first, valid_or_first, query_bounds, dout, lse, delta, dkey, dvalue, dband,
-            length, ctx.scale * _LOG2E, *strides,
-            KV_HEADS=kv_heads, BLOCK_Q=kv_config.queries, BLOCK_K=kv_config.keys, **shared,
-            num_warps=kv_config.warps, num_stages=kv_config.stages,
-        )  # fmt: skip
-        _query_grads_kernel[(triton.cdiv(length, config.queries), batch * heads)](
-            query, key, value, band, first, valid_or_first, dout, lse, delta, dquery,
-            length, ctx.scale * _LOG2E, *strides,
-            HEADS=heads, BLOCK_Q=config.queries, BLOCK_K=config.keys, **shared,
-            num_warps=config.warps, num_stages=config.stages,
-        )  # fmt: skip
+        dkey, dvalue = _key_value_grads(
+            query, key, value, band, first, valid, dout, out, lse, delta, dband, ctx.scale, extent
+        )
+        dquery = _query_grads(query, key, value, band, first, valid, dout, out, lse, delta, ctx.scale, extent)
         dstates, dprojection = relative_band_backward(
             dband, states, projection, first, ctx.needs_input_grad[3], ctx.needs_input_grad[4]
         )
@@ -755,16 +823,20 @@ def warm_relative_attention_kernels(
     device: torch.device, dtype: torch.dtype, heads: int, kv_heads: int, head_dim: int, d_rel: int, extent: int
 ) -> None:
     """Compile the band, forward and backward kernels at these shapes and dtype, with and without a padding mask, on
-    lengths whose band head strides are and are not multiples of 16."""
-    base = 2 * _CONFIGS.key_value_grads.keys
-    for length, with_valid in itertools.product((base, base + 3), (False, True)):
-        tensors = [
-            torch.zeros(1, count, length, head_dim, device=device, dtype=dtype, requires_grad=True)
-            for count in (heads, kv_heads, kv_heads)
-        ]
-        states = torch.zeros(1, length, heads, d_rel, device=device, dtype=dtype, requires_grad=True)
-        projection = torch.zeros(d_rel, extent, device=device, dtype=dtype)
-        sinks = torch.zeros(1, heads, length, 1, device=device, dtype=dtype, requires_grad=True)
-        first = torch.zeros(1, length, device=device, dtype=torch.int32)
-        valid = torch.ones(1, length, device=device, dtype=torch.int32) if with_valid else None
-        relative_attention(*tensors, states, projection, sinks, first, valid, head_dim**-0.5).sum().backward()
+    lengths whose band head strides are and are not multiples of 16, and on batches whose key/value-gradient grids
+    split a group per query head and do not."""
+    keys = _CONFIGS.key_value_grads.keys
+    for length, with_valid in itertools.product((2 * keys, 2 * keys + 3), (False, True)):
+        filled = _KEY_VALUE_SPLIT_WAVES * _multiprocessors(device)
+        for batch in (1, triton.cdiv(filled, kv_heads * triton.cdiv(length, keys))):
+            tensors = [
+                torch.zeros(batch, count, length, head_dim, device=device, dtype=dtype, requires_grad=True)
+                for count in (heads, kv_heads, kv_heads)
+            ]
+            states = torch.zeros(batch, length, heads, d_rel, device=device, dtype=dtype, requires_grad=True)
+            projection = torch.zeros(d_rel, extent, device=device, dtype=dtype)
+            sinks = torch.zeros(batch, heads, length, 1, device=device, dtype=dtype, requires_grad=True)
+            first = torch.zeros(batch, length, device=device, dtype=torch.int32)
+            valid = torch.ones(batch, length, device=device, dtype=torch.int32) if with_valid else None
+            out = relative_attention(*tensors, states, projection, sinks, first, valid, head_dim**-0.5)
+            out.sum().backward()
