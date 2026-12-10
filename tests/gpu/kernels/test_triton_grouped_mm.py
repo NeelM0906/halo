@@ -201,9 +201,7 @@ def run(ctx) -> dict:
     log(f"Triton grouped GEMM tests on {torch.cuda.get_device_name()}")
     checks: dict[str, bool] = {}
     record_check(checks, "forward_and_input_gradients_match_fp64", test_forward_and_input_gradients_match_fp64)
-    record_check(
-        checks, "tma_forward_and_input_gradients_match_fp64", test_tma_forward_and_input_gradients_match_fp64
-    )
+    record_check(checks, "tma_forward_and_input_gradients_match_fp64", test_tma_forward_and_input_gradients_match_fp64)
     record_check(
         checks,
         "tma_takes_only_input_gradients_past_the_forward_cap",
