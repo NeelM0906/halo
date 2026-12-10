@@ -2,14 +2,15 @@
 """The relative-logits band (``halo/kernels/relative_band.py``): its bf16 band, and the states and projection gradients
 its backward takes from a band gradient whose entries no query reaches hold NaN, are no further from an fp64 reference
 than cuBLAS's bf16 ``states @ padded profiles`` is, at Inkling-2-Mini's shape past a tile edge under a sliding window
-and on a two-row batch of strided states at a small extent and ``d_rel`` with packed documents; every column outside
-the extent is exactly zero; and at 16,384 tokens it runs forward and backward faster than that GEMM."""
+and on a two-row batch of strided states at a small extent and ``d_rel`` with packed documents, over every column an
+attention tile of ``MAX_TILE_SPAN`` reads, those past the extent exactly zero; and at 16,384 tokens it runs forward and
+backward faster than that GEMM."""
 
 import time
 
 import torch
 
-from halo.kernels.relative_band import band_layout, build_relative_band, relative_band_backward
+from halo.kernels.relative_band import MAX_TILE_SPAN, band_layout, build_relative_band, relative_band_backward
 from halo.models.attention.inkling2_relative_flex import _first_keys
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.rank_log import log
@@ -53,6 +54,7 @@ def _reference(build, states, projection, weight, reached, dtype) -> dict[str, t
 def _kernel(states, projection, weight, reached, first) -> dict[str, torch.Tensor]:
     states, projection = states.to(torch.bfloat16), projection.to(torch.bfloat16)
     band = build_relative_band(states, projection)
+    assert band.is_contiguous()
     grad_band = weight.to(torch.bfloat16).masked_fill(~reached, float("nan"))
     grad_states, grad_projection = relative_band_backward(grad_band, states, projection, first, True, True)
     return {"band": band, "states": grad_states, "projection": grad_projection}
@@ -66,16 +68,17 @@ def _check_against_fp64(batch, length, heads, d_rel, extent, first, seed, stride
         "kernel": _kernel(states, projection, weight, reached, first),
         "cublas": _reference(_cublas_band, states, projection, weight, reached, torch.bfloat16),
     }
+    # The columns a tile reads: the far ones down to the widest tile's reach, the negative distances masked.
+    layout = band_layout(extent)
+    read = slice(layout.offset - extent - MAX_TILE_SPAN + 3, layout.offset + 1)
+    for outputs in (reference, *results.values()):
+        outputs["band"] = outputs["band"][..., read]
     for name, want in reference.items():
         errors = {path: (got[name].double() - want).abs().max().item() for path, got in results.items()}
         log(f"  {name}: kernel {errors['kernel']:.3e}, cuBLAS bf16 {errors['cublas']:.3e}")
         assert errors["kernel"] <= 1.25 * errors["cublas"] + 1e-6, f"{name}: {errors}"
-    layout = band_layout(extent)
-    band = results["kernel"]["band"]
-    outside = torch.ones(layout.row, dtype=torch.bool, device=DEV)
-    outside[layout.offset - extent + 1 : layout.offset + 1] = False
-    assert torch.count_nonzero(band[..., outside]) == 0, "a column outside the extent is not zero"
-    assert band.is_contiguous()
+    past_extent = results["kernel"]["band"][..., : read.stop - extent - read.start]
+    assert torch.count_nonzero(past_extent) == 0, "a column past the extent is not zero"
 
 
 def check_mini_shape() -> None:

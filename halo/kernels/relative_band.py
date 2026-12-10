@@ -1,7 +1,8 @@
 """Inkling 2's relative logits in the band layout the relative-attention kernel reads, in Triton, CUDA only: row ``q``
 of head ``h`` holds ``states[q, h] @ projection[:, d]`` at column ``offset - d`` for each distance ``d`` under the
-extent, zero elsewhere. The band's row stride is odd, which sends a cuBLAS GEMM writing it to its unaligned kernels;
-this one writes it near memory bandwidth, and the backward reads only the pairs some query reaches."""
+extent. The band's row stride is odd, so row ``q`` starts ``q`` elements (mod 8) past an aligned address: each program
+here takes the rows of one residue mod 8, whose shared shift lets them store and load 16-byte vectors near memory
+bandwidth. The backward reads only the pairs some query reaches."""
 
 from __future__ import annotations
 
@@ -12,9 +13,13 @@ import triton
 import triton.language as tl
 
 SUPPORTED_DTYPES = (torch.bfloat16, torch.float16)
-# The band's margin on each side of the extent, at least the widest attention tile's rows plus keys.
+# The band's margin on each side of the extent.
 _BAND_SLACK = 256
-# A forward tile: query rows by band columns. The backward walks one row tile across the extent's columns.
+# Elements per 16-byte vector.
+_ALIGN = 8
+# The widest query rows plus keys an attention tile may span: its far-side band reads stay on written columns.
+MAX_TILE_SPAN = _BAND_SLACK - _ALIGN + 1
+# A forward tile: query rows of one residue by band columns. The backward walks one row tile across the extent.
 _BLOCK_Q = 64
 _BLOCK_C = 128
 _NUM_WARPS = 4
@@ -24,8 +29,10 @@ _RUNTIME_ARGUMENTS = ["length", "stride_sb", "stride_bb", "stride_bh"]
 
 
 class BandLayout(NamedTuple):
-    """Row ``q`` of the band holds ``bias[q, d]`` at column ``offset - d``; every other column is zero. ``row - 1`` and
-    ``offset`` are multiples of 16, so a tile's entries start 16-byte aligned on every row."""
+    """Row ``q`` of the band holds ``bias[q, d]`` at column ``offset - d``. The columns from ``_ALIGN`` to ``offset``
+    are written, zero outside the extent: past ``offset`` the distance is negative, which the attention masks, and
+    below ``_ALIGN`` no tile of at most ``MAX_TILE_SPAN`` reaches. ``row - 1`` and ``offset`` are multiples of 16, so
+    a tile's entries start 16-byte aligned on every row."""
 
     row: int
     offset: int
@@ -34,6 +41,14 @@ class BandLayout(NamedTuple):
 def band_layout(extent: int) -> BandLayout:
     offset = triton.cdiv(extent - 1 + _BAND_SLACK, 16) * 16
     return BandLayout(row=triton.cdiv(offset + _BAND_SLACK, 16) * 16 + 1, offset=offset)
+
+
+@triton.jit
+def _residue_rows(program, BLOCK_Q: tl.constexpr, ALIGN: tl.constexpr):
+    """One program's rows, ``BLOCK_Q`` of one residue mod ``ALIGN``, and that residue."""
+    residue = program % ALIGN
+    rows = (program // ALIGN) * (BLOCK_Q * ALIGN) + tl.arange(0, BLOCK_Q) * ALIGN + residue
+    return rows, residue
 
 
 @triton.jit(do_not_specialize=_RUNTIME_ARGUMENTS)
@@ -53,18 +68,23 @@ def _band_kernel(
     EXTENT: tl.constexpr,
     ROW: tl.constexpr,
     OFFSET: tl.constexpr,
+    WRITTEN_END: tl.constexpr,
     BLOCK_D: tl.constexpr,
     BLOCK_Q: tl.constexpr,
     BLOCK_C: tl.constexpr,
+    ALIGN: tl.constexpr,
 ):
+    """Stores each row's aligned span ``[ALIGN, WRITTEN_END)``, columns ``ALIGN - shift`` to ``offset`` at least."""
     batch = tl.program_id(2) // HEADS
     head = tl.program_id(2) % HEADS
-    rows = tl.program_id(0) * BLOCK_Q + tl.arange(0, BLOCK_Q)
-    cols = tl.program_id(1) * BLOCK_C + tl.arange(0, BLOCK_C)
-    dims = tl.arange(0, BLOCK_D)
+    rows, residue = _residue_rows(tl.program_id(0), BLOCK_Q, ALIGN)
     row_ok = rows < length
+    base = batch.to(tl.int64) * stride_bb + head.to(tl.int64) * stride_bh
+    shift = (base + residue * ROW) % ALIGN
+    aligned = tl.program_id(1) * BLOCK_C + tl.arange(0, BLOCK_C)
+    distance = OFFSET - (aligned - shift)
+    dims = tl.arange(0, BLOCK_D)
     dim_ok = dims < D_REL
-    distance = OFFSET - cols
     states = tl.load(
         S + batch.to(tl.int64) * stride_sb + head * stride_sh + rows[:, None] * stride_sl + dims[None, :],
         mask=row_ok[:, None] & dim_ok[None, :],
@@ -76,11 +96,11 @@ def _band_kernel(
         other=0.0,
     )
     logits = tl.dot(states, profiles)
-    base = batch.to(tl.int64) * stride_bb + head.to(tl.int64) * stride_bh
+    row_starts = tl.multiple_of(base + rows.to(tl.int64) * ROW - shift, ALIGN)
     tl.store(
-        BAND + base + rows[:, None].to(tl.int64) * ROW + cols[None, :],
+        BAND + row_starts[:, None] + aligned[None, :],
         logits.to(BAND.dtype.element_ty),
-        mask=row_ok[:, None] & (cols < ROW)[None, :],
+        mask=row_ok[:, None] & ((aligned >= ALIGN) & (aligned < WRITTEN_END))[None, :],
     )
 
 
@@ -105,25 +125,31 @@ def _states_grad_kernel(
     BLOCK_D: tl.constexpr,
     BLOCK_Q: tl.constexpr,
     BLOCK_C: tl.constexpr,
+    ALIGN: tl.constexpr,
 ):
     """``dstates[q, h] = sum_d dband[h, q, offset - d] * projection[:, d]`` over the distances ``q`` reaches, ``d`` at
-    most ``q - first[q]`` and under the extent, accumulated in fp32."""
+    most ``q - first[q]`` and under the extent, accumulated in fp32. The aligned loads take whole vectors, and the
+    entries no query reaches are dropped after the load."""
     batch = tl.program_id(1) // HEADS
     head = tl.program_id(1) % HEADS
-    rows = tl.program_id(0) * BLOCK_Q + tl.arange(0, BLOCK_Q)
-    dims = tl.arange(0, BLOCK_D)
+    rows, residue = _residue_rows(tl.program_id(0), BLOCK_Q, ALIGN)
     row_ok = rows < length
+    dims = tl.arange(0, BLOCK_D)
     dim_ok = dims < D_REL
     reach = rows - tl.load(FIRST + batch * length + rows, mask=row_ok, other=0)
-    grad_rows = G + batch.to(tl.int64) * stride_bb + head.to(tl.int64) * stride_bh + rows[:, None].to(tl.int64) * ROW
+    base = batch.to(tl.int64) * stride_bb + head.to(tl.int64) * stride_bh
+    shift = (base + residue * ROW) % ALIGN
+    row_starts = tl.multiple_of(base + rows.to(tl.int64) * ROW - shift, ALIGN)
     acc = tl.zeros((BLOCK_Q, BLOCK_D), dtype=tl.float32)
-    for start in tl.static_range(OFFSET - EXTENT + 1, OFFSET + 1, BLOCK_C):
-        cols = start + tl.arange(0, BLOCK_C)
-        col_ok = cols <= OFFSET
-        reached = row_ok[:, None] & col_ok[None, :] & ((OFFSET - cols)[None, :] <= reach[:, None])
-        grad = tl.load(grad_rows + cols[None, :], mask=reached, other=0.0)
+    # Aligned spans whose shifted columns cover the extent's, offset - extent + 1 to offset.
+    for start in tl.static_range((OFFSET - EXTENT + 1) // ALIGN * ALIGN, OFFSET + ALIGN, BLOCK_C):
+        aligned = start + tl.arange(0, BLOCK_C)
+        distance = OFFSET - (aligned - shift)
+        grad = tl.load(G + row_starts[:, None] + aligned[None, :], mask=row_ok[:, None], other=0.0)
+        reached = (distance >= 0) & (distance < EXTENT)
+        grad = tl.where(reached[None, :] & (distance[None, :] <= reach[:, None]), grad, 0.0)
         profiles = tl.load(
-            P + dims[None, :] * stride_pd + (OFFSET - cols)[:, None], mask=col_ok[:, None] & dim_ok[None, :], other=0.0
+            P + dims[None, :] * stride_pd + distance[:, None], mask=reached[:, None] & dim_ok[None, :], other=0.0
         )
         acc = tl.dot(grad, profiles, acc)
     tl.store(
@@ -137,8 +163,13 @@ def _launch_constants(heads: int, d_rel: int, extent: int) -> dict[str, int]:
     layout = band_layout(extent)
     return {
         "HEADS": heads, "D_REL": d_rel, "EXTENT": extent, "ROW": layout.row, "OFFSET": layout.offset,
-        "BLOCK_D": max(16, triton.next_power_of_2(d_rel)), "BLOCK_Q": _BLOCK_Q, "BLOCK_C": _BLOCK_C,
+        "BLOCK_D": max(16, triton.next_power_of_2(d_rel)), "BLOCK_Q": _BLOCK_Q, "BLOCK_C": _BLOCK_C, "ALIGN": _ALIGN,
     }  # fmt: skip
+
+
+def _row_programs(length: int) -> int:
+    """Programs along the rows: per ``_BLOCK_Q * _ALIGN`` rows, one for each residue."""
+    return triton.cdiv(length, _BLOCK_Q * _ALIGN) * _ALIGN
 
 
 def _require_inputs(states: torch.Tensor, projection: torch.Tensor) -> None:
@@ -168,9 +199,10 @@ def build_relative_band(states: torch.Tensor, projection: torch.Tensor) -> torch
     extent = projection.shape[1]
     layout = band_layout(extent)
     band = torch.empty(batch, heads, length, layout.row, device=states.device, dtype=states.dtype)
-    _band_kernel[(triton.cdiv(length, _BLOCK_Q), triton.cdiv(layout.row, _BLOCK_C), batch * heads)](
+    written_end = layout.offset + _ALIGN
+    _band_kernel[(_row_programs(length), triton.cdiv(written_end, _BLOCK_C), batch * heads)](
         states, projection, band, length, *states.stride()[:3], projection.stride(0), *band.stride()[:2],
-        **_launch_constants(heads, d_rel, extent), num_warps=_NUM_WARPS,
+        WRITTEN_END=written_end, **_launch_constants(heads, d_rel, extent), num_warps=_NUM_WARPS,
     )  # fmt: skip
     return band
 
@@ -193,7 +225,7 @@ def relative_band_backward(
     grad_states = grad_projection = None
     if needs_states:
         grad_states = torch.empty_like(states)
-        _states_grad_kernel[(triton.cdiv(length, _BLOCK_Q), batch * heads)](
+        _states_grad_kernel[(_row_programs(length), batch * heads)](
             grad_band, projection, first, grad_states, length, *grad_states.stride()[:3], projection.stride(0),
             *grad_band.stride()[:2], **_launch_constants(heads, d_rel, extent), num_warps=_NUM_WARPS,
         )  # fmt: skip
