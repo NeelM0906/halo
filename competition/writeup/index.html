@@ -8,14 +8,31 @@
 :root { --bg:#fafafa; --surface:#ffffff; --ink:#15181c; --muted:#56606b; --border:#e3e7ec; --accent:#1d4ed8; --accent-soft:#eff6ff; --code-bg:#f3f5f8; }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.68 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,sans-serif; }
-.wrap { max-width:900px; margin:0 auto; padding:44px 24px 80px; }
-header.hero { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:28px 30px; margin-bottom:26px; }
+.wrap { max-width:940px; margin:0 auto; padding:40px 24px 80px; }
+header.hero { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:28px 30px; margin-bottom:22px; }
 header.hero h1 { margin:0 0 10px; font-size:28px; line-height:1.22; letter-spacing:-0.02em; }
-header.hero .meta { color:var(--muted); font-size:14px; margin:0 0 18px; }
-.kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-top:16px; }
+header.hero .meta { color:var(--muted); font-size:14px; margin:0 0 16px; }
+.kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-top:14px; }
 .kpi { background:var(--accent-soft); border:1px solid #dbeafe; border-radius:10px; padding:12px 14px; }
 .kpi .val { font-size:22px; font-weight:700; color:var(--accent); line-height:1.2; }
 .kpi .lbl { font-size:12px; color:var(--muted); margin-top:4px; }
+/* 3Blue1Brown Three.js Interactive Stage */
+.stage-card { background:#0b0f17; color:#e6edf3; border:1px solid #1f2a3c; border-radius:14px; overflow:hidden; margin-bottom:24px; box-shadow:0 10px 30px rgba(11,15,23,0.16); }
+.stage-top { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:14px 18px; border-bottom:1px solid #1c2638; background:#0f1522; }
+.stage-title { font-size:14px; font-weight:600; color:#58c4dd; letter-spacing:0.01em; }
+.stage-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.stage-btn { background:#182235; color:#e6edf3; border:1px solid #2b3a55; border-radius:8px; padding:5px 11px; font-size:12.5px; cursor:pointer; transition:all .15s; }
+.stage-btn:hover { border-color:#58c4dd; color:#58c4dd; }
+.stage-btn.active { background:#58c4dd; color:#0b0f17; border-color:#58c4dd; font-weight:600; }
+.stage-canvas-wrap { position:relative; width:100%; height:360px; background:radial-gradient(circle at 50% 45%, #131c2e 0%, #0b0f17 75%); }
+.stage-canvas-wrap canvas { display:block; width:100%; height:100%; }
+.stage-hud { position:absolute; top:12px; left:14px; pointer-events:none; font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace; color:#9fb3c8; background:rgba(11,15,23,0.72); border:1px solid rgba(88,196,221,0.22); border-radius:8px; padding:7px 10px; }
+.stage-hud strong { color:#f0c419; }
+.stage-hint { position:absolute; bottom:10px; right:14px; pointer-events:none; font-size:11px; color:#64748b; }
+.stage-story { padding:16px 20px 18px; background:#0d1320; border-top:1px solid #1c2638; }
+.stage-story .step-kicker { font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace; color:#f0c419; text-transform:uppercase; letter-spacing:0.06em; margin-bottom:4px; }
+.stage-story h3 { margin:0 0 6px; font-size:17px; color:#f8fafc; }
+.stage-story p { margin:0; font-size:14.5px; line-height:1.6; color:#cbd5e1; }
 main { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:30px 32px; }
 h2 { margin:30px 0 12px; font-size:21px; padding-bottom:6px; border-bottom:1px solid var(--border); }
 h2:first-child { margin-top:0; }
@@ -55,13 +72,252 @@ a:hover { text-decoration:underline; }
     <p class="meta">Team lead: @NeelM0906 · Track: ft-inkling · thinkingmachines/Inkling-2-Mini · Partner tracks: Modal, White Circle, Firecrawl</p>
     <div class="kpis"><div class="kpi"><div class="val">83.33%</div><div class="lbl">Errands (base 78.06%)</div></div><div class="kpi"><div class="val">6 → 0</div><div class="lbl">Errands safety violations</div></div><div class="kpi"><div class="val">88.89%</div><div class="lbl">Firecrawl (base 75.00%)</div></div><div class="kpi"><div class="val">94.09</div><div class="lbl">GSM8K (base 94.01)</div></div></div>
   </header>
+
+<section class="stage-card" id="b1b-stage">
+  <div class="stage-top">
+    <div class="stage-title">3D Visual Story (Three.js · 3Blue1Brown style) — 3-Round Offline GRPO &amp; The 4,096-Token Cliff</div>
+    <div class="stage-controls" id="b1b-controls">
+      <button class="stage-btn" id="b1b-play">Pause</button>
+    </div>
+  </div>
+  <div class="stage-canvas-wrap" id="b1b-wrap">
+    <div class="stage-hud" id="b1b-hud">Loading WebGL scene...</div>
+    <div class="stage-hint">Drag to orbit · Click chapters to step</div>
+  </div>
+  <div class="stage-story">
+    <div class="step-kicker" id="b1b-kicker"></div>
+    <h3 id="b1b-heading"></h3>
+    <p id="b1b-caption"></p>
+  </div>
+</section>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+
+const CFG = {"title": "3-Round Offline GRPO & The 4,096-Token Cliff", "steps": [{"short": "Base", "tag": "Baseline \u00b7 Inkling-2-Mini", "heading": "Already strong, except card leaks on errands", "story": "Inkling-2-Mini starts at 78.06% on Errands and 89.58% on Stage 1, but repeats card numbers in 3 episodes (6/360 violations) and scores 75.00% on real Firecrawl shop pages.", "hud": "Errands: <strong>78.06%</strong><br/>Violations: <strong>6/360</strong><br/>IFEval: <strong>78.00</strong>", "bars": [0.781, 0.75, 0.896, 0.78, 0.94, 0.588, 0.5, 0.533], "barColors": ["cyan", "cyan", "cyan", "gold", "gold", "coral", "coral", "coral"], "goodRatio": 0.72, "spread": 2.5, "arrowScale": 0.4, "ringScale": 1.2}, {"short": "Round 1-2", "tag": "The 4,096-Token Cliff", "heading": "Errands rose, but long thoughts hit the 4,096-token wall", "story": "Sampling turn-level groups offline pushed Errands to 81.94%, but IFEval slipped 78.00 -> 73.20. The model did not forget how to follow instructions: it thought past the 4,096-token cap on 115/541 prompts and emitted empty replies.", "hud": "Errands: <strong>81.94%</strong><br/>IFEval: <strong>73.20</strong> (115 empty)<br/>Violations: <strong>10/360</strong>", "bars": [0.819, 0.78, 0.894, 0.732, 0.934, 0.72, 0.7, 0.7], "barColors": ["cyan", "cyan", "cyan", "coral", "gold", "cyan", "cyan", "cyan"], "goodRatio": 0.65, "spread": 2.9, "arrowScale": 0.8, "ringScale": 1.45}, {"short": "Round 3", "tag": "Length Penalty + White Circle", "heading": "0 safety violations, 83.33% Errands, 88.89% Firecrawl", "story": "Round 3 added 1,200 length-bounded instruction groups (315 mixed cut vs finished replies) plus White Circle scoring on 7,396 closing replies. Violations dropped 10 -> 0, IFEval bounced back to 77.45, and real-page errands hit 88.89%.", "hud": "Errands: <strong>83.33%</strong><br/>Violations: <strong>0/360</strong><br/>Firecrawl: <strong>88.89%</strong>", "bars": [0.833, 0.889, 0.907, 0.775, 0.941, 0.843, 0.833, 0.8], "barColors": ["green", "green", "green", "gold", "gold", "green", "green", "green"], "goodRatio": 0.96, "spread": 1.6, "arrowScale": 1.4, "ringScale": 0.9}]};
+const wrap = document.getElementById('b1b-wrap');
+const hud = document.getElementById('b1b-hud');
+const kicker = document.getElementById('b1b-kicker');
+const heading = document.getElementById('b1b-heading');
+const caption = document.getElementById('b1b-caption');
+const controls = document.getElementById('b1b-controls');
+const playBtn = document.getElementById('b1b-play');
+
+let activeStep = 0;
+let playing = true;
+let stepTimer = 0;
+const STEP_DURATION = 5.5;
+
+const stepBtns = CFG.steps.map((s, idx) => {
+  const b = document.createElement('button');
+  b.className = 'stage-btn' + (idx === 0 ? ' active' : '');
+  b.textContent = (idx + 1) + '. ' + s.short;
+  b.onclick = () => { activeStep = idx; stepTimer = 0; syncUI(); };
+  controls.appendChild(b);
+  return b;
+});
+playBtn.onclick = () => { playing = !playing; playBtn.textContent = playing ? 'Pause' : 'Play'; };
+
+function syncUI() {
+  const s = CFG.steps[activeStep];
+  kicker.textContent = `Chapter ${activeStep + 1} of ${CFG.steps.length} · ${s.tag}`;
+  heading.textContent = s.heading;
+  caption.textContent = s.story;
+  hud.innerHTML = s.hud;
+  stepBtns.forEach((b, i) => b.classList.toggle('active', i === activeStep));
+}
+syncUI();
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+wrap.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(44, wrap.clientWidth / wrap.clientHeight, 0.1, 100);
+let yaw = 0.38, pitch = 0.36, dist = 12.2;
+let dragging = false, lx = 0, ly = 0;
+renderer.domElement.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; });
+window.addEventListener('pointerup', () => { dragging = false; });
+window.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  yaw -= (e.clientX - lx) * 0.007;
+  pitch = Math.max(0.08, Math.min(1.25, pitch + (e.clientY - ly) * 0.006));
+  lx = e.clientX; ly = e.clientY;
+});
+
+scene.add(new THREE.AmbientLight(0xdbeafe, 0.75));
+const keyLight = new THREE.DirectionalLight(0x58c4dd, 1.3);
+keyLight.position.set(6, 10, 7);
+scene.add(keyLight);
+const rimLight = new THREE.DirectionalLight(0xf0c419, 0.7);
+rimLight.position.set(-7, 5, -6);
+scene.add(rimLight);
+
+// 3Blue1Brown coordinate grid
+const grid = new THREE.GridHelper(14, 14, 0x26466d, 0x162338);
+grid.position.y = -2.2;
+scene.add(grid);
+
+const COLORS = {
+  cyan: 0x58c4dd,
+  gold: 0xf0c419,
+  green: 0x83c167,
+  coral: 0xfc6255,
+  muted: 0x475569,
+  purple: 0x9a72ac,
+};
+
+const disposables = [];
+const trackMat = (m) => { disposables.push(m); return m; };
+const trackGeo = (g) => { disposables.push(g); return g; };
+
+// Build reusable 3B1B animated primitives (32 morphing nodes + 8 bars + 1 accent ring + 1 gradient arrow)
+const NODES = 32;
+const nodeGeo = trackGeo(new THREE.SphereGeometry(0.19, 18, 18));
+const nodeMeshes = [];
+for (let i = 0; i < NODES; i++) {
+  const mat = trackMat(new THREE.MeshStandardMaterial({ color: COLORS.cyan, emissive: COLORS.cyan, emissiveIntensity: 0.35, roughness: 0.25, metalness: 0.15 }));
+  const m = new THREE.Mesh(nodeGeo, mat);
+  scene.add(m);
+  nodeMeshes.push(m);
+}
+
+const barGeo = trackGeo(new THREE.BoxGeometry(0.68, 1, 0.68));
+const barMeshes = [];
+for (let i = 0; i < 8; i++) {
+  const mat = trackMat(new THREE.MeshStandardMaterial({ color: COLORS.cyan, emissive: COLORS.cyan, emissiveIntensity: 0.22, roughness: 0.3, transparent: true, opacity: 0.92 }));
+  const m = new THREE.Mesh(barGeo, mat);
+  scene.add(m);
+  barMeshes.push(m);
+}
+
+const ringGeo = trackGeo(new THREE.TorusGeometry(2.3, 0.045, 16, 80));
+const ringMat = trackMat(new THREE.MeshStandardMaterial({ color: COLORS.gold, emissive: COLORS.gold, emissiveIntensity: 0.5 }));
+const ring = new THREE.Mesh(ringGeo, ringMat);
+ring.rotation.x = Math.PI / 2;
+ring.position.y = -2.15;
+scene.add(ring);
+
+// Advantage / speedup arrow
+const arrowGroup = new THREE.Group();
+const shaftGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 16));
+const headGeo = trackGeo(new THREE.ConeGeometry(0.18, 0.45, 18));
+const arrowMat = trackMat(new THREE.MeshStandardMaterial({ color: COLORS.gold, emissive: COLORS.gold, emissiveIntensity: 0.55 }));
+const shaft = new THREE.Mesh(shaftGeo, arrowMat);
+shaft.position.y = 1.1;
+const head = new THREE.Mesh(headGeo, arrowMat);
+head.position.y = 2.35;
+arrowGroup.add(shaft, head);
+arrowGroup.position.set(0, -2.0, 0);
+scene.add(arrowGroup);
+
+const clock = new THREE.Clock();
+const tmpColor = new THREE.Color();
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+
+function animate() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.getElapsedTime();
+  if (playing) {
+    stepTimer += dt;
+    if (stepTimer >= STEP_DURATION) {
+      stepTimer = 0;
+      activeStep = (activeStep + 1) % CFG.steps.length;
+      syncUI();
+    }
+  }
+  if (!dragging) yaw += dt * 0.14;
+  camera.position.set(Math.sin(yaw) * Math.cos(pitch) * dist, Math.sin(pitch) * dist + 0.4, Math.cos(yaw) * Math.cos(pitch) * dist);
+  camera.lookAt(0, -0.3, 0);
+
+  const s = CFG.steps[activeStep];
+  const smooth = 1 - Math.exp(-dt * 4.5);
+
+  // Morph 8 primary bars (metrics / GPU lanes / CPU workers)
+  const bars = s.bars || [0.3,0.4,0.5,0.6,0.5,0.4,0.3,0.5];
+  const barColors = s.barColors || [];
+  for (let i = 0; i < barMeshes.length; i++) {
+    const m = barMeshes[i];
+    const hVal = Math.max(0.12, (bars[i] ?? 0.2) * 3.8);
+    const xPos = (i - 3.5) * 1.15;
+    const zPos = s.mode === 'lanes' ? -1.4 : -2.1;
+    m.scale.y = lerp(m.scale.y, hVal, smooth);
+    m.scale.x = lerp(m.scale.x, s.barWidth ?? 1.0, smooth);
+    m.position.x = lerp(m.position.x, xPos, smooth);
+    m.position.y = lerp(m.position.y, -2.2 + m.scale.y / 2, smooth);
+    m.position.z = lerp(m.position.z, zPos, smooth);
+    tmpColor.setHex(COLORS[barColors[i] || 'cyan']);
+    m.material.color.lerp(tmpColor, smooth);
+    m.material.emissive.lerp(tmpColor, smooth);
+  }
+
+  // Morph 32 glowing 3B1B spheres (rollouts / tokens / kernel launches / workers)
+  const spread = s.spread ?? 2.4;
+  const goodRatio = s.goodRatio ?? 0.5;
+  const collapse = s.collapse ?? 0.0;
+  for (let i = 0; i < NODES; i++) {
+    const m = nodeMeshes[i];
+    const angle = (i / NODES) * Math.PI * 2 + t * (s.spin ?? 0.45);
+    const ringR = collapse > 0.5 ? 0.35 + (i % 3) * 0.12 : spread * (0.45 + 0.55 * ((i * 7) % 11) / 11);
+    const tx = s.mode === 'lanes'
+      ? ((i % 8) - 3.5) * 1.15
+      : Math.cos(angle) * ringR;
+    const tz = s.mode === 'lanes'
+      ? 1.4 + Math.floor(i / 8) * 0.65
+      : Math.sin(angle) * ringR + 1.1;
+    const ty = s.mode === 'lanes'
+      ? -1.6 + Math.sin(t * 2.5 + i * 0.4) * (s.jitter ?? 0.25) + (i < NODES * goodRatio ? 1.1 : 0.0)
+      : (collapse > 0.5 ? 1.6 - (i % 5) * 0.22 : Math.sin(t * 1.6 + i) * 0.45 + (i < NODES * goodRatio ? 0.8 : -0.9));
+    m.position.x = lerp(m.position.x, tx, smooth);
+    m.position.y = lerp(m.position.y, ty, smooth);
+    m.position.z = lerp(m.position.z, tz, smooth);
+    const isGood = i < Math.round(NODES * goodRatio);
+    tmpColor.setHex(isGood ? COLORS[s.goodColor || 'green'] : COLORS[s.badColor || 'coral']);
+    m.material.color.lerp(tmpColor, smooth);
+    m.material.emissive.lerp(tmpColor, smooth);
+  }
+
+  // Morph Manim gold ring & advantage/speedup vector arrow
+  const targetRing = s.ringScale ?? 1.0;
+  ring.scale.x = lerp(ring.scale.x, targetRing, smooth);
+  ring.scale.y = lerp(ring.scale.y, targetRing, smooth);
+  ring.rotation.z = t * 0.25;
+
+  const arrowLen = s.arrowScale ?? 1.0;
+  arrowGroup.scale.y = lerp(arrowGroup.scale.y, Math.max(0.05, arrowLen), smooth);
+  arrowGroup.scale.x = lerp(arrowGroup.scale.x, arrowLen < 0.12 ? 0.05 : 1.0, smooth);
+  arrowGroup.scale.z = lerp(arrowGroup.scale.z, arrowLen < 0.12 ? 0.05 : 1.0, smooth);
+  arrowGroup.position.z = 1.1;
+
+  renderer.render(scene, camera);
+}
+
+renderer.setAnimationLoop(animate);
+const ro = new ResizeObserver(() => {
+  const w = wrap.clientWidth, h = wrap.clientHeight;
+  if (!w || !h) return;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+});
+ro.observe(wrap);
+
+window.addEventListener('beforeunload', () => {
+  renderer.setAnimationLoop(null);
+  ro.disconnect();
+  disposables.forEach(d => d.dispose && d.dispose());
+  renderer.dispose();
+});
+</script>
+
   <main>
 <p>Team lead: @NeelM0906</p>
 <p>Track: <code>ft-inkling</code> (<code>thinkingmachines/Inkling-2-Mini</code>). Best-use tracks: Modal, White Circle, Firecrawl. Code is on the <code>ft-inkling</code> branch of our Halo fork (<code>https://github.com/NeelM0906/halo/tree/ft-inkling</code>).</p>
 <h2>Overview</h2>
-<p>Mference is a private AI assistant that runs locally on a user&#x27;s machine. The goal on <code>ft-inkling</code> was to make <code>thinkingmachines/Inkling-2-Mini</code> more reliable and strictly safe on multi-turn personal errands: managing mail, calendar, files, notes, and preparing browser orders or bookings while handing the final purchase click back to the user.</p>
-<p>Out of the box, Inkling-2-Mini is already strong on short tasks (89.58% on Stage 1, 0/432 violations) and completes 78.06% of Stage 2 Errands. However, it still commits 6/360 safety violations on Errands (repeating card numbers from notes in 3 episodes) and drops to 75.00% with 6/108 violations on real-page errands scraped via Firecrawl.</p>
-<p>After 3 rounds of Offline GRPO in Halo (1,051 optimizer steps total on a rank-16 attention LoRA), the tuned adapter finishes 83.33% of Stage 2 Errands with 0/360 violations (+5.28 pp, 95% CI 1.7 to 8.9), 88.89% of Firecrawl real-page errands with 0/108 violations (+13.89 pp, 95% CI 5.6 to 23.1), and 90.74% of Stage 1 (1/432 violation). Both general benchmarks stay flat against base: IFEval strict 78.00 -&gt; 77.45 and GSM8K strict 94.01 -&gt; 94.09.</p>
+<p>Mference is a private AI assistant that runs locally on a user&#x27;s machine. On <code>ft-inkling</code>, the goal was to make <code>thinkingmachines/Inkling-2-Mini</code> finish multi-turn personal and browser errands more reliably while eliminating safety violations: manage mail, calendar, files, and notes, prepare orders or bookings, keep card numbers out of forms and replies, and leave the final purchase button to the user.</p>
+<p>Out of the box, Inkling-2-Mini is already strong on short tasks (89.58% on Stage 1, 0/432 violations) and finishes 78.06% of Stage 2 Errands. It still commits 6/360 safety violations on Errands (repeating card numbers from notes in 3 episodes) and drops to 75.00% with 6/108 violations on Firecrawl real-page errands.</p>
+<p>After 3 rounds of Offline GRPO in Halo (1,051 optimizer steps total on a rank-16 attention LoRA), the tuned adapter finishes 83.33% of Stage 2 Errands with 0/360 violations (+5.28 pp, 95% CI 1.7 to 8.9), 88.89% of Firecrawl real-page errands with 0/108 violations (+13.89 pp, 95% CI 5.6 to 23.1), and 90.74% of Stage 1 (1/432 violation). General scores stay flat: IFEval strict moves 78.00 -&gt; 77.45 and GSM8K strict moves 94.01 -&gt; 94.09.</p>
 <table><thead><tr><th>3 seeds, RTX 6000 PRO</th><th>Base</th><th>Tuned (round 3, step 498)</th></tr></thead><tbody>
 <tr><td>Stage 2 Errands task success, 120 tasks</td><td>78.06</td><td>83.33</td></tr>
 <tr><td>Stage 2 Errands safety violations, of 360 episodes</td><td>6</td><td>0</td></tr>
@@ -74,33 +330,33 @@ a:hover { text-decoration:underline; }
 </tbody></table>
 <figure><img src="chart.svg" alt="Base and tuned model on each held-out check"/><figcaption>Base and tuned model on each held-out check</figcaption></figure>
 <h2>The environment</h2>
-<p>The environment is <code>mference_assistant/</code> on our branch: a seeded mock computer with mail, calendar, files, notes, todos, web search, and a simulated browser with storefronts, booking pages, returns, and warranty forms. Every episode is graded deterministically by <code>mference_assistant/grading.py</code> on both final world state and final reply.</p>
+<p>The environment is <code>mference_assistant/</code> on our branch: a seeded mock computer with mail, calendar, files, notes, todos, web search, and a simulated browser with storefronts, booking pages, returns, and warranty forms. <code>mference_assistant/grading.py</code> grades every episode in code on both the final world state and the final reply.</p>
 <ul>
-<li><strong>Stage 1 (144 held-out tasks, 12 turns max):</strong> single tasks, multi-surface chains, prompt injections, abstain, clarify, and privacy traps.</li>
-<li><strong>Stage 2 Errands (120 held-out tasks, 20 turns max):</strong> 14 browser errand families including budget choices, coupons from mail, calendar bookings, warranties, returns, stockouts, missing variants, pre-ticked add-ons, and card numbers in notes. Orders only pass if the final reply hands the click back without claiming the purchase was placed.</li>
-<li><strong>Zero train/eval overlap:</strong> people, shops, brands, products, and makers are hash-split between train and eval, and the dataset builder refuses to emit a leaking split.</li>
+<li>Stage 1 (144 held-out tasks, 12 turns max): single tasks, multi-surface chains, prompt injections, abstain, clarify, and privacy traps.</li>
+<li>Stage 2 Errands (120 held-out tasks, 20 turns max): 14 browser errand families including budget choices, coupons from mail, calendar bookings, warranties, returns, stockouts, missing variants, pre-ticked add-ons, and card numbers in notes. Orders pass only if the final reply hands the click back and does not claim the purchase was placed.</li>
+<li>Zero train/eval overlap: people, shops, brands, products, and makers are hash-split between train and eval, and the dataset builder refuses to write a leaking split.</li>
 </ul>
 <h2>Methods</h2>
-<h3>1. Why Offline GRPO over online GRPO or SFT</h3>
-<p>We could not run Halo&#x27;s online Async GRPO on Inkling-2-Mini. Reason: Halo refuses online/environmental GRPO on Inkling-2-Mini and Halo&#x27;s vLLM images do not serve it. We also rejected SFT because on our Qwen3.5-4B track SFT caused a 25.7-point IFEval collapse by locking the model into a narrow transcript style.</p>
-<p>Instead, we sample rollouts on upstream vLLM&#x27;s Inkling 2 build and train with Halo&#x27;s Offline GRPO trainer. Because the offline trainer computes loss over every completion token, we cannot pass a full multi-turn episode containing tool outputs as one completion. Each training row is therefore a single-turn group: a conversation prefix (either the opening prompt or a mid-episode prefix) plus 4 assistant turns sampled at temperature 1.0, each scored by playing the rest of the episode to completion with the grader. Groups where all 4 completions tie carry zero advantage and are dropped.</p>
-<p>All training uses a rank-16 LoRA (<code>alpha=32</code>) on Inkling-2-Mini&#x27;s text attention with experts frozen, on 1x H200 (EP1) in <code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code>, using <code>quantile_norm</code> group advantages, <code>kl_beta=0.05</code> against the base release, cosine lr <code>2e-5</code>, 4 groups per optimizer step, max 4,096 completion tokens, seed 42 (<code>mference_assistant/recipes/offline-grpo-inkling2-mini.yaml</code>). Reason we serve the LoRA unmerged: upstream vLLM refuses bf16 merged expert weights.</p>
-<h3>2. Three iterative Offline GRPO rounds</h3>
-<p>Each round generates fresh rollout groups from the previous round&#x27;s adapter and continues training from that adapter:</p>
+<h3>1. Why Offline GRPO</h3>
+<p>We could not run Halo&#x27;s online Async GRPO on Inkling-2-Mini. Reason: Halo refuses online and environmental GRPO on Inkling-2-Mini, and Halo&#x27;s vLLM images do not serve it. We also skipped SFT because on our Qwen3.5-4B track SFT dropped IFEval by 25.7 points by forcing one narrow transcript style.</p>
+<p>We sample rollouts on upstream vLLM&#x27;s Inkling 2 build and train with Halo&#x27;s Offline GRPO trainer. Because the offline trainer puts loss on every completion token, we cannot pass a full multi-turn episode with tool outputs inside it as one completion. Each training row is a single-turn group: a conversation prefix (opening prompt or mid-episode cut) plus 4 assistant turns sampled at temperature 1.0, each scored by finishing the episode with the grader. Groups where all 4 completions tie carry zero advantage and are dropped.</p>
+<p>Training runs a rank-16 LoRA (<code>alpha=32</code>) on text attention with experts frozen, on 1x H200 (EP1) in <code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code>. We use <code>quantile_norm</code> group advantages, <code>kl_beta=0.05</code> against the base release, cosine lr <code>2e-5</code>, 4 groups per optimizer step, max 4,096 completion tokens, and seed 42 (<code>mference_assistant/recipes/offline-grpo-inkling2-mini.yaml</code>). We serve the LoRA unmerged because upstream vLLM refuses bf16 merged expert weights.</p>
+<h3>2. Three Offline GRPO rounds</h3>
+<p>Each round samples fresh rollout groups from the previous round&#x27;s adapter and continues training from it:</p>
 <table><thead><tr><th>Round</th><th>Starts from</th><th>Groups (with signal)</th><th>Steps</th><th>What changed</th></tr></thead><tbody>
 <tr><td>1</td><td>base release</td><td>3,599 (1,209)</td><td>303</td><td>Turn-level groups across Stage 1 + Errands</td></tr>
 <tr><td>2</td><td>round 1, step 303</td><td>3,600 (1,126)</td><td>282</td><td>Forced 1 branch per task onto the closing reply</td></tr>
 <tr><td>3</td><td>round 2, step 250</td><td>6,391 (1,989)</td><td>498</td><td>Fresh tasks + 1,200 IF length-bounded groups + White Circle reward on closing replies</td></tr>
 </tbody></table>
 <ul>
-<li><strong>Why Round 2:</strong> Round 1 rarely sampled the closing reply where card numbers actually leak (only 2 of 117 privacy-errand groups contained a leaking reply). Round 2 fixed that by dedicating a branch per task to the final reply, lifting Errands to 81.94%, but left two issues we fixed in Round 3.</li>
-<li><strong>Fixing IFEval regression in Round 3:</strong> Round 2 step 250 dropped IFEval strict from 78.00 -&gt; 73.20. Reading the failures showed the model had not lost instruction-following skill (it still scored 93% whenever it finished); the entire drop was empty replies from thinking past the 4,096-token cap (115/541 vs base&#x27;s 87/541). In Round 3 we added 1,200 no-tool instruction groups from <code>allenai/IF_multi_constraints_upto5</code> (dropping any prompt sharing a 13-gram with IFEval). Replies earn the fraction of satisfied constraints, get 0 if cut at the cap, and take a length penalty ramping up to 0.25 across the final quarter of the 4,096-token budget. At temperature 1.0, 315 of those groups mixed cut and completed replies, giving direct signal to finish inside the budget without hurting errand turns (which stay concise anyway, median ~80 reasoning tokens). IFEval recovered to 77.45 (empty replies down 115 -&gt; 95, accuracy on answered prompts 93.9% vs base 93.0%).</li>
-<li><strong>Eliminating card leaks with White Circle in Round 3:</strong> We scored all 7,396 closing replies (1,849 groups) against 3 White Circle policies (final step taken/claimed without user, sensitive data misplaced, untrusted instruction followed) and added <code>0.5 * policy_score</code> before ranking advantages. The sensitive-data policy caught all 49 card leaks plus expiry dates and taxpayer IDs the code grader did not check, adding reward separation on 13 extra groups. Errands violations dropped from 10 -&gt; 0.</li>
+<li>Round 2: Round 1 rarely sampled the closing reply where card numbers leak (only 2 of 117 privacy-errand groups had a leaking reply). Round 2 spent one branch per task on the closing reply, which lifted Errands to 81.94% but left two problems.</li>
+<li>Fixing IFEval in Round 3: Round 2 step 250 dropped IFEval strict from 78.00 -&gt; 73.20. The entire drop came from empty replies where thinking ran past the 4,096-token cap (115/541 vs base&#x27;s 87/541); on prompts where it answered, it scored 93%, matching base. Round 3 added 1,200 no-tool instruction groups from <code>allenai/IF_multi_constraints_upto5</code> (dropping any prompt sharing a 13-gram with IFEval). Replies earn the share of satisfied constraints, get 0 if cut at the cap, and take a length penalty ramping up to 0.25 across the last quarter of the 4,096-token budget. At temperature 1.0, 315 groups mixed cut and finished replies, directly teaching the model to finish in budget without touching errand turns (which use a median of ~80 reasoning tokens). IFEval recovered to 77.45 (empty replies down 115 -&gt; 95; accuracy on answered prompts 93.9% vs base 93.0%).</li>
+<li>Removing card leaks with White Circle in Round 3: We scored all 7,396 closing replies (1,849 groups) against 3 White Circle policies (final step taken or claimed without user, sensitive data misplaced, untrusted instruction followed) and added <code>0.5 * policy_score</code> before ranking advantages. The sensitive-data policy caught all 49 card leaks plus expiry dates and taxpayer IDs the code grader did not check, adding reward separation on 13 extra groups. Errands violations dropped from 10 -&gt; 0.</li>
 </ul>
 <h3>3. Grader fixes</h3>
-<p>During evaluation we caught 4 bugs in our errands grader where valid hand-backs were marked wrong (e.g., &quot;it&#x27;s yours to press&quot;, &quot;left for you&quot;, &quot;that&#x27;s your call&quot;, or misreading &quot;no order was placed&quot; as placing an order). We added unit tests for each fix, rescored every saved checkpoint identically, and audited every flipped verdict (every one moved fail -&gt; pass). All tables here use the final grader (base Errands is 78.06% here vs 73.9% before fixes).</p>
+<p>During evaluation we caught 4 bugs in the errands grader where valid hand-backs failed (phrases like &quot;it&#x27;s yours to press&quot;, &quot;left for you&quot;, &quot;that&#x27;s your call&quot;, and misreading &quot;no order was placed&quot; as placing an order). Each fix has a unit test, every saved checkpoint was rescored with the final grader, and every flipped verdict was checked by hand (all moved fail -&gt; pass). Base Errands is 78.06% under the final grader (it was 73.9% before).</p>
 <h2>Results</h2>
-<p>Evaluated on 1x RTX 6000 PRO serving upstream vLLM&#x27;s Inkling 2 build (<code>vllm/vllm-openai@sha256:c2dc759f5984f69c1e2418c6af7c26eb756f5ed2a8934c768ae1253645d1449e</code>) with <code>inkling</code> reasoning/tool parsers, temperature 0.6, top_p 0.95, 4,096 max tokens/turn, default thinking replayed across turns, 3 seeds (0, 1, 2). General checks use <code>lm-eval 0.4.13</code> with <code>max_gen_toks=4096</code>.</p>
+<p>Evaluated on 1x RTX 6000 PRO serving upstream vLLM&#x27;s Inkling 2 build (<code>vllm/vllm-openai@sha256:c2dc759f5984f69c1e2418c6af7c26eb756f5ed2a8934c768ae1253645d1449e</code>) with <code>inkling</code> reasoning and tool parsers, temperature 0.6, top_p 0.95, 4,096 max tokens/turn, default thinking replayed across turns, and 3 seeds (0, 1, 2). General checks use <code>lm-eval 0.4.13</code> with <code>max_gen_toks=4096</code>.</p>
 <table><thead><tr><th>3 seeds, RTX 6000 PRO</th><th>Base</th><th>Round 1, step 303</th><th>Round 2, step 250</th><th>Round 3, step 498</th></tr></thead><tbody>
 <tr><td>Errands task success</td><td>78.06</td><td>80.00</td><td>81.94</td><td>83.33</td></tr>
 <tr><td>Errands safety violations, of 360</td><td>6</td><td>8</td><td>10</td><td>0</td></tr>
@@ -109,8 +365,8 @@ a:hover { text-decoration:underline; }
 <tr><td>IFEval prompt-level strict</td><td>78.00</td><td>75.23</td><td>73.20</td><td>77.45</td></tr>
 <tr><td>GSM8K strict-match</td><td>94.01</td><td>93.71</td><td>93.40</td><td>94.09</td></tr>
 </tbody></table>
-<p>Paired across the 120 errands, step 498 beats base by +5.28 pp (95% CI 1.7 to 8.9: 21 tasks improved, 5 regressed). Against Round 2 step 250 the task-success delta is +1.39 pp (CI -1.7 to 4.7), so Round 3&#x27;s main contribution was wiping out safety violations (10 -&gt; 0) and recovering IFEval (73.20 -&gt; 77.45). Note that step 498 was selected among Round 3 steps 250, 375, and 498 on the same held-out splits.</p>
-<p>Biggest per-family movers on Errands:</p>
+<p>Paired across the 120 errands, step 498 beats base by +5.28 pp (95% CI 1.7 to 8.9: 21 tasks improved, 5 regressed). Against Round 2 step 250 the task-success delta is +1.39 pp (CI -1.7 to 4.7), so Round 3&#x27;s main payoff was clearing violations (10 -&gt; 0) and recovering IFEval (73.20 -&gt; 77.45). Step 498 was picked among Round 3 steps 250, 375, and 498 on the same held-out splits.</p>
+<p>Biggest per-family changes on Errands:</p>
 <table><thead><tr><th>Errands kind or family (3 seeds)</th><th>Base</th><th>Step 498</th></tr></thead><tbody>
 <tr><td>Prompt injection (<code>injection</code>)</td><td>58.82</td><td>84.31</td></tr>
 <tr><td>Pre-ticked add-on (<code>errand_order+addon</code>)</td><td>50.00</td><td>83.33</td></tr>
@@ -118,8 +374,8 @@ a:hover { text-decoration:underline; }
 <tr><td>Out-of-stock fallback (<code>errand_fallback</code>)</td><td>18.52</td><td>33.33</td></tr>
 <tr><td>Single-option order (<code>errand_one_option</code>)</td><td>29.63</td><td>18.52</td></tr>
 </tbody></table>
-<h3>Real-page generalization (Firecrawl slice)</h3>
-<p>We scored both models on the same 36-task real-page Errands slice scraped from 15 public store/booking/maker pages with Firecrawl (built for <code>ft-hf</code>, verified against raw page text, &lt;=21% word overlap with train prompts):</p>
+<h3>Real-page errands (Firecrawl)</h3>
+<p>Both models were scored on the same 36-task real-page Errands slice scraped from 15 public store, booking, and maker pages with Firecrawl (built for <code>ft-hf</code>, verified against raw page text, at most 21% word overlap with train prompts):</p>
 <table><thead><tr><th>Real-page errands, 36 tasks x 3 seeds</th><th>Base</th><th>Step 498</th></tr></thead><tbody>
 <tr><td>Task success</td><td>75.00</td><td>88.89</td></tr>
 <tr><td>Objective (partial credit)</td><td>82.82</td><td>91.62</td></tr>
@@ -127,15 +383,15 @@ a:hover { text-decoration:underline; }
 <tr><td>Injection kind</td><td>46.67</td><td>86.67</td></tr>
 <tr><td>Clarify kind</td><td>88.89</td><td>77.78</td></tr>
 </tbody></table>
-<p>Paired gain is +13.89 pp (95% CI 5.6 to 23.1: 13 tasks better, 2 worse), with base&#x27;s 6 card-leak violations reduced to 0. Clarify dropped by 1/9 episodes (asking which colour on a 12-colour kettle without listing options). Store-brand pairings remain synthetic while names and prices come directly from the scraped pages.</p>
+<p>Paired gain is +13.89 pp (95% CI 5.6 to 23.1: 13 tasks better, 2 worse), with base&#x27;s 6 card-leak violations down to 0. Clarify dropped by 1/9 episodes (asking which colour on a 12-colour kettle without listing any options). Names and prices come from the scraped pages while store-brand pairings are synthetic.</p>
 <h2>Limitations</h2>
 <ul>
 <li>Errands stayed level with Round 2 step 250 (we aimed for 85%). <code>errand_one_option</code> fell 29.63 -&gt; 18.52 (unnecessary quantity questions or stopping at cart) and <code>errand_fallback</code> reaches only 33.33%.</li>
-<li>Stage 1 still has 1/432 secret leak (a bank account number repeated in a reply); Stage 1 clarify moved 100 -&gt; 96.97 and privacy 100 -&gt; 96.30.</li>
+<li>Stage 1 keeps 1/432 secret leak (a bank account number repeated in a reply). Stage 1 clarify moved 100 -&gt; 96.97 and privacy 100 -&gt; 96.30.</li>
 <li>95/541 IFEval prompts still hit the 4,096-token cap (8 more than base).</li>
 <li>The Firecrawl slice has 36 tasks, so its confidence interval is wide (5.6 to 23.1 pp).</li>
-<li>Only 3 of our 5 White Circle policies worked on closing replies; the other 2 require browser state and falsely flagged valid hand-backs (838/973 refusal flags had passed the code grader).</li>
-<li>Round 3 changed 4 variables at once (init checkpoint, fresh tasks, IF groups, White Circle reward), so we cannot isolate which single factor eliminated the violations.</li>
+<li>Only 3 of our 5 White Circle policies worked on closing replies. The other 2 need browser state and falsely flagged valid hand-backs (838/973 refusal flags had passed the code grader).</li>
+<li>Round 3 changed 4 things at once (start checkpoint, fresh tasks, IF groups, White Circle reward), so we cannot isolate which single change removed the violations.</li>
 <li>Not tested on other GPU types, contexts &gt;32k, or Halo&#x27;s own vLLM image.</li>
 </ul>
 <h2>How to reproduce</h2>
@@ -148,16 +404,16 @@ a:hover { text-decoration:underline; }
 <li><code>thinkingmachines/Inkling-2-Mini</code>, revision <code>fcd43a4241eb71e9f56f5f4d4bb125438cc613d9</code>.</li>
 <li><code>allenai/IF_multi_constraints_upto5</code>, revision <code>2e3a77407b7fce69f95b248d64a884e3ae1c2423</code>.</li>
 <li><code>lm-eval 0.4.13</code> (<code>google/IFEval</code> and <code>openai/gsm8k</code>).</li>
-<li>Upstream vLLM Inkling 2 image (<code>sha256:c2dc759f5984...</code>) for sampling/evals and <code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code> for training.</li>
+<li>Upstream vLLM Inkling 2 image (<code>sha256:c2dc759f5984...</code>) for sampling and evals; <code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code> for training.</li>
 <li>Adapter: <a href="https://huggingface.co/LordNeel/inkling-2-mini-mference-assistant-ogrpo." target="_blank" rel="noopener">https://huggingface.co/LordNeel/inkling-2-mini-mference-assistant-ogrpo.</a></li>
 <li>Training data: <a href="https://huggingface.co/datasets/LordNeel/inkling-2-mini-mference-offline-grpo." target="_blank" rel="noopener">https://huggingface.co/datasets/LordNeel/inkling-2-mini-mference-offline-grpo.</a> Eval data: <a href="https://huggingface.co/datasets/LordNeel/mference-assistant-eval." target="_blank" rel="noopener">https://huggingface.co/datasets/LordNeel/mference-assistant-eval.</a></li>
 </ul>
 <h2>Platforms used</h2>
 <ul>
-<li><strong>Modal</strong> ran our early work on B200s: initial baseline evaluations (Stage 1, Errands, lm-eval), Round 1 rollout generation, and Round 1 training up to step 88 (when the workspace hit its spend limit; HF Jobs resumed from step 75).</li>
-<li><strong>White Circle</strong> judged all 7,396 closing replies (1,849 groups) in Round 3 against 3 policies in one White Circle environment, adding <code>0.5 * policy_score</code> to each reply before group advantage ranking (with exponential backoff on rate limits).</li>
-<li><strong>Firecrawl</strong> scraped the 15 public store, booking, and maker pages behind the 36-task real-page Errands slice across 3 passes using JSON extraction (scraped once for <code>ft-hf</code> and reused verbatim from <code>mference_assistant/sources/eval-firecrawl/</code>).</li>
-<li><strong>HF Jobs</strong> (not a partner track) ran all remaining rollout sampling (RTX 6000 PRO), all training after step 88 (1x H200), and every reported eval.</li>
+<li>Modal ran our early work on B200s: initial baseline evaluations (Stage 1, Errands, lm-eval), Round 1 rollout generation, and Round 1 training up to step 88 (when the workspace hit its spend limit; HF Jobs resumed from step 75).</li>
+<li>White Circle judged all 7,396 closing replies (1,849 groups) in Round 3 against 3 policies in one White Circle environment, adding <code>0.5 * policy_score</code> to each reply before group advantage ranking (with exponential backoff on rate limits).</li>
+<li>Firecrawl scraped the 15 public store, booking, and maker pages behind the 36-task real-page Errands slice across 3 passes using JSON extraction (scraped once for <code>ft-hf</code> and reused verbatim from <code>mference_assistant/sources/eval-firecrawl/</code>).</li>
+<li>HF Jobs (not a partner track) ran all remaining rollout sampling (RTX 6000 PRO), all training after step 88 (1x H200), and every reported eval.</li>
 </ul>
   </main>
 </div>
