@@ -1,41 +1,50 @@
-# Fused softcapped cross-entropy, batched SM90 AdamWBF16 and a cached EP prelude for Gemma 4 26B-A4B in Halo
+# Making Gemma 4 26B-A4B EP2 SFT 1.084x faster and lighter in Halo
 
 Team lead: @NeelM0906
 
-With this change Halo trains `google/gemma-4-26B-A4B-it` EP2 SFT 1.0841 times faster on two H200s (+8.41%) and cuts peak allocated memory at every point that fits (for example from 126.0 to 118.4 GiB at sequence length 1k, batch 5). The geometric mean over the five fitting points of the reference row goes from 5,838.6 to 6,329.6 tokens per second per GPU. Every point got faster, and all seven of the competition kit's training-equivalence checks passed on every repeat. The code is on the [`opt-gemma` branch of our Halo fork](https://github.com/NeelM0906/halo/tree/opt-gemma), in the `opt-gemma` track, category `sft-step-time`. The judged numbers are from head `bfb7c6fc`, and the code under `halo/` on the branch is identical to it.
+Track: `opt-gemma` (`google/gemma-4-26B-A4B-it`, category `sft-step-time`, reference row `gemma4-26b-a4b-sft-ep2`). Partner tracks: none. Code is on the `opt-gemma` branch of our Halo fork (`https://github.com/NeelM0906/halo/tree/opt-gemma`). Judged numbers are from head `bfb7c6fc` (code under `halo/` is identical).
 
-## What we did and why
+## Overview
 
-The reference row `gemma4-26b-a4b-sft-ep2` runs full-weight SFT of `google/gemma-4-26B-A4B-it` across two H200s with expert parallelism 2. Profiling the base commit (`f08583f6`) on two H200s showed three costs left on the table for this model:
+The goal on `opt-gemma` was to speed up full-weight 2-GPU Expert Parallel SFT of `google/gemma-4-26B-A4B-it` on H200 in Halo while lowering memory pressure and keeping training math equivalent.
 
-1. Unfused 262,144-row head. `halo/model_loading/liger` disabled Liger's fused linear cross-entropy for `Gemma4ForConditionalGeneration`, the wrapper class every Gemma 4 checkpoint loads as, and refused any model with logit softcapping. Each step therefore materialized the full `[tokens, 262144]` logits tensor and its fp32 upcast before computing the loss.
-2. Per-tensor optimizer launches on SM90. `AdamWBF16` stepped one parameter per CUDA kernel launch on SM90 (627 active parameters on this row), even though Halo already batched up to 256 bf16 parameters per launch on SM100 and SM103.
-3. Unnecessary host work before gradient clipping. Before the clip on every step, the deferred expert-parallel gradient sweep walked and classified every parameter and unwrapped the model from scratch. Alternating-block host timing (`scripts/opt_gemma/host_timing.py`) measured that per-step prelude at 22 to 25 ms of host time per step.
+On the default Halo base commit (`f08583f6`), the reference row `gemma4-26b-a4b-sft-ep2` averaged 5,838.6 tokens/s/GPU across the 5 fitting points (1k–4k; 8k–32k OOM on 2x H200). Profiling showed three avoidable bottlenecks: the 262,144-vocab LM head was running unfused because Halo's Liger wrapper refused `Gemma4ForConditionalGeneration` and logit softcapping; `AdamWBF16` launched 627 separate per-tensor kernels on SM90; and the deferred EP gradient sweep walked and reclassified every parameter plus unwrapped the model on the host every single step (22–25 ms/step).
 
-## Method
+Fixing all three lifts geometric mean throughput from 5,838.6 -> 6,329.6 tokens/s/GPU — a **1.0841x (+8.41%)** speedup — and cuts peak allocated memory on every fitting point by 1.3 to 7.6 GiB (e.g., 126.0 -> 118.4 GiB at 1k batch 5). All 7 training-equivalence checks pass on every repeat.
 
-The diff under `halo/`, `tests/` and `agent-docs/` at `bfb7c6fc` is 26 files, 465 lines added and 110 removed.
+## Methods
 
-- Fused softcapped linear cross-entropy (`halo/model_loading/liger/family_specs.py`, `dispatch.py`, `cross_entropy.py`). The Gemma 4 family spec now applies to `Gemma4ForConditionalGeneration` so the wrapper inherits its language tower's Liger defaults. `cross_entropy.py` passes `final_logit_softcapping` (30 on Gemma 4) to Liger's kernel, which applies the softcap in fp32 inside the fused pass, and sizes each loss chunk to about 2^29 logits instead of Liger's default 64-token chunks on a 262,144-row vocabulary.
-- Batched SM90 AdamWBF16 (`halo/optimizers/adamw_bf16.py`). Enabled Halo's batched multi-tensor launch (up to 256 bf16 parameters per launch) on SM90 with bit-identical updates to one launch per tensor.
-- Cached per-step EP prelude (`halo/trainers/parallelism/grad_sync.py`, `halo/trainers/distributed_trainer.py`, `ep_layers.py`). Parameter classification for the deferred EP sweep is now built once per model (wrapping clears the cache, and `requires_grad` is still checked on every call), and the top-level model unwrap is memoized per model object by reference. `host_timing.py --verify` checked the cached prelude against the uncached walk inside a live two-H200 run.
+Diff under `halo/`, `tests/`, and `agent-docs/` at `bfb7c6fc` is 26 files (+465 / -110 lines).
 
-We also tried serving masked rows inside Gemma 4's sliding window through FlexAttention at 1k tokens, and reverted it (`bfb7c6fc`): it failed the kit's `loss_mean` check at sequence length 1k, batch 1, and gating it on the row's token count would have tuned it to the benchmark.
+1. **Fused softcapped linear cross-entropy (`halo/model_loading/liger/family_specs.py`, `dispatch.py`, `cross_entropy.py`):** Every Gemma 4 checkpoint loads as `Gemma4ForConditionalGeneration`, which Halo's Liger dispatch forced off the fused head, and `cross_entropy.py` rejected any model with `final_logit_softcapping`. As a result every step materialized the full `[tokens, 262144]` logits tensor and its fp32 upcast. We enabled the Gemma 4 family spec on the wrapper class so it inherits the language tower's Liger defaults, passed `final_logit_softcapping=30` to Liger's fused kernel (which applies it in fp32), and sized loss chunks to ~2^29 logits instead of Liger's default 64-token chunks on a 262k vocab.
+2. **Batched SM90 `AdamWBF16` (`halo/optimizers/adamw_bf16.py`):** Enabled Halo's multi-tensor batched optimizer launch (up to 256 bf16 parameters per launch) on SM90, matching SM100/SM103 with bit-identical updates to 1 launch per tensor.
+3. **Cached per-step EP prelude (`halo/trainers/parallelism/grad_sync.py`, `distributed_trainer.py`, `ep_layers.py`):** Alternating-block host timing (`scripts/opt_gemma/host_timing.py`) measured 22–25 ms/step of pure host overhead classifying parameters and unwrapping the model before every gradient clip. We now cache parameter classification once per model (invalidated on wrap, still reading `requires_grad` on every call) and memoize the top-level model unwrap by object reference. `host_timing.py --verify` checked exact equivalence against the uncached walk in a live 2x H200 run.
+
+### What we tried and rejected
+
+- **FlexAttention for masked sliding-window rows at 1k (reverted in `bfb7c6fc`):** Failed the kit's `loss_mean` equivalence check at seq 1k, batch 1. We rejected gating it on token count because that would have tuned specifically to the benchmark rather than fixing Halo cleanly.
 
 ## Results
 
-We measured with the competition kit: `compare.py run` of `gemma4-26b-a4b-sft-ep2` against Halo commit `f08583f65e4b`, on two H200s in `public.ecr.aws/whitecircle/halo:hopper-1.3.0`. Each point is the median of 3 interleaved repeats per side after one discarded warm-up launch per side, 25 steps each, seed 42.
+Measured with `compare.py run gemma4-26b-a4b-sft-ep2` against base `f08583f65e4b` on 2x H200 (`public.ecr.aws/whitecircle/halo:hopper-1.3.0`), 25 steps, 3 interleaved repeats per side, seed 42:
 
-| Point | Base tokens/s/GPU | Head tokens/s/GPU | Speedup | Peak GiB, base → head |
+| Point | Base tok/s/GPU | Head tok/s/GPU | Speedup | Peak GiB (base -> head) |
 |---|---|---|---|---|
-| seq 1k, batch 1 | 2,948.8 | 3,243.6 | 1.100 | 101.9 → 100.5 |
-| seq 1k, batch 5 (largest) | 7,515.3 | 7,998.2 | 1.064 | 126.0 → 118.4 |
-| seq 2k, batch 1 | 5,289.4 | 5,807.5 | 1.098 | 101.9 → 100.6 |
-| seq 2k, batch 2 (largest) | 7,708.6 | 8,351.8 | 1.083 | 118.1 → 112.5 |
-| seq 4k, batch 1 (also the largest) | 7,508.7 | 8,074.0 | 1.075 | 121.9 → 117.7 |
-| seq 8k, 16k, 32k | does not fit | does not fit | – | – |
+| seq 1k, batch 1 | 2,948.8 | 3,243.6 | 1.100 | 101.9 -> 100.5 |
+| seq 1k, batch 5 (largest) | 7,515.3 | 7,998.2 | 1.064 | 126.0 -> 118.4 |
+| seq 2k, batch 1 | 5,289.4 | 5,807.5 | 1.098 | 101.9 -> 100.6 |
+| seq 2k, batch 2 (largest) | 7,708.6 | 8,351.8 | 1.083 | 118.1 -> 112.5 |
+| seq 4k, batch 1 (largest) | 7,508.7 | 8,074.0 | 1.075 | 121.9 -> 117.7 |
+| seq 8k, 16k, 32k | OOM | OOM | — | — |
 
-All five fitting speedups are outside their point's noise margin, and their geometric mean is 1.0841 (+8.41%). Peak allocated memory drops at every point by 1.3 to 7.6 GiB because the `[tokens, 262144]` logits tensor is never materialized. All seven checks (`finite_loss`, `batch_digests`, `order`, `data`, `step1_loss`, `loss_band`, `loss_mean`) passed on every repeat, and every optimizer step updated all 627 parameters on both sides. The full logs, `result.json` and the kit's report are in `competition/artifacts/full-h200-20261208`.
+All 5 speedups are outside noise (geomean **1.0841x / +8.41%**), peak memory drops across the board, all 7 kit checks passed on every repeat, and all 627 parameters updated on every step on both sides. Full artifacts are in `competition/artifacts/full-h200-20261208`.
+
+## Limitations
+
+- Seq 8k, 16k, and 32k OOM on 2x H200 on both base and head, so they are unmeasured.
+- Smallest gain is at 1k batch 5 (1.064x), where the step is least host-bound.
+- Fused head supports Gemma 4's softcap only; families with a vocabulary cut remain refused by the fused loss.
+- Prelude caching was measured on this EP2 row only; nothing was benchmarked on H100, B200, B300, or RTX 6000 PRO.
 
 ## How to reproduce
 
@@ -43,26 +52,19 @@ All five fitting speedups are outside their point's noise margin, and their geom
 python scripts/benchmarks/reference/compare.py measure gemma4-26b-a4b-sft-ep2 --point 2048x1
 ```
 
-Run it from the root of a clean checkout in `public.ecr.aws/whitecircle/halo:hopper-1.3.0`, on two H200s, once on base commit `f08583f65e4bb927f0f3d61d6d16daaa01ef7824` and once on the `opt-gemma` branch. Each run prints a `REFERENCE_RESULT` line holding `batch_digests_sha256: c07f3049d4b43f23...`. From an empty HF cache and data root with the 51.6 GB model download and data build included, the branch finished in 2.8 minutes (170 s; 84.6 s inside `compare.py measure`, 5,421.7 tokens/s/GPU, 100.6 GiB peak) and the base commit finished in 3.4 minutes (203 s; 115.9 s inside `compare.py measure`, 5,118.5 tokens/s/GPU, 101.9 GiB peak; `competition/artifacts/reproduce-h200-20261213`).
+Run from a clean checkout in `public.ecr.aws/whitecircle/halo:hopper-1.3.0` on 2x H200 on base `f08583f65e4bb927f0f3d61d6d16daaa01ef7824` and `opt-gemma`. Timed from an empty HF cache and data root (51.6 GB model download + data build included), `opt-gemma` finished in **2.8 minutes (170 s)** (84.6 s inside `compare.py measure`, 5,421.7 tok/s/GPU, 100.6 GiB peak) and base finished in **3.4 minutes (203 s)** (115.9 s inside `compare.py measure`, 5,118.5 tok/s/GPU, 101.9 GiB peak). Both printed identical `batch_digests_sha256` (`c07f3049d4b43f23...`; `competition/artifacts/reproduce-h200-20261213`).
 
 ## Models, data and software
 
-- Model: `google/gemma-4-26B-A4B-it`, revision `4d7ae4984b7db7de8f8457170b3f1a419ee76d52`, as pinned by the reference row.
-- Data: `HuggingFaceH4/ultrachat_200k`, split `train_sft`, revision `8049631c405ae6576f93f445c6b8166f76f5505a`, as pinned by the reference row.
-- Software: Halo 1.3.0 at competition commit `f08583f65e4b`, in `public.ecr.aws/whitecircle/halo:hopper-1.3.0`.
-- Reused work: none from outside Halo. The fused head uses Liger Kernel's own `final_logit_softcapping` support, which Halo already depends on.
-
-## Limitations
-
-- Sequence lengths 8k, 16k and 32k do not fit on two H200s on either side, so they have no measured number.
-- The gain is smallest at sequence length 1k, batch 5 (1.064), where the step is least host-bound.
-- The fused head covers Gemma 4's softcap only; a family with a vocabulary cut is still refused by the fused loss.
-- The prelude cache was measured on this EP2 row only, and nothing was measured on H100, B200, B300 or RTX 6000 PRO.
+- `google/gemma-4-26B-A4B-it`, revision `4d7ae4984b7db7de8f8457170b3f1a419ee76d52`.
+- `HuggingFaceH4/ultrachat_200k` (`train_sft`), revision `8049631c405ae6576f93f445c6b8166f76f5505a`.
+- Halo 1.3.0 (`f08583f65e4b`), image `public.ecr.aws/whitecircle/halo:hopper-1.3.0`.
+- Reused work: none outside Halo (uses Liger Kernel's built-in `final_logit_softcapping`, already a Halo dependency).
 
 ## Platforms used
 
-- **Hugging Face Jobs** (`h200x2` flavor for two-GPU profiles, host-timing A/B checks, previews and the full `compare.py run`; `h200` for single-GPU head-loss and attention microbenchmarks; `cpu-performance` and `cpu-upgrade` for in-image CPU test gates) ran every job through `scripts/opt_gemma/hf_jobs.py` in `public.ecr.aws/whitecircle/halo:hopper-1.3.0`.
-- **Hugging Face Storage Bucket** (`LordNeel/halo-runs`) stored job logs, traces and benchmark reports synced back into `competition/artifacts/`.
-- **Claude Code** (`claude-opus-5-5`) wrote the code, ran the jobs and drafted the branch documentation. The redacted session log is committed at `competition/trajectories/opt-gemma-trajectories.tar.gz`.
+- **Hugging Face Jobs** (`h200x2` for 2-GPU profiles, host-timing A/B checks, previews, full `compare.py run`, and cold reproduce verification; `h200` for single-GPU microbenchmarks; `cpu-performance` and `cpu-upgrade` for in-image CPU tests) via `scripts/opt_gemma/hf_jobs.py`.
+- **Hugging Face Storage Bucket** (`LordNeel/halo-runs`) held job logs and reports synced into `competition/artifacts/`.
+- **Claude Code** (`claude-opus-5-5`) wrote the code and ran the jobs; redacted session logs are committed at `competition/trajectories/opt-gemma-trajectories.tar.gz`.
 
 No partner platform was used (`partner_tracks: []`).
