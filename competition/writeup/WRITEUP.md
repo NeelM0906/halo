@@ -273,4 +273,4 @@ commit that rebuilds it.
   endpoint's JSON extraction, three passes in all as we replaced pages that failed or showed no costs. The
   generator, `scripts/environments/mference_assistant/build_firecrawl_split.py`, checks every extracted item against
   the page text before it enters a task; the slice and its manifest are in `mference_assistant/sources/`.
-- **Lovable** hosts this writeup and the side-by-side replay.
+- **HuggingFace Space** hosts this writeup and the side-by-side replay.

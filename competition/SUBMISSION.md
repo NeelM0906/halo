@@ -12,6 +12,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Best-use tracks: modal, white-circle, firecrawl
 - Team lead: @NeelM0906
 - Branch of the public fork that holds the final code: work
+- Writeup: https://huggingface.co/spaces/LordNeel/halo-ft-hf
 
 ## What changed and why
 
