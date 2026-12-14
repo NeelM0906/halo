@@ -10,6 +10,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Category (optimization tracks): sft-step-time
 - Reference row (optimization tracks): inkling2-mini-sft-lora-1gpu
 - Best-use tracks: modal
+- X post: https://x.com/LeeNArtim/status/2132329892725370939
 - Team lead: @NeelM0906
 - Branch of the public fork that holds the final code: opt-inkling
 - Writeup: https://huggingface.co/spaces/LordNeel/halo-opt-inkling
