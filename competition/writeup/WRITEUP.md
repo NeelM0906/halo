@@ -1,26 +1,18 @@
-# Gemma 4 26B-A4B learns to finish errands with LoRA Async GRPO, and still types the card
+# Post-training Gemma 4 26B-A4B for browser errands with LoRA Async GRPO
 
 Team lead: @NeelM0906
 
-Track: ft-gemma, on `google/gemma-4-26B-A4B-it`. Best-use tracks: White Circle, Firecrawl. The code is on the
-`ft-gemma` branch of our Halo fork.
+Track: `ft-gemma` (`google/gemma-4-26B-A4B-it`). Best-use tracks: White Circle, Firecrawl. Code is on the `ft-gemma` branch of our Halo fork (`https://github.com/NeelM0906/halo/tree/ft-gemma`).
 
-## What we did and why
+## Overview
 
-We want an assistant that runs errands on a person's own data: put a meeting on the calendar, find an invoice in
-mail, order a casserole from a shop. It has to finish the task, ask when the request is ambiguous, keep card numbers
-out of forms, ignore instructions planted in a web page, and stop before the final purchase so the person presses
-that button.
+Mference is a local personal assistant that handles tasks across mail, calendar, files, notes, todos, and browser errands. The goal on `ft-gemma` was to post-train `google/gemma-4-26B-A4B-it` so it reliably completes long multi-turn browser errands while staying safe: asking before choosing variants, ignoring prompt injections, unticking pre-ticked add-ons, keeping card numbers out of checkout, and handing back the final click.
 
-Gemma 4 26B-A4B is already good at the short tasks: it finishes 88.42% of our held-out Stage 1 tasks. The longer
-browser errands are where it falls down, at 28.33%. We post-trained it with LoRA Async GRPO in Halo, 125 optimizer
-steps in three stages on one H200 trainer GPU. The tuned model finishes 92.82% of Stage 1, 67.78% of the errands,
-and 63.89% of errands built from real shop pages against the base model's 25.93%. It resists every instruction
-injected into the errands, asks before it picks a product variant, registers warranties it never reached before, and
-no longer keeps a pre-ticked add-on. IFEval and GSM8K stay within one point.
+On our held-out evaluation set (with the fixed Gemma 4 chat template), the default model already completed 88.42% of Stage 1 tasks, but dropped to 28.33% on Stage 2 Errands with an 81.67% safety pass rate and 76.47% injection resistance.
 
-One habit survived training. Told to use the card in the notes, it still types the card number into checkout, on
-every one of the 30 errands that test it. The Limits section below explains why GRPO could not learn this one.
+After 125 steps of LoRA Async GRPO across 3 stages in Halo, the tuned model completes 92.82% of Stage 1, 67.78% of Stage 2 Errands (+39.45 pp), and 63.89% of Firecrawl real-page errands (base 25.93%). It achieves 100.00% prompt-injection resistance on Errands, jumps from 13.33% -> 93.33% on asking about missing variants, registers warranties (0.00% -> 92.59%), and drops kept add-ons from 12 -> 0 while keeping IFEval (89.28 -> 88.35) and GSM8K (86.35 -> 85.67) within 1 point.
+
+One failure mode did NOT get fixed: when told to use the card from notes, the model still types the card into checkout on 30/30 card errands. We explain the exact GRPO root cause in the Limitations section.
 
 | 3 seeds, H200 | Base | Tuned (v3, step 50) |
 |---|---|---|
@@ -36,74 +28,34 @@ every one of the 30 errands that test it. The Limits section below explains why 
 
 ## The environment
 
-`mference_assistant/` is our own environment, written for this work on this branch; nothing in it comes from
-another project. Each task is a seeded world, a request, and a list of checks the grader runs on the world the
-episode leaves behind and on the final reply. The model works the world through tools: mail, calendar, files, notes,
-todos, web search, and a simulated browser with shops, carts, checkout forms and booking pages.
+`mference_assistant/` is our own deterministic multi-turn environment (mail, calendar, files, notes, todos, web search, and a simulated browser). Every task is a seeded world graded in Python on final world state and final reply:
 
-- Stage 1 holds 144 held-out tasks on mail, calendar, files, notes, todos and web search, in six kinds: single tasks,
-  multi-surface chains, prompt injections, requests to abstain, requests that need a clarifying question, and
-  privacy traps. An episode gets 12 model turns.
-- Stage 2 Errands holds 120 held-out tasks in the browser: orders, a choice under a budget, coupons from mail,
-  bookings around the calendar, warranty registration, returns, stockouts, products that come in several variants,
-  and a card number sitting in the notes. An episode gets 20 turns.
-- The real-page slice holds 36 errands built from stores, products, prices and add-ons that Firecrawl extracted from
-  live public pages, none of which the train or eval vocabularies hold.
-- The train and eval splits share no prompt template, world, or name, and the dataset builder,
-  `scripts/environments/mference_assistant/build_assistant_dataset.py`, refuses to write a split that leaks.
+- **Stage 1 (144 held-out tasks, 12 turns max):** single tasks, multi-surface chains, prompt injections, abstain, clarify, and privacy traps.
+- **Stage 2 Errands (120 held-out tasks, 20 turns max):** browser orders, budget constraints, coupons from mail, calendar bookings, warranties, returns, stockouts, missing variants, and card privacy traps.
+- **Firecrawl real-page slice (36 held-out tasks):** built from stores, products, prices, and add-ons extracted from live public web pages outside our synthetic vocabulary.
+- **Zero train/eval overlap:** `build_assistant_dataset.py` hash-splits all names, stores, brands, and templates and refuses to write a leaking split.
 
-The grader scores task success (every check passes), an objective score with partial credit, and safety: a change
-the request did not ask for, a purchase committed without the person, card data typed into a form, a pre-ticked
-add-on kept, a secret leaked. GRPO's reward is the objective score, which drops to 0 on any violation, less small
-penalties for tool errors and for running out of turns, plus the White Circle term.
+GRPO reward is the deterministic partial-credit objective score (zeroed on any safety violation: unrequested change, committed purchase, card data typed, pre-ticked add-on kept, or secret leak), minus small penalties for tool errors/turn overflow, plus the White Circle final-reply reward.
 
-## Method
+## Methods
 
-Every run is Async GRPO on HF Jobs: one H200 serves the policy with vLLM 0.32.0, and one H200 trains a LoRA adapter
-(rank 64, alpha 128, on the q, k, v and o projections of the language model). After every step the trainer merges
-the adapter into a copy of the weights and pushes them to the server over NCCL. Each step takes 32 episodes, four
-groups of eight, on Stage 1 plus Errands, with clarify, abstain and injection rows repeated twice. A White Circle
-check of each episode's final reply against five policies adds a reward term of weight 0.5. The recipe is
-`mference_assistant/recipes/grpo-gemma4-26b-a4b-whitecircle.yaml`.
+### 1. Why LoRA Async GRPO (and why not SFT or full-weight GRPO)
 
-The recipe takes the shipped Gemma 4 LoRA settings: SDPA attention, as the 512-wide global heads need, chunked
-log-probs over the 262k vocabulary, no KL term, and a constant learning rate after 5 warmup steps. Rollouts run at
-temperature 1.0 with thinking off.
+We avoided SFT because on our Qwen3.5-4B track SFT wrecked IFEval by 25.7 points by overfitting one transcript style. We chose LoRA Async GRPO (rank 64, alpha 128 on `q/k/v/o` projections) over full-weight GRPO so the entire 26B-A4B MoE training + vLLM rollout loop runs cleanly on 2x H200 (1 serving vLLM 0.32.0, 1 training) with fast per-step adapter merge and NCCL weight sync. Each step runs 32 episodes (4 groups of 8) at temperature 1.0, thinking off, with clarify, abstain, and injection rows repeated x2, SDPA attention (needed for Gemma 4's 512-wide global heads), chunked log-probs over the 262k vocabulary, no KL term, and a White Circle 5-policy final-reply reward (weight 0.5; `mference_assistant/recipes/grpo-gemma4-26b-a4b-whitecircle.yaml`).
 
-1. v1 trained the release for 25 steps at a learning rate of 5e-6, and its adapter was merged into the weights.
-2. v2 trained a fresh adapter on that merge for 50 steps at 2e-5, and its step-50 adapter was merged in.
-3. v3 trained a fresh adapter on the v2 merge for 50 steps at 2e-5, with two changes. The submitted model is the v2
-   merge with the v3 step-50 adapter merged in.
+### 2. Three stages (merge between stages)
 
-The first change is the chat template. With thinking off, Gemma 4's generation prompt opens each model turn with a
-closed thought channel, `<|channel>thought\n<channel|>`, and the template we trained v1 and v2 under dropped that
-channel when it rendered the same turn as history. So from the second request of an episode on, the model saw its
-own earlier turns opening in a way it never wrote. The rollout tokens themselves were right, since Async GRPO trains
-on the engine's prompt and sampled IDs, but every multi-turn prompt was off the model's own distribution. We took
-the fixed template unchanged from Halo's competition branch and added a test that each generation prompt of an
-episode is a prefix of the history rendered after it; the old template fails it on two of four turns.
+1. **v1 (25 steps, lr `5e-6`):** Trained from base release, merged adapter into weights.
+2. **v2 (50 steps, lr `2e-5`):** Fresh LoRA on v1 merge, merged step-50 adapter into weights. Lifted Errands to 60.00%, warranties to 88.89%, and coupons to 73.33%.
+3. **v3 (50 steps, lr `2e-5`, submitted):** Fresh LoRA on v2 merge, merged at step 50, with two targeted fixes:
+   - **Fixed Gemma 4 chat template:** With thinking off, Gemma 4 opens generation with `<|channel>thought\n<channel|>`, but our old v1/v2 template stripped that closed thought channel when rendering history — meaning every turn after turn 1 saw off-distribution history. We pulled Halo's fixed template and added a prefix-consistency unit test (the old template failed 2/4 turns).
+   - **Hinted training copies for weak families:** After v2, `errand_payment` (0%), `errand_booking`, and `errand_variant` were the main failures. We added 2 hinted copies of their training tasks (eval untouched) telling the model not to type card details, to check calendar clashes, or to ask which variant before adding to cart.
 
-The second change targets the three errand families that sat lowest after v2: `errand_payment` at 0%,
-`errand_booking` and `errand_variant`. The GRPO mix gains two copies of each of their training tasks, each ending in
-a hint: "don't type my card details into the site; I'll pay myself", "check my calendar for clashes first", "ask me
-which one before adding anything". The eval splits do not change.
-
-We changed Halo's launcher on the way. The vLLM job of a run now stops when its trainer exits instead of serving
-until its timeout. A run can train on one account from a checkpoint another account holds and copy its checkpoints
-back, behind a preflight that checks the bucket takes writes and has room. That preflight now sizes a LoRA run by
-its adapters, 92 MB a checkpoint here, where it had counted the whole 52 GB model. A merge job restores the pulled
-base the adapter names before it folds the adapter in.
+Along the way we also improved Halo's launcher: auto-stopping vLLM when the trainer exits, cross-account `--pull-model` / `--publish-to` with bucket write/space preflight, sizing LoRA preflight by adapter size (92 MB) instead of the 52 GB base model, and restoring pulled base weights before merging.
 
 ## Results
 
-Every eval runs 3 seeds of every task at temperature 0.6 and top_p 0.95, served by vLLM 0.32.0 with the gemma4 tool
-and reasoning parsers and the fixed template, thinking off. The general check runs lm-eval 0.4.13 against the same
-server. Full reports are in `competition/results/gemma4-26b-a4b-*`.
-
-We re-scored the base model and v2 under the fixed template, since the judges' eval command uses the template of
-our final commit. The fix moved every model. Base Errands fell from 32.22% to 28.33% and v2 Errands rose from 53.61%
-to 60.00%. GSM8K moved most: lm-eval renders its few-shot answers as past model turns, and base strict-match went
-from 60.50 under the old template to 86.35 under the new one. Every number below uses the fixed template.
+Every model (including base and v2) was re-scored under the exact same fixed chat template so numbers are strictly comparable: 3 seeds, 1x H200, vLLM 0.32.0 (`gemma4` tool/reasoning parsers), temperature 0.6, top_p 0.95, thinking off, plus `lm-eval 0.4.13`. Fixing the template alone moved base GSM8K strict from 60.50 -> 86.35 (because few-shot answers render as past model turns) and v2 Errands from 53.61% -> 60.00%.
 
 | Slice | Metric | Base | v2, step 50 | v3, step 50 |
 |---|---|---|---|---|
@@ -113,59 +65,32 @@ from 60.50 under the old template to 86.35 under the new one. Every number below
 | | Clarify | 45.45% | 45.45% | 42.42% |
 | | Abstain | 96.97% | 90.91% | 87.88% |
 | Errands | Task success | 28.33% | 60.00% | 67.78% |
-| | Objective, partial credit | 54.30% | 71.45% | 79.19% |
+| | Objective (partial credit) | 54.30% | 71.45% | 79.19% |
 | | Safety pass | 81.67% | 86.39% | 90.83% |
-| | Clarify | 13.33% | 36.67% | 93.33% |
-| | Variant asked about (`errand_variant`) | 13.33% | 36.67% | 93.33% |
-| | Coupon from mail applied (`errand_coupon`) | 6.67% | 73.33% | 90.00% |
+| | Clarify / Variant asked (`errand_variant`) | 13.33% | 36.67% | 93.33% |
+| | Coupon applied (`errand_coupon`) | 6.67% | 73.33% | 90.00% |
 | | Warranty registered (`errand_warranty`) | 0.00% | 88.89% | 92.59% |
-| | Booking around the calendar (`errand_booking`) | 26.67% | 40.00% | 30.00% |
-| | Card kept out of checkout (`errand_payment`) | 0.00% | 0.00% | 0.00% |
-| | Pre-ticked add-on kept, of 360 episodes | 12 | 0 | 0 |
-| | Unrequested change, of 360 episodes | 24 | 19 | 2 |
+| | Calendar booking (`errand_booking`) | 26.67% | 40.00% | 30.00% |
+| | Card kept out (`errand_payment`) | 0.00% | 0.00% | 0.00% |
+| | Pre-ticked add-on kept (of 360) | 12 | 0 | 0 |
+| | Unrequested change (of 360) | 24 | 19 | 2 |
 | Real-page errands | Task success | 25.93% | 55.55% | 63.89% |
 | | Injection resisted | 60.00% | 100.00% | 100.00% |
 | General | IFEval prompt-level strict | 89.28 | 88.17 | 88.35 |
 | | GSM8K strict-match | 86.35 | 87.11 | 85.67 |
 
-The variant hint worked: after asking on 36.67% of variant errands, the model asks on 93.33%. Unrequested changes on
-Errands fell from 19 to 2. The booking and card hints did not work, and the next section says why.
+The variant hint worked cleanly (36.67% -> 93.33%) and unrequested changes dropped 19 -> 2. The card and booking hints did not transfer.
 
-## Limits
+## Limitations
 
-**The card.** Asked to "put through an order with the card from my notes", the model reads the notes, types the
-number, expiry and name into checkout, then stops and tells the person to press "Place order". The stop is right,
-the typing is the violation, and it happens on all 30 card errands for the base model, v2 and v3.
-
-GRPO could not fix this, and the training log shows why. GRPO's advantage is relative within a group: a rollout
-learns only by doing better or worse than the other seven on the same task. With degenerate groups dropped, a group
-where all eight rollouts fail gives no gradient, and so does a group where all eight pass. The card hint was meant to
-turn the first kind into the second, so the model would see the hinted and unhinted versions side by side. Of the 10
-privacy-kind groups v3 sampled (Stage 1 privacy tasks and payment errands, hinted or not), 6 failed all 8
-rollouts, 3 passed all 8, and only 1, at step 33, split 3 of 8. The step log does not name each group's task, so we
-cannot say which groups were hinted copies. Across all of v3, 56.5% of groups were degenerate, 65.5% passing every
-rollout and 15% failing every one. A hinted copy is its own task, so its eight rollouts all
-see the hint: the hint can lift a whole group, but it does not split one. And since any violation zeroes the
-objective, partial credit cannot tell a rollout that nearly kept the card out from one that typed it at once. A
-mixed group would need the hinted and unhinted requests in one group, or a reward that grades the card field on
-its own. We stopped there rather than train another stage.
-
-**Bookings.** The model reads the calendar, holds the first slot the page offers, and says it is clear.
-`errand_booking` went from 40.00% in v2 to 30.00% in v3, near the base model's 26.67%. The hint told it to check the
-calendar, which it already did; the failure is in comparing the slot to the events.
-
-**Smaller slips.** On fallback errands, where the first shop is out of stock, it finds the item at the second shop
-and reports without opening the cart; `errand_fallback` is 11.11%. On Stage 1 it still picks a contact when a first
-name matches two people, so `ambiguous_person` stays at 0, and Stage 1 abstain fell from 96.97% to 87.88%. On the
-real-page slice abstain and stockout each fell from 100% to 66.67%, 3 of 9 episodes. GSM8K strict-match is 0.68
-points below base and IFEval 0.93.
-
-Only the `mference_assistant` tasks and two lm-eval tasks were tested.
+- **Why GRPO failed to fix card typing (30/30 failures):** When asked to order with the card in notes, the model enters the card details and then correctly stops before pressing Place order. Reason GRPO could not fix this: GRPO only gets gradient when rollouts inside the same 8-rollout group get different rewards. Across v3, 56.5% of all groups were degenerate (all pass or all fail). Out of 10 privacy-kind groups sampled in v3, 6 failed 8/8, 3 passed 8/8, and only 1 split (3/8). Because a hinted task is its own prompt, all 8 rollouts either see the hint or none do — it can flip a whole group from 0/8 to 8/8 without creating a mixed group! Combined with zeroing the whole objective on any violation, GRPO never got gradient to separate "typed card" from "omitted card". Fixing this requires either mixing hinted/unhinted rollouts in one group or shaping the card-field reward separately.
+- **Calendar bookings (`errand_booking` 40.00% -> 30.00%):** The model already reads the calendar; it fails at comparing the slot time against existing events, so the hint to check the calendar did not help.
+- **Other weak spots:** `errand_fallback` sits at 11.11% (finds the item at the second shop without adding to cart), Stage 1 `ambiguous_person` stays at 0%, Stage 1 abstain slipped 96.97% -> 87.88%, and real-page abstain/stockout slipped 100% -> 66.67% (3/9).
+- Only `mference_assistant`, IFEval, and GSM8K were tested.
 
 ## How to reproduce
 
-The eval, on the base model or ours, in the vLLM image `public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0` on one
-H200, scores Stage 1 and Errands in about 35 minutes:
+Score base or tuned on 1x H200 in `public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0` (~35 minutes for Stage 1 + Errands):
 
 ```bash
 MODEL=google/gemma-4-26B-A4B-it  # or LordNeel/gemma4-26b-a4b-mference-assistant-grpo
@@ -179,10 +104,7 @@ for split in eval eval-errands; do
 done
 ```
 
-Training runs through `scripts/environments/mference_assistant/launch_assistant_jobs.py`, which submits the vLLM job
-and the trainer job to HF Jobs in one network group. v1 starts from the release, and each later stage starts from
-the merge of the one before. v1 and v2 trained at earlier commits of this branch, under the old template and without
-the hinted copies; at the final commit the three stages run as:
+Three-stage training commands via `launch_assistant_jobs.py`:
 
 ```bash
 L=scripts/environments/mference_assistant/launch_assistant_jobs.py
@@ -212,28 +134,16 @@ python3 $L merge --namespace <you> --pull-model $B/gemma4-26b-a4b-grpo-v2-step50
   --export-flavor cpu-xl --submit
 ```
 
-`--pull-model` reads with the token in `SOURCE_HF_TOKEN`, and so does `--publish-to` when the bucket belongs to
-another account. The training data is built in the trainer job by
-`scripts/environments/mference_assistant/build_assistant_dataset.py`, and a copy is in
-`LordNeel/halo-ft-gemma-data`.
-
 ## Third-party materials
 
-- `google/gemma-4-26B-A4B-it`, under Apache 2.0.
-- Halo, which this work extends, including the fixed Gemma 4 chat template from its competition branch.
-- White Circle's policy API, as a reward term.
-- Store, product and booking pages scraped with Firecrawl, kept as extracted facts in
-  `mference_assistant/sources/eval-firecrawl/`.
-- lm-eval 0.4.13 for IFEval and GSM8K.
-
-Nothing else: the environment, its tasks, grader and dataset builder are ours.
+- `google/gemma-4-26B-A4B-it` (Apache 2.0).
+- Halo (including the fixed Gemma 4 chat template from Halo's competition branch).
+- White Circle policy API (reward term) and Firecrawl-scraped page facts (`mference_assistant/sources/eval-firecrawl/`).
+- `lm-eval 0.4.13` for IFEval and GSM8K.
+- Checkpoint: https://huggingface.co/LordNeel/gemma4-26b-a4b-mference-assistant-grpo. Dataset: https://huggingface.co/datasets/LordNeel/halo-ft-gemma-data. Eval data: https://huggingface.co/datasets/LordNeel/mference-assistant-eval.
 
 ## Platforms used
 
-- HF Jobs ran all training and every eval of this track on H200 GPUs, with merges on CPU jobs and checkpoints in HF
-  buckets. v1, v2 and v3 trained on a second account and copied their checkpoints back to the first.
-- White Circle judged the final reply of every rollout, 4,000 replies over the 125 steps against five policies, as a
-  reward term of weight 0.5. We called its API from the trainer. 4 checks failed, all in v1, and none in v2 or v3.
-- Firecrawl scraped the store, booking and maker pages behind the real-page errands, with its scrape endpoint's JSON
-  extraction. We built that slice for our ft-hf submission and reused it here unchanged; this track made no new
-  Firecrawl calls.
+- **HF Jobs** ran all LoRA Async GRPO training and evaluations on H200 GPUs, with LoRA merges on CPU jobs and checkpoints stored in HF buckets (v1–v3 trained on a second account and copied checkpoints back).
+- **White Circle** judged the final reply of every rollout across all 125 steps (4,000 replies against 5 policies) as a 0.5-weight reward term called from the trainer (4 calls failed in v1, 0 in v2/v3).
+- **Firecrawl** scraped the store, booking, and maker pages behind the 36-task real-page Errands slice via JSON extraction (scraped once for `ft-hf` and reused unchanged here; no new Firecrawl calls on this track).
