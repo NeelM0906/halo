@@ -10,6 +10,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Category (optimization tracks): data-processing
 - Reference row (optimization tracks): qwen3-4b-data-processing-cpu16
 - Best-use tracks: none
+- X post: https://x.com/LeeNArtim/status/2132322562180874502
 - Team lead: @NeelM0906
 - Branch of the public fork that holds the final code: `opt-hf`
 - Trajectories: `competition/trajectories/opt-hf-trajectories.tar.gz`, the Claude Code session with secrets and personal details redacted
