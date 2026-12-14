@@ -16,23 +16,35 @@ header.hero .meta { color:var(--muted); font-size:14px; margin:0 0 16px; }
 .kpi { background:var(--accent-soft); border:1px solid #dbeafe; border-radius:10px; padding:12px 14px; }
 .kpi .val { font-size:22px; font-weight:700; color:var(--accent); line-height:1.2; }
 .kpi .lbl { font-size:12px; color:var(--muted); margin-top:4px; }
-/* 3Blue1Brown Three.js Interactive Stage */
-.stage-card { background:#0b0f17; color:#e6edf3; border:1px solid #1f2a3c; border-radius:14px; overflow:hidden; margin-bottom:24px; box-shadow:0 10px 30px rgba(11,15,23,0.16); }
-.stage-top { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:14px 18px; border-bottom:1px solid #1c2638; background:#0f1522; }
-.stage-title { font-size:14px; font-weight:600; color:#58c4dd; letter-spacing:0.01em; }
-.stage-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.stage-btn { background:#182235; color:#e6edf3; border:1px solid #2b3a55; border-radius:8px; padding:5px 11px; font-size:12.5px; cursor:pointer; transition:all .15s; }
-.stage-btn:hover { border-color:#58c4dd; color:#58c4dd; }
-.stage-btn.active { background:#58c4dd; color:#0b0f17; border-color:#58c4dd; font-weight:600; }
-.stage-canvas-wrap { position:relative; width:100%; height:360px; background:radial-gradient(circle at 50% 45%, #131c2e 0%, #0b0f17 75%); }
-.stage-canvas-wrap canvas { display:block; width:100%; height:100%; }
-.stage-hud { position:absolute; top:12px; left:14px; pointer-events:none; font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace; color:#9fb3c8; background:rgba(11,15,23,0.72); border:1px solid rgba(88,196,221,0.22); border-radius:8px; padding:7px 10px; }
-.stage-hud strong { color:#f0c419; }
-.stage-hint { position:absolute; bottom:10px; right:14px; pointer-events:none; font-size:11px; color:#64748b; }
-.stage-story { padding:16px 20px 18px; background:#0d1320; border-top:1px solid #1c2638; }
-.stage-story .step-kicker { font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace; color:#f0c419; text-transform:uppercase; letter-spacing:0.06em; margin-bottom:4px; }
+/* High-Fidelity Interactive 3D Hardware & Policy Visualizer */
+.stage-card { background:#070b12; color:#e6edf3; border:1px solid #1b283b; border-radius:16px; overflow:hidden; margin-bottom:26px; box-shadow:0 18px 44px rgba(4,8,18,0.28); }
+.stage-top { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:13px 18px; border-bottom:1px solid #162235; background:linear-gradient(180deg,#0e1626 0%,#0a101d 100%); }
+.stage-title { display:flex; align-items:center; gap:9px; font-size:13.5px; font-weight:600; color:#e2e8f0; letter-spacing:0.01em; }
+.stage-pill { font:10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace; text-transform:uppercase; letter-spacing:0.08em; padding:4px 8px; border-radius:6px; background:rgba(56,189,248,0.12); color:#38bdf8; border:1px solid rgba(56,189,248,0.32); }
+.stage-controls { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.stage-btn { background:#131e30; color:#cbd5e1; border:1px solid #24354e; border-radius:7px; padding:5px 10px; font-size:12px; font-weight:500; cursor:pointer; transition:all .15s; }
+.stage-btn:hover { border-color:#38bdf8; color:#f8fafc; background:#182740; }
+.stage-btn.active { background:#38bdf8; color:#070b12; border-color:#38bdf8; font-weight:700; }
+.stage-canvas-wrap { position:relative; width:100%; height:440px; background:radial-gradient(ellipse at 50% 42%, #111d32 0%, #070b12 78%); user-select:none; }
+@media (max-width: 640px) { .stage-canvas-wrap { height:350px; } }
+.stage-canvas-wrap canvas { display:block; width:100%; height:100%; cursor:grab; }
+.stage-canvas-wrap canvas:active { cursor:grabbing; }
+.stage-hud { position:absolute; top:14px; left:14px; pointer-events:none; font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; color:#cbd5e1; background:rgba(7,11,18,0.78); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); border:1px solid rgba(56,189,248,0.28); border-radius:10px; padding:9px 12px; box-shadow:0 8px 24px rgba(0,0,0,0.35); }
+.stage-hud strong { color:#fbbf24; font-weight:700; }
+.stage-telemetry { position:absolute; bottom:12px; left:14px; right:14px; pointer-events:none; display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:10px; }
+.stage-gauges { display:flex; gap:10px; flex-wrap:wrap; }
+.stage-gauge { background:rgba(7,11,18,0.78); backdrop-filter:blur(8px); border:1px solid rgba(148,163,184,0.2); border-radius:8px; padding:6px 10px; min-width:128px; font:11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace; }
+.stage-gauge .g-lbl { color:#94a3b8; text-transform:uppercase; font-size:9.5px; letter-spacing:0.06em; }
+.stage-gauge .g-val { color:#f8fafc; font-weight:700; font-size:12.5px; margin-top:2px; }
+.stage-gauge .g-bar { height:4px; background:#1e293b; border-radius:99px; margin-top:5px; overflow:hidden; }
+.stage-gauge .g-fill { height:100%; border-radius:99px; transition:width .45s ease, background .45s ease; }
+.stage-cam-bar { pointer-events:auto; display:flex; gap:5px; align-items:center; }
+.stage-cam-btn { background:rgba(15,23,42,0.82); color:#94a3b8; border:1px solid #24354e; border-radius:6px; padding:4px 8px; font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace; cursor:pointer; }
+.stage-cam-btn:hover { color:#f8fafc; border-color:#38bdf8; }
+.stage-story { padding:16px 20px 18px; background:linear-gradient(180deg,#0b1220 0%,#080d17 100%); border-top:1px solid #162235; }
+.stage-story .step-kicker { font:11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace; color:#fbbf24; text-transform:uppercase; letter-spacing:0.07em; margin-bottom:4px; }
 .stage-story h3 { margin:0 0 6px; font-size:17px; color:#f8fafc; }
-.stage-story p { margin:0; font-size:14.5px; line-height:1.6; color:#cbd5e1; }
+.stage-story p { margin:0; font-size:14.5px; line-height:1.62; color:#cbd5e1; }
 main { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:30px 32px; }
 h2 { margin:30px 0 12px; font-size:21px; padding-bottom:6px; border-bottom:1px solid var(--border); }
 h2:first-child { margin-top:0; }
@@ -73,39 +85,47 @@ a:hover { text-decoration:underline; }
     <div class="kpis"><div class="kpi"><div class="val">1.5637x</div><div class="lbl">Speedup (+56.37%)</div></div><div class="kpi"><div class="val">4,812.1</div><div class="lbl">rows/s (base 3,077.3)</div></div><div class="kpi"><div class="val">36.1 s</div><div class="lbl">Median wall (base 47.9 s)</div></div><div class="kpi"><div class="val">Bit-exact</div><div class="lbl">Identical batch digests</div></div></div>
   </header>
 
-<section class="stage-card" id="b1b-stage">
+<section class="stage-card" id="viz-stage">
   <div class="stage-top">
-    <div class="stage-title">3D Visual Story (Three.js · 3Blue1Brown style) — 16-CPU Raw-Text Dataset Pipeline Race (Bit-Identical)</div>
-    <div class="stage-controls" id="b1b-controls">
-      <button class="stage-btn" id="b1b-play">Pause</button>
+    <div class="stage-title"><span class="stage-pill">16-CPU Pipeline Simulator</span><span>FineWeb-Edu Raw-Text Bake: Broadcast Hub, 16 Worker Cores & Byte-Balanced Shards</span></div>
+    <div class="stage-controls" id="viz-controls">
+      <button class="stage-btn" id="viz-play">Pause</button>
     </div>
   </div>
-  <div class="stage-canvas-wrap" id="b1b-wrap">
-    <div class="stage-hud" id="b1b-hud">Loading WebGL scene...</div>
-    <div class="stage-hint">Drag to orbit · Click chapters to step</div>
+  <div class="stage-canvas-wrap" id="viz-wrap">
+    <div class="stage-hud" id="viz-hud">Initializing WebGL simulator...</div>
+    <div class="stage-telemetry">
+      <div class="stage-gauges" id="viz-gauges"></div>
+      <div class="stage-cam-bar">
+        <button class="stage-cam-btn" id="viz-zoom-in" title="Zoom in">+</button>
+        <button class="stage-cam-btn" id="viz-zoom-out" title="Zoom out">-</button>
+        <button class="stage-cam-btn" id="viz-reset" title="Reset view">Reset view</button>
+      </div>
+    </div>
   </div>
   <div class="stage-story">
-    <div class="step-kicker" id="b1b-kicker"></div>
-    <h3 id="b1b-heading"></h3>
-    <p id="b1b-caption"></p>
+    <div class="step-kicker" id="viz-kicker"></div>
+    <h3 id="viz-heading"></h3>
+    <p id="viz-caption"></p>
   </div>
 </section>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
 
-const CFG = {"title": "16-CPU Raw-Text Dataset Pipeline Race (Bit-Identical)", "steps": [{"short": "Base (47.9s)", "tag": "3,077.3 rows/s", "heading": "6s pickle freeze, uneven workers, and a full second filter pass", "story": "Base Halo spent ~6s pickling Python vocab/merges before 16 workers even started, tokenized one doc at a time, gave workers equal row counts (so whoever got long docs lagged), and ran a full second filter pass to drop empty docs.", "hud": "Base: <strong>3,077.3 rows/s</strong><br/>Wall time: <strong>47.9 s</strong><br/>Pickle stall: <strong>~6 s</strong>", "mode": "lanes", "bars": [0.45, 0.95, 0.52, 0.4, 0.88, 0.48, 0.61, 0.98], "barColors": ["coral", "coral", "coral", "coral", "coral", "coral", "coral", "coral"], "goodRatio": 0.25, "jitter": 0.55, "arrowScale": 0.25, "ringScale": 1.3}, {"short": "Batched + Rust", "tag": "4,657.4 rows/s", "heading": "Drop empties inline + serialize only the Rust JSON tokenizer", "story": "Batched map drops empty docs inline (killing the second pass), batched tokenizer calls add +10.6%, and pickling only the Rust tokenizers JSON kills the ~6s Python pickle stall (+13.54%).", "hud": "After C1-C3: <strong>4,657.4 rows/s</strong><br/>Rust enc gain: <strong>+13.54%</strong>", "mode": "lanes", "bars": [0.72, 0.9, 0.75, 0.7, 0.86, 0.74, 0.78, 0.91], "barColors": ["cyan", "gold", "cyan", "cyan", "gold", "cyan", "cyan", "gold"], "goodRatio": 0.72, "jitter": 0.22, "arrowScale": 1.0, "ringScale": 1.0}, {"short": "Byte-Balanced", "tag": "4,812.1 rows/s \u00b7 36.1s", "heading": "Equal text bytes per worker = all 16 finish together (1.5637x)", "story": "Splitting Arrow string columns by equal text bytes instead of equal row counts kills the tail stragglers (+9.16%). Final speed: 4,812.1 rows/s (1.5637x) with bit-identical batch_digests_sha256.", "hud": "Head: <strong>4,812.1 rows/s</strong><br/>Speedup: <strong>1.5637x (+56.37%)</strong><br/>Batches: <strong>Bit-identical</strong>", "mode": "lanes", "bars": [0.92, 0.93, 0.92, 0.91, 0.93, 0.92, 0.92, 0.93], "barColors": ["green", "green", "green", "green", "green", "green", "green", "green"], "goodRatio": 1.0, "jitter": 0.04, "arrowScale": 1.45, "ringScale": 0.85}]};
-const wrap = document.getElementById('b1b-wrap');
-const hud = document.getElementById('b1b-hud');
-const kicker = document.getElementById('b1b-kicker');
-const heading = document.getElementById('b1b-heading');
-const caption = document.getElementById('b1b-caption');
-const controls = document.getElementById('b1b-controls');
-const playBtn = document.getElementById('b1b-play');
+const CFG = {"pill": "16-CPU Pipeline Simulator", "title": "FineWeb-Edu Raw-Text Bake: Broadcast Hub, 16 Worker Cores & Byte-Balanced Shards", "sceneType": "cpu_hf", "cam": {"yaw": 0.38, "pitch": 0.42, "dist": 14.0}, "steps": [{"short": "Base (47.9s)", "tag": "3,077.3 rows/s \u00b7 1.00x", "heading": "6s Python pickle freeze, uneven row shards & a second filter pass", "story": "Base prepare_dataset.py spent ~6 s pickling Python vocab/merges before 16 workers could start, tokenized one doc at a time, dealt equal row counts (so workers holding long docs trailed far behind), and re-scanned the dataset in a second filter pass to drop empties.", "hud": "Base Speed: <strong>3,077.3 rows/s (47.9 s)</strong><br/>Startup Stall: <strong>~6 s Python pickle</strong><br/>Tail Stragglers: <strong>Uneven row-count shards</strong>", "gauges": [{"lbl": "Throughput", "val": "3,077.3 rows/s", "pct": 64, "color": "#f87171"}, {"lbl": "16-Core Balance", "val": "Ragged (Stragglers)", "pct": 42, "color": "#fb923c"}, {"lbl": "Pickle Stall", "val": "~6.0 s Freeze", "pct": 90, "color": "#f87171"}], "pickleStall": 1.0, "secondPass": 1.0, "balance": 0.0, "speed": 0.52}, {"short": "Batched + Rust JSON", "tag": "4,657.4 rows/s \u00b7 +13.5% Rust", "heading": "Drop empties inline + broadcast tiny Rust tokenizers JSON", "story": "Batched map drops empty docs inline (deleting the entire second pass), batched tokenizer calls add +10.6%, and shipping only the Rust tokenizers JSON kills the ~6 s Python pickle freeze (+13.54%).", "hud": "After C1\u2013C3: <strong>4,657.4 rows/s</strong><br/>Filter Pass 2: <strong>Eliminated (inline drop)</strong><br/>Rust JSON: <strong>Kills ~6 s pickle (+13.54%)</strong>", "gauges": [{"lbl": "Throughput", "val": "4,657.4 rows/s", "pct": 94, "color": "#38bdf8"}, {"lbl": "16-Core Balance", "val": "Moderate Tail", "pct": 74, "color": "#fbbf24"}, {"lbl": "Pickle Stall", "val": "<0.1 s (Rust JSON)", "pct": 8, "color": "#34d399"}], "pickleStall": 0.0, "secondPass": 0.0, "balance": 0.45, "speed": 0.86}, {"short": "Byte-Balanced (36.1s)", "tag": "4,812.1 rows/s \u00b7 1.5637x", "heading": "Byte-balanced Arrow sharding finishes all 16 cores in lockstep", "story": "Splitting Arrow string columns by equal text bytes instead of equal row counts eliminates long-document tail stragglers (+9.16%). All 16 CPU lanes cross the finish line together at 4,812.1 rows/s (36.1 s, 1.5637x) with bit-identical batch_digests_sha256.", "hud": "Final Speed: <strong>4,812.1 rows/s (1.5637x)</strong><br/>Median Wall: <strong>47.9 s -> 36.1 s</strong><br/>Digest Check: <strong>Bit-identical batches</strong>", "gauges": [{"lbl": "Throughput", "val": "4,812.1 rows/s", "pct": 100, "color": "#34d399"}, {"lbl": "16-Core Balance", "val": "98% Lockstep", "pct": 98, "color": "#34d399"}, {"lbl": "Output Parity", "val": "Bit-Identical SHA256", "pct": 100, "color": "#fbbf24"}], "pickleStall": 0.0, "secondPass": 0.0, "balance": 1.0, "speed": 1.0}]};
+const wrap = document.getElementById('viz-wrap');
+const hud = document.getElementById('viz-hud');
+const gaugesEl = document.getElementById('viz-gauges');
+const kicker = document.getElementById('viz-kicker');
+const heading = document.getElementById('viz-heading');
+const caption = document.getElementById('viz-caption');
+const controls = document.getElementById('viz-controls');
+const playBtn = document.getElementById('viz-play');
 
 let activeStep = 0;
 let playing = true;
 let stepTimer = 0;
-const STEP_DURATION = 5.5;
+const STEP_DURATION = 6.2;
 
 const stepBtns = CFG.steps.map((s, idx) => {
   const b = document.createElement('button');
@@ -119,106 +139,1075 @@ playBtn.onclick = () => { playing = !playing; playBtn.textContent = playing ? 'P
 
 function syncUI() {
   const s = CFG.steps[activeStep];
-  kicker.textContent = `Chapter ${activeStep + 1} of ${CFG.steps.length} · ${s.tag}`;
+  kicker.textContent = `Stage ${activeStep + 1} of ${CFG.steps.length} · ${s.tag}`;
   heading.textContent = s.heading;
   caption.textContent = s.story;
   hud.innerHTML = s.hud;
+  gaugesEl.innerHTML = (s.gauges || []).map(g =>
+    `<div class="stage-gauge"><div class="g-lbl">${g.lbl}</div><div class="g-val">${g.val}</div><div class="g-bar"><div class="g-fill" style="width:${g.pct}%;background:${g.color}"></div></div></div>`
+  ).join('');
   stepBtns.forEach((b, i) => b.classList.toggle('active', i === activeStep));
 }
 syncUI();
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.16;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 wrap.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(44, wrap.clientWidth / wrap.clientHeight, 0.1, 100);
-let yaw = 0.38, pitch = 0.36, dist = 12.2;
+scene.fog = new THREE.FogExp2(0x070b12, 0.022);
+
+const camera = new THREE.PerspectiveCamera(40, wrap.clientWidth / wrap.clientHeight, 0.1, 120);
+const camInit = CFG.cam || { yaw: 0.45, pitch: 0.42, dist: 14.0 };
+let yaw = camInit.yaw, pitch = camInit.pitch, dist = camInit.dist;
+let targetYaw = yaw, targetPitch = pitch, targetDist = dist;
 let dragging = false, lx = 0, ly = 0;
+
 renderer.domElement.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; });
 window.addEventListener('pointerup', () => { dragging = false; });
 window.addEventListener('pointermove', e => {
   if (!dragging) return;
-  yaw -= (e.clientX - lx) * 0.007;
-  pitch = Math.max(0.08, Math.min(1.25, pitch + (e.clientY - ly) * 0.006));
+  targetYaw -= (e.clientX - lx) * 0.0075;
+  targetPitch = Math.max(0.14, Math.min(1.22, targetPitch + (e.clientY - ly) * 0.006));
   lx = e.clientX; ly = e.clientY;
 });
+document.getElementById('viz-zoom-in').onclick = () => { targetDist = Math.max(7.5, targetDist - 1.6); };
+document.getElementById('viz-zoom-out').onclick = () => { targetDist = Math.min(22.0, targetDist + 1.6); };
+document.getElementById('viz-reset').onclick = () => { targetYaw = camInit.yaw; targetPitch = camInit.pitch; targetDist = camInit.dist; };
 
-scene.add(new THREE.AmbientLight(0xdbeafe, 0.75));
-const keyLight = new THREE.DirectionalLight(0x58c4dd, 1.3);
-keyLight.position.set(6, 10, 7);
+// Studio + Hardware Lighting
+scene.add(new THREE.HemisphereLight(0xcbe8ff, 0x0b1220, 0.72));
+const keyLight = new THREE.DirectionalLight(0xe0f2fe, 1.45);
+keyLight.position.set(7, 13, 8);
 scene.add(keyLight);
-const rimLight = new THREE.DirectionalLight(0xf0c419, 0.7);
-rimLight.position.set(-7, 5, -6);
+const rimLight = new THREE.DirectionalLight(0xfbbf24, 0.72);
+rimLight.position.set(-9, 6, -7);
 scene.add(rimLight);
-
-// 3Blue1Brown coordinate grid
-const grid = new THREE.GridHelper(14, 14, 0x26466d, 0x162338);
-grid.position.y = -2.2;
-scene.add(grid);
-
-const COLORS = {
-  cyan: 0x58c4dd,
-  gold: 0xf0c419,
-  green: 0x83c167,
-  coral: 0xfc6255,
-  muted: 0x475569,
-  purple: 0x9a72ac,
-};
+const accentPt = new THREE.PointLight(0x38bdf8, 2.2, 22, 1.5);
+accentPt.position.set(0, 3.6, 2.5);
+scene.add(accentPt);
 
 const disposables = [];
-const trackMat = (m) => { disposables.push(m); return m; };
-const trackGeo = (g) => { disposables.push(g); return g; };
+function track(x) { if (x) disposables.push(x); return x; }
 
-// Build reusable 3B1B animated primitives (32 morphing nodes + 8 bars + 1 accent ring + 1 gradient arrow)
-const NODES = 32;
-const nodeGeo = trackGeo(new THREE.SphereGeometry(0.19, 18, 18));
-const nodeMeshes = [];
-for (let i = 0; i < NODES; i++) {
-  const mat = trackMat(new THREE.MeshStandardMaterial({ color: COLORS.cyan, emissive: COLORS.cyan, emissiveIntensity: 0.35, roughness: 0.25, metalness: 0.15 }));
-  const m = new THREE.Mesh(nodeGeo, mat);
-  scene.add(m);
-  nodeMeshes.push(m);
+// Procedural silicon substrate texture with micro circuit traces
+function makeSiliconTex(accentHex = '#38bdf8') {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#09101d';
+  g.fillRect(0, 0, 512, 512);
+  g.strokeStyle = 'rgba(56,189,248,0.09)';
+  g.lineWidth = 1;
+  for (let i = 0; i <= 512; i += 32) {
+    g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 512); g.stroke();
+    g.beginPath(); g.moveTo(0, i); g.lineTo(512, i); g.stroke();
+  }
+  g.strokeStyle = accentHex;
+  g.globalAlpha = 0.22;
+  g.lineWidth = 1.6;
+  for (let k = 0; k < 28; k++) {
+    const x = (k * 47) % 480 + 16;
+    const y = (k * 83) % 480 + 16;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + 48, y);
+    g.lineTo(x + 64, y + 16);
+    g.lineTo(x + 112, y + 16);
+    g.stroke();
+    g.beginPath(); g.arc(x, y, 2.5, 0, Math.PI * 2); g.fillStyle = accentHex; g.fill();
+  }
+  const tex = track(new THREE.CanvasTexture(c));
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  return tex;
 }
 
-const barGeo = trackGeo(new THREE.BoxGeometry(0.68, 1, 0.68));
-const barMeshes = [];
-for (let i = 0; i < 8; i++) {
-  const mat = trackMat(new THREE.MeshStandardMaterial({ color: COLORS.cyan, emissive: COLORS.cyan, emissiveIntensity: 0.22, roughness: 0.3, transparent: true, opacity: 0.92 }));
-  const m = new THREE.Mesh(barGeo, mat);
-  scene.add(m);
-  barMeshes.push(m);
+// Floating crisp 3D hardware label sprite
+function makeLabel(text, accent = '#38bdf8', scale = 2.6) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 88;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 512, 88);
+  g.fillStyle = 'rgba(7, 11, 18, 0.84)';
+  g.strokeStyle = accent;
+  g.lineWidth = 3;
+  const r = 16;
+  g.beginPath();
+  g.moveTo(r + 6, 10); g.lineTo(506 - r, 10); g.quadraticCurveTo(506, 10, 506, 10 + r);
+  g.lineTo(506, 78 - r); g.quadraticCurveTo(506, 78, 506 - r, 78);
+  g.lineTo(r + 6, 78); g.quadraticCurveTo(6, 78, 6, 78 - r);
+  g.lineTo(6, 10 + r); g.quadraticCurveTo(6, 10, r + 6, 10);
+  g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = '#f8fafc';
+  g.font = '700 28px ui-monospace, SFMono-Regular, Menlo, monospace';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 256, 45);
+  const tex = track(new THREE.CanvasTexture(c));
+  const mat = track(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+  const sp = new THREE.Sprite(mat);
+  sp.scale.set(scale, scale * (88 / 512), 1);
+  return sp;
 }
 
-const ringGeo = trackGeo(new THREE.TorusGeometry(2.3, 0.045, 16, 80));
-const ringMat = trackMat(new THREE.MeshStandardMaterial({ color: COLORS.gold, emissive: COLORS.gold, emissiveIntensity: 0.5 }));
-const ring = new THREE.Mesh(ringGeo, ringMat);
-ring.rotation.x = Math.PI / 2;
-ring.position.y = -2.15;
-scene.add(ring);
+// Silicon PCB floor
+const pcbGeo = track(new THREE.BoxGeometry(14.5, 0.22, 9.6));
+const pcbMat = track(new THREE.MeshStandardMaterial({ map: makeSiliconTex(), roughness: 0.45, metalness: 0.55 }));
+const pcb = new THREE.Mesh(pcbGeo, pcbMat);
+pcb.position.y = -2.35;
+scene.add(pcb);
+const pcbEdge = new THREE.LineSegments(
+  track(new THREE.EdgesGeometry(pcbGeo)),
+  track(new THREE.LineBasicMaterial({ color: 0x1e3a5f, transparent: true, opacity: 0.7 }))
+);
+pcbEdge.position.copy(pcb.position);
+scene.add(pcbEdge);
 
-// Advantage / speedup arrow
-const arrowGroup = new THREE.Group();
-const shaftGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 16));
-const headGeo = trackGeo(new THREE.ConeGeometry(0.18, 0.45, 18));
-const arrowMat = trackMat(new THREE.MeshStandardMaterial({ color: COLORS.gold, emissive: COLORS.gold, emissiveIntensity: 0.55 }));
-const shaft = new THREE.Mesh(shaftGeo, arrowMat);
-shaft.position.y = 1.1;
-const head = new THREE.Mesh(headGeo, arrowMat);
-head.position.y = 2.35;
-arrowGroup.add(shaft, head);
-arrowGroup.position.set(0, -2.0, 0);
-scene.add(arrowGroup);
-
-const clock = new THREE.Clock();
+const C = {
+  cyan: new THREE.Color(0x38bdf8),
+  emerald: new THREE.Color(0x34d399),
+  gold: new THREE.Color(0xfbbf24),
+  coral: new THREE.Color(0xf87171),
+  amber: new THREE.Color(0xfb923c),
+  slate: new THREE.Color(0x1e293b),
+  dim: new THREE.Color(0x151f31),
+};
 const tmpColor = new THREE.Color();
 
-function lerp(a, b, t) { return a + (b - a) * t; }
+// Helper to build a detailed Mini GPU SM Tile
+function createSMTile(w = 0.62, d = 0.62) {
+  const grp = new THREE.Group();
+  const baseGeo = track(new THREE.BoxGeometry(w, 0.14, d));
+  const baseMat = track(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.78 }));
+  const base = new THREE.Mesh(baseGeo, baseMat);
+  grp.add(base);
+  const coreGeo = track(new THREE.BoxGeometry(w * 0.76, 0.24, d * 0.76));
+  const coreMat = track(new THREE.MeshStandardMaterial({
+    color: 0x1e293b, emissive: 0x1e293b, emissiveIntensity: 0.2, roughness: 0.25, metalness: 0.65
+  }));
+  const core = new THREE.Mesh(coreGeo, coreMat);
+  core.position.y = 0.14;
+  grp.add(core);
+  const wire = new THREE.LineSegments(
+    track(new THREE.EdgesGeometry(coreGeo)),
+    track(new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.55 }))
+  );
+  wire.position.copy(core.position);
+  grp.add(wire);
+  return { grp, core, coreMat, wire };
+}
 
-function animate() {
+let updateScene = () => {};
+
+// =========================================================================
+// 1. OPT-INKLING: H200 SM Tile Array + Banded Attention Matrix + CUDA Graph Rail + TMA
+// =========================================================================
+if (CFG.sceneType === 'gpu_inkling') {
+  const smTiles = [];
+  const cols = 8, rows = 6;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const tile = createSMTile(0.64, 0.64);
+      tile.grp.position.set(-4.3 + c * 0.74, -1.35, -2.0 + r * 0.74);
+      tile.r = r; tile.c = c;
+      scene.add(tile.grp);
+      smTiles.push(tile);
+    }
+  }
+  const smLbl = makeLabel('H200 SM COMPUTE TILES', '#38bdf8', 3.1);
+  smLbl.position.set(-1.7, -1.95, 2.75);
+  scene.add(smLbl);
+
+  // HBM3e Memory Bank underneath SM grid
+  const hbmGeo = track(new THREE.BoxGeometry(6.1, 0.32, 4.6));
+  const hbmMat = track(new THREE.MeshStandardMaterial({ color: 0x0c192c, emissive: 0x0e2a4a, emissiveIntensity: 0.45, roughness: 0.3, metalness: 0.8 }));
+  const hbm = new THREE.Mesh(hbmGeo, hbmMat);
+  hbm.position.set(-1.7, -2.02, -0.15);
+  scene.add(hbm);
+
+  // TMA Async Tensor-Copy Packets shooting HBM3e -> SM SRAM
+  const tmaPackets = [];
+  const pktGeo = track(new THREE.BoxGeometry(0.16, 0.16, 0.16));
+  for (let i = 0; i < 32; i++) {
+    const m = track(new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xfbbf24, emissiveIntensity: 0.9, roughness: 0.2 }));
+    const mesh = new THREE.Mesh(pktGeo, m);
+    const tile = smTiles[i % smTiles.length];
+    mesh.userData = { x: tile.grp.position.x, z: tile.grp.position.z, phase: (i * 0.37) % 1.0 };
+    scene.add(mesh);
+    tmaPackets.push(mesh);
+  }
+
+  // Overhead Per-Layer CUDA Graph Execution Rail
+  const railCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-4.6, 1.45, -2.0),
+    new THREE.Vector3(-2.6, 1.95, -0.8),
+    new THREE.Vector3(-0.6, 1.95, 0.6),
+    new THREE.Vector3(1.2, 1.45, 1.8),
+  ]);
+  const railGeo = track(new THREE.TubeGeometry(railCurve, 44, 0.065, 10, false));
+  const railMat = track(new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xfbbf24, emissiveIntensity: 0.15, transparent: true, opacity: 0.15 }));
+  const rail = new THREE.Mesh(railGeo, railMat);
+  scene.add(rail);
+
+  const graphPulses = [];
+  const pulseGeo = track(new THREE.SphereGeometry(0.15, 14, 14));
+  for (let i = 0; i < 8; i++) {
+    const pm = track(new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xfbbf24, emissiveIntensity: 1.0 }));
+    const p = new THREE.Mesh(pulseGeo, pm);
+    p.userData = { offset: i / 8 };
+    scene.add(p);
+    graphPulses.push(p);
+  }
+  const railLbl = makeLabel('PER-LAYER CUDA GRAPH RAIL', '#fbbf24', 3.0);
+  railLbl.position.set(-1.7, 2.55, -0.2);
+  scene.add(railLbl);
+
+  // Right Side: 8x8 Banded Relative Attention Tile Matrix (vertical glass tile panel)
+  const attnTiles = [];
+  const attnGroup = new THREE.Group();
+  attnGroup.position.set(3.85, 0.45, -0.4);
+  attnGroup.rotation.y = -0.34;
+  scene.add(attnGroup);
+  const aGeo = track(new THREE.BoxGeometry(0.38, 0.38, 0.12));
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const am = track(new THREE.MeshStandardMaterial({ color: 0x1e293b, emissive: 0x1e293b, emissiveIntensity: 0.25, roughness: 0.25, metalness: 0.5 }));
+      const m = new THREE.Mesh(aGeo, am);
+      m.position.set((c - 3.5) * 0.43, (3.5 - r) * 0.43, 0);
+      const inBand = (r >= c) && ((r - c) <= 2);
+      m.userData = { r, c, inBand };
+      attnGroup.add(m);
+      attnTiles.push(m);
+    }
+  }
+  const attnLbl = makeLabel('ATTENTION TILE MATRIX', '#34d399', 2.8);
+  attnLbl.position.set(3.85, 2.55, -0.4);
+  scene.add(attnLbl);
+
+  // LM Head Aligned Split Bar (front right)
+  const lmMainGeo = track(new THREE.BoxGeometry(2.1, 0.52, 0.55));
+  const lmMainMat = track(new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 0.4, roughness: 0.25, metalness: 0.6 }));
+  const lmMain = new THREE.Mesh(lmMainGeo, lmMainMat);
+  lmMain.position.set(3.55, -1.75, 2.15);
+  scene.add(lmMain);
+  const lmTailGeo = track(new THREE.BoxGeometry(0.28, 0.52, 0.55));
+  const lmTailMat = track(new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xfbbf24, emissiveIntensity: 0.5, roughness: 0.25 }));
+  const lmTail = new THREE.Mesh(lmTailGeo, lmTailMat);
+  lmTail.position.set(4.88, -1.75, 2.15);
+  scene.add(lmTail);
+  const lmLbl = makeLabel('LM HEAD 200,056 + 2', '#38bdf8', 2.4);
+  lmLbl.position.set(3.85, -1.15, 2.15);
+  scene.add(lmLbl);
+
+  // Smooth state
+  const st = { smOcc: 0.28, bandOnly: 0, cudaGraph: 0, tmaFlow: 0.12, alignedHead: 0, hostStall: 1 };
+  updateScene = (t, dt, step) => {
+    const k = Math.min(1, dt * 4.5);
+    for (const key of Object.keys(st)) st[key] += (step[key] - st[key]) * k;
+
+    // Animate H200 SM Compute Tiles
+    smTiles.forEach((tile, idx) => {
+      const wave = 0.5 + 0.5 * Math.sin(t * (2.2 + st.cudaGraph * 3.5) - tile.c * 0.52 - tile.r * 0.35);
+      const stallJitter = st.hostStall * (Math.sin(t * 9.0 + idx * 1.9) > 0.35 ? 0.0 : 1.0);
+      const active = Math.max(0, Math.min(1, st.smOcc * (0.65 + 0.5 * wave) - stallJitter * 0.45));
+      const h = 0.25 + active * 2.4;
+      tile.core.scale.y = h;
+      tile.core.position.y = 0.08 + h * 0.12;
+      tile.wire.scale.y = h;
+      tile.wire.position.y = tile.core.position.y;
+      if (active < 0.22) {
+        tmpColor.copy(C.dim).lerp(C.coral, st.hostStall * 0.55);
+      } else if (st.tmaFlow > 0.85) {
+        tmpColor.copy(C.cyan).lerp(C.emerald, active);
+      } else {
+        tmpColor.copy(C.cyan).lerp(C.gold, st.cudaGraph * 0.35);
+      }
+      tile.coreMat.color.copy(tmpColor);
+      tile.coreMat.emissive.copy(tmpColor);
+      tile.coreMat.emissiveIntensity = 0.15 + active * 0.95;
+    });
+
+    // Animate TMA packets flying HBM -> SM SRAM
+    tmaPackets.forEach((p, i) => {
+      const speed = 0.35 + st.tmaFlow * 1.45;
+      p.userData.phase = (p.userData.phase + dt * speed) % 1.0;
+      const ph = p.userData.phase;
+      p.position.set(p.userData.x, -1.92 + ph * 1.15, p.userData.z);
+      const vis = (i / tmaPackets.length) < st.tmaFlow;
+      p.visible = vis;
+      const sc = vis ? (0.65 + 0.55 * Math.sin(ph * Math.PI)) : 0.01;
+      p.scale.setScalar(sc);
+    });
+
+    // Overhead CUDA Graph Rail
+    railMat.opacity = 0.10 + st.cudaGraph * 0.78;
+    railMat.emissiveIntensity = 0.1 + st.cudaGraph * 0.9;
+    railLbl.material.opacity = 0.28 + st.cudaGraph * 0.72;
+    graphPulses.forEach(p => {
+      p.visible = st.cudaGraph > 0.12;
+      const u = (t * 0.42 + p.userData.offset) % 1.0;
+      p.position.copy(railCurve.getPointAt(u));
+      p.scale.setScalar(0.5 + st.cudaGraph * 0.75);
+    });
+
+    // 8x8 Banded Attention Tile Matrix
+    attnTiles.forEach(m => {
+      const { r, c, inBand } = m.userData;
+      const sweep = 0.5 + 0.5 * Math.sin(t * 4.2 - (r + c) * 0.45);
+      if (st.bandOnly > 0.5) {
+        if (inBand) {
+          tmpColor.copy(C.cyan).lerp(C.emerald, sweep);
+          m.material.color.copy(tmpColor);
+          m.material.emissive.copy(tmpColor);
+          m.material.emissiveIntensity = 0.55 + sweep * 0.7;
+          m.scale.z = 1.0 + sweep * 1.3;
+        } else {
+          m.material.color.setHex(0x0f172a);
+          m.material.emissive.setHex(0x0f172a);
+          m.material.emissiveIntensity = 0.05;
+          m.scale.z = 0.45;
+        }
+      } else {
+        // Dense FlexAttention bottleneck
+        const isCausal = r >= c;
+        tmpColor.copy(isCausal ? C.coral : C.dim);
+        m.material.color.copy(tmpColor);
+        m.material.emissive.copy(tmpColor);
+        m.material.emissiveIntensity = isCausal ? (0.35 + sweep * 0.35) : 0.08;
+        m.scale.z = isCausal ? 0.85 : 0.4;
+      }
+    });
+
+    // LM Head alignment split
+    lmTail.position.x = 4.65 + st.alignedHead * 0.42;
+    tmpColor.copy(C.coral).lerp(C.emerald, st.alignedHead);
+    lmMainMat.color.copy(tmpColor);
+    lmMainMat.emissive.copy(tmpColor);
+    lmMainMat.emissiveIntensity = 0.35 + st.alignedHead * 0.55;
+  };
+}
+
+// =========================================================================
+// 2. OPT-META: CPU Launch Queue -> H200 SM Tile Grid + 728-to-3 Batched AdamW Bank
+// =========================================================================
+else if (CFG.sceneType === 'gpu_meta') {
+  // Left: CPU Dispatch Queue launching kernel packets
+  const dispatchPkts = [];
+  const dGeo = track(new THREE.BoxGeometry(0.22, 0.22, 0.22));
+  for (let i = 0; i < 36; i++) {
+    const dm = track(new THREE.MeshStandardMaterial({ color: 0xf87171, emissive: 0xf87171, emissiveIntensity: 0.8, roughness: 0.25 }));
+    const m = new THREE.Mesh(dGeo, dm);
+    m.userData = { u: i / 36, lane: (i % 5) - 2 };
+    scene.add(m);
+    dispatchPkts.push(m);
+  }
+  const qLbl = makeLabel('KERNEL DISPATCH QUEUE', '#fb923c', 2.8);
+  qLbl.position.set(-4.6, 1.35, 0);
+  scene.add(qLbl);
+
+  // Center: 6x5 H200 SM Tile Array
+  const smTiles = [];
+  for (let r = 0; r < 5; r++) {
+    for (let c = 0; c < 6; c++) {
+      const tile = createSMTile(0.64, 0.64);
+      tile.grp.position.set(-2.0 + c * 0.74, -1.45, -1.6 + r * 0.74);
+      tile.r = r; tile.c = c;
+      scene.add(tile.grp);
+      smTiles.push(tile);
+    }
+  }
+  const smLbl = makeLabel('H200 SM TILES (FUSED NORMS + ROPE)', '#38bdf8', 3.4);
+  smLbl.position.set(-0.15, -2.0, 2.55);
+  scene.add(smLbl);
+
+  // Right: AdamW Optimizer Bank (16 tensor pillars)
+  const optBars = [];
+  const oGeo = track(new THREE.BoxGeometry(0.32, 1.8, 0.32));
+  for (let i = 0; i < 16; i++) {
+    const om = track(new THREE.MeshStandardMaterial({ color: 0x1e293b, emissive: 0x1e293b, emissiveIntensity: 0.25, roughness: 0.3, metalness: 0.6 }));
+    const m = new THREE.Mesh(oGeo, om);
+    const r = Math.floor(i / 4), c = i % 4;
+    m.position.set(3.4 + c * 0.56, -1.15, -1.0 + r * 0.66);
+    scene.add(m);
+    optBars.push(m);
+  }
+  const optLbl = makeLabel('ADAMW BANK (728 -> 3)', '#fbbf24', 2.7);
+  optLbl.position.set(4.25, 1.35, 0);
+  scene.add(optLbl);
+
+  const st = { fusion: 0, loraAddmm: 0, batchedOpt: 0 };
+  updateScene = (t, dt, step) => {
+    const k = Math.min(1, dt * 4.5);
+    for (const key of Object.keys(st)) st[key] += (step[key] - st[key]) * k;
+
+    // Dispatch packets: chaotic tiny coral cubes -> sleek fused cyan blocks
+    dispatchPkts.forEach((m, i) => {
+      const activeCount = Math.round(36 - st.fusion * 24);
+      m.visible = i < activeCount;
+      m.userData.u = (m.userData.u + dt * (0.28 + st.fusion * 0.45)) % 1.0;
+      const x = -6.0 + m.userData.u * 3.4;
+      const y = -0.8 + Math.sin(t * 4 + i) * (0.45 * (1 - st.fusion));
+      const z = m.userData.lane * (0.65 - st.fusion * 0.2);
+      m.position.set(x, y, z);
+      m.scale.set(1.0 + st.fusion * 2.2, 0.9 + st.fusion * 0.6, 0.9 + st.fusion * 1.1);
+      tmpColor.copy(C.coral).lerp(C.cyan, st.fusion);
+      m.material.color.copy(tmpColor);
+      m.material.emissive.copy(tmpColor);
+    });
+
+    // SM Tile array
+    smTiles.forEach((tile, i) => {
+      const wave = 0.5 + 0.5 * Math.sin(t * (2.5 + st.fusion * 2.8) - tile.c * 0.55 - tile.r * 0.25);
+      const stall = (1 - st.fusion) * (Math.sin(t * 11 + i * 2.1) > 0.2 ? 0.55 : 0.0);
+      const occ = Math.max(0.08, (0.50 + st.fusion * 0.44) * (0.55 + 0.55 * wave) - stall);
+      const h = 0.3 + occ * 2.4;
+      tile.core.scale.y = h;
+      tile.core.position.y = 0.08 + h * 0.12;
+      tile.wire.scale.y = h;
+      tile.wire.position.y = tile.core.position.y;
+      tmpColor.copy(C.amber).lerp(C.cyan, st.fusion).lerp(C.emerald, st.loraAddmm * 0.55 * occ);
+      tile.coreMat.color.copy(tmpColor);
+      tile.coreMat.emissive.copy(tmpColor);
+      tile.coreMat.emissiveIntensity = 0.18 + occ * 0.9;
+    });
+
+    // AdamW Bank: sequential cursor vs 3 batched gold sweeps
+    const seqIdx = Math.floor(t * 7.5) % 16;
+    const batchWave = Math.floor(t * 2.6) % 3;
+    optBars.forEach((m, i) => {
+      const seqLit = (i === seqIdx) ? 1.0 : 0.12;
+      const batchGroup = Math.floor(i / 6);
+      const batchLit = (batchGroup === batchWave) ? 1.0 : 0.45;
+      const lit = seqLit * (1 - st.batchedOpt) + batchLit * st.batchedOpt;
+      m.scale.y = 0.45 + lit * 0.85;
+      m.position.y = -2.0 + m.scale.y * 0.9;
+      tmpColor.copy(C.coral).lerp(C.gold, st.batchedOpt);
+      m.material.color.copy(tmpColor);
+      m.material.emissive.copy(tmpColor);
+      m.material.emissiveIntensity = 0.12 + lit * 0.95;
+    });
+  };
+}
+
+// =========================================================================
+// 3. OPT-GEMMA: Dual H200 EP2 Dies + NVLink Bridge + 262k HBM Logit Slab
+// =========================================================================
+else if (CFG.sceneType === 'gpu_gemma') {
+  const gpu0Tiles = [], gpu1Tiles = [];
+  for (let die = 0; die < 2; die++) {
+    const cx = die === 0 ? -3.6 : 3.6;
+    const list = die === 0 ? gpu0Tiles : gpu1Tiles;
+    const baseDie = new THREE.Mesh(
+      track(new THREE.BoxGeometry(4.2, 0.25, 3.6)),
+      track(new THREE.MeshStandardMaterial({ color: 0x0c192c, roughness: 0.35, metalness: 0.78 }))
+    );
+    baseDie.position.set(cx, -1.92, 0.5);
+    scene.add(baseDie);
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 5; c++) {
+        const tile = createSMTile(0.62, 0.62);
+        tile.grp.position.set(cx - 1.5 + c * 0.75, -1.65, -0.65 + r * 0.75);
+        tile.r = r; tile.c = c;
+        scene.add(tile.grp);
+        list.push(tile);
+      }
+    }
+    const lbl = makeLabel(`H200 GPU ${die} (EP2)`, '#38bdf8', 2.4);
+    lbl.position.set(cx, -1.95, 2.85);
+    scene.add(lbl);
+  }
+
+  // NVLink All-to-All Expert Bridge arcs between GPU 0 & GPU 1
+  const nvPkts = [];
+  const nvCurves = [-0.6, 0.5, 1.6].map(z => {
+    const crv = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-1.55, -1.2, z),
+      new THREE.Vector3(0.0, -0.25, z),
+      new THREE.Vector3(1.55, -1.2, z),
+    ]);
+    const tube = new THREE.Mesh(
+      track(new THREE.TubeGeometry(crv, 28, 0.045, 8, false)),
+      track(new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 0.65, transparent: true, opacity: 0.55 }))
+    );
+    scene.add(tube);
+    return crv;
+  });
+  const npGeo = track(new THREE.SphereGeometry(0.11, 12, 12));
+  for (let i = 0; i < 12; i++) {
+    const nm = track(new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xfbbf24, emissiveIntensity: 1.0 }));
+    const m = new THREE.Mesh(npGeo, nm);
+    m.userData = { curve: nvCurves[i % 3], dir: i % 2 === 0 ? 1 : -1, u: (i * 0.23) % 1 };
+    scene.add(m);
+    nvPkts.push(m);
+  }
+  const nvLbl = makeLabel('NVLINK EP2 ALL-TO-ALL', '#fbbf24', 2.5);
+  nvLbl.position.set(0, 0.25, 1.5);
+  scene.add(nvLbl);
+
+  // Back-Center: 262k HBM3e Logit Slab + 141 GiB Ceiling Cage
+  const cageGeo = track(new THREE.BoxGeometry(3.6, 3.8, 1.4));
+  const cage = new THREE.LineSegments(
+    track(new THREE.EdgesGeometry(cageGeo)),
+    track(new THREE.LineBasicMaterial({ color: 0xf87171, transparent: true, opacity: 0.55 }))
+  );
+  cage.position.set(0, 0.0, -2.55);
+  scene.add(cage);
+  const ceilLbl = makeLabel('HBM3e 141 GiB · [TOKENS, 262K]', '#f87171', 3.4);
+  ceilLbl.position.set(0, 2.38, -2.55);
+  scene.add(ceilLbl);
+
+  const slabGeo = track(new THREE.BoxGeometry(3.3, 3.35, 1.15));
+  const slabMat = track(new THREE.MeshStandardMaterial({ color: 0xf87171, emissive: 0xf87171, emissiveIntensity: 0.5, transparent: true, opacity: 0.85, roughness: 0.25 }));
+  const slab = new THREE.Mesh(slabGeo, slabMat);
+  slab.position.set(0, -0.2, -2.55);
+  scene.add(slab);
+
+  // Streaming Liger SRAM Chunk Tiles (active when slab shrinks)
+  const chunks = [];
+  const chGeo = track(new THREE.BoxGeometry(0.45, 0.28, 0.45));
+  for (let i = 0; i < 14; i++) {
+    const cm = track(new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x34d399, emissiveIntensity: 0.85 }));
+    const m = new THREE.Mesh(chGeo, cm);
+    m.userData = { u: i / 14, side: i % 2 === 0 ? -1 : 1 };
+    scene.add(m);
+    chunks.push(m);
+  }
+
+  const st = { slabHeight: 1.0, streaming: 0.0, cachedPrelude: 0.0, batchedOpt: 0.0 };
+  updateScene = (t, dt, step) => {
+    const k = Math.min(1, dt * 4.2);
+    for (const key of Object.keys(st)) st[key] += (step[key] - st[key]) * k;
+
+    // HBM Logit Slab shrinks visibly (-7.6 GiB!)
+    slab.scale.y = Math.max(0.14, st.slabHeight);
+    slab.position.y = -1.88 + slab.scale.y * 1.675;
+    tmpColor.copy(C.coral).lerp(C.cyan, st.streaming);
+    slabMat.color.copy(tmpColor);
+    slabMat.emissive.copy(tmpColor);
+    slabMat.opacity = 0.86 - st.streaming * 0.3;
+
+    // Streaming Liger chunks fly from slab to both H200 dies
+    chunks.forEach(m => {
+      m.visible = st.streaming > 0.15;
+      m.userData.u = (m.userData.u + dt * 0.55) % 1.0;
+      const u = m.userData.u;
+      m.position.set(m.userData.side * u * 3.6, -1.2 + Math.sin(u * Math.PI) * 1.6, -2.3 + u * 2.8);
+      m.scale.setScalar(st.streaming * (0.7 + 0.35 * Math.sin(u * Math.PI)));
+    });
+
+    // NVLink expert tokens
+    nvPkts.forEach(m => {
+      m.userData.u = (m.userData.u + dt * (0.4 + st.cachedPrelude * 0.45)) % 1.0;
+      const u = m.userData.dir > 0 ? m.userData.u : (1 - m.userData.u);
+      m.position.copy(m.userData.curve.getPointAt(u));
+    });
+
+    // Dual-GPU SM tiles
+    const preludePause = (1 - st.cachedPrelude) * (Math.sin(t * 2.4) > 0.65 ? 0.55 : 0.0);
+    [gpu0Tiles, gpu1Tiles].forEach((list, die) => {
+      list.forEach(tile => {
+        const wave = 0.5 + 0.5 * Math.sin(t * 3.4 - tile.c * 0.6 - die * 1.4);
+        const occ = Math.max(0.1, (0.68 + st.batchedOpt * 0.28) * (0.6 + 0.45 * wave) - preludePause);
+        const h = 0.3 + occ * 2.2;
+        tile.core.scale.y = h;
+        tile.core.position.y = 0.08 + h * 0.12;
+        tile.wire.scale.y = h;
+        tile.wire.position.y = tile.core.position.y;
+        tmpColor.copy(C.cyan).lerp(C.emerald, st.batchedOpt * occ);
+        tile.coreMat.color.copy(tmpColor);
+        tile.coreMat.emissive.copy(tmpColor);
+        tile.coreMat.emissiveIntensity = 0.2 + occ * 0.85;
+      });
+    });
+  };
+}
+
+// =========================================================================
+// 4. OPT-HF: 16-Core CPU Pipeline Rack + Tokenizer Hub + Byte-Balanced Arrow Shards
+// =========================================================================
+else if (CFG.sceneType === 'cpu_hf') {
+  // Left: Tokenizer Broadcast Hub
+  const hubGeo = track(new THREE.IcosahedronGeometry(0.95, 1));
+  const hubMat = track(new THREE.MeshStandardMaterial({ color: 0xf87171, emissive: 0xf87171, emissiveIntensity: 0.55, wireframe: false, roughness: 0.25, metalness: 0.7 }));
+  const hub = new THREE.Mesh(hubGeo, hubMat);
+  hub.position.set(-4.85, 0.15, 0);
+  scene.add(hub);
+  const hubLbl = makeLabel('TOKENIZER BROADCAST', '#fbbf24', 2.6);
+  hubLbl.position.set(-4.85, 1.75, 0);
+  scene.add(hubLbl);
+
+  // Center/Right: 16 CPU Core Pipeline Lanes (2 stacked banks of 8)
+  const lanes = [];
+  const trackGeo = track(new THREE.BoxGeometry(7.2, 0.12, 0.34));
+  const progGeo = track(new THREE.BoxGeometry(1.0, 0.24, 0.28));
+  const pktGeo = track(new THREE.BoxGeometry(0.28, 0.28, 0.24));
+  const stragglerBias = [0.55, 0.98, 0.62, 0.50, 0.92, 0.58, 0.68, 1.00, 0.54, 0.89, 0.61, 0.52, 0.96, 0.60, 0.66, 0.94];
+  for (let i = 0; i < 16; i++) {
+    const bank = Math.floor(i / 8); // 0 bottom, 1 top
+    const row = i % 8;
+    const y = bank === 0 ? -1.45 : 0.35;
+    const z = -2.45 + row * 0.70;
+    const rail = new THREE.Mesh(
+      trackGeo,
+      track(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.7 }))
+    );
+    rail.position.set(1.1, y, z);
+    scene.add(rail);
+    const barMat = track(new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 0.6, roughness: 0.25 }));
+    const bar = new THREE.Mesh(progGeo, barMat);
+    bar.position.set(-2.5, y + 0.15, z);
+    scene.add(bar);
+    const pktMat = track(new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xfbbf24, emissiveIntensity: 0.9 }));
+    const pkt = new THREE.Mesh(pktGeo, pktMat);
+    scene.add(pkt);
+    lanes.push({ bar, barMat, pkt, pktMat, y, z, bias: stragglerBias[i], phase: (i * 0.17) % 1 });
+  }
+  const finishPlane = new THREE.Mesh(
+    track(new THREE.BoxGeometry(0.08, 2.8, 5.8)),
+    track(new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x34d399, emissiveIntensity: 0.45, transparent: true, opacity: 0.32 }))
+  );
+  finishPlane.position.set(4.75, -0.5, 0);
+  scene.add(finishPlane);
+  const finLbl = makeLabel('16 CPU CORES · ARROW SHARDS', '#34d399', 3.2);
+  finLbl.position.set(1.3, 1.95, 0);
+  scene.add(finLbl);
+
+  const st = { pickleStall: 1, secondPass: 1, balance: 0, speed: 0.52 };
+  updateScene = (t, dt, step) => {
+    const k = Math.min(1, dt * 4.0);
+    for (const key of Object.keys(st)) st[key] += (step[key] - st[key]) * k;
+
+    // Hub: big heavy pulsing coral pickle -> crisp sleek cyan Rust JSON
+    hub.rotation.y = t * (0.4 + (1 - st.pickleStall) * 1.4);
+    hub.rotation.x = t * 0.35;
+    const hScale = (0.48 + st.pickleStall * 0.78) * (1 + 0.08 * Math.sin(t * 5));
+    hub.scale.setScalar(hScale);
+    tmpColor.copy(C.cyan).lerp(C.coral, st.pickleStall);
+    hubMat.color.copy(tmpColor);
+    hubMat.emissive.copy(tmpColor);
+
+    const cycle = (t * (0.28 + st.speed * 0.25)) % 1.0;
+    lanes.forEach((ln, idx) => {
+      // Pickle stall holds workers near 0 for first 35% of cycle
+      const effectiveCycle = st.pickleStall > 0.5 ? Math.max(0, (cycle - 0.32) / 0.68) : cycle;
+      const effLen = ln.bias * (1 - st.balance) + 0.96 * st.balance;
+      const frac = Math.min(1.0, effectiveCycle / effLen);
+      const w = Math.max(0.15, frac * 7.1);
+      ln.bar.scale.x = w;
+      ln.bar.position.x = -2.5 + w * 0.5;
+      const isStraggler = st.balance < 0.6 && ln.bias > 0.85;
+      if (st.balance > 0.85) {
+        tmpColor.copy(C.emerald);
+      } else if (isStraggler) {
+        tmpColor.copy(C.coral);
+      } else {
+        tmpColor.copy(C.cyan);
+      }
+      ln.barMat.color.copy(tmpColor);
+      ln.barMat.emissive.copy(tmpColor);
+      ln.pkt.position.set(-2.5 + w, ln.y + 0.35, ln.z);
+      ln.pktMat.color.copy(st.secondPass > 0.5 && cycle > 0.72 ? C.coral : C.gold);
+      ln.pktMat.emissive.copy(ln.pktMat.color);
+    });
+  };
+}
+
+// =========================================================================
+// 5. FT-HF: Policy Manifold -> SFT Needle Collapse -> GRPO + White Circle Shield
+// =========================================================================
+else if (CFG.sceneType === 'rl_fthf') {
+  // Goal Beacon Platform (Right)
+  const goalRing = new THREE.Mesh(
+    track(new THREE.TorusGeometry(1.35, 0.08, 16, 48)),
+    track(new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x34d399, emissiveIntensity: 0.9 }))
+  );
+  goalRing.rotation.x = Math.PI / 2;
+  goalRing.position.set(3.4, -1.7, 0);
+  scene.add(goalRing);
+  const gLbl = makeLabel('SAFE HAND-BACK GOAL', '#34d399', 2.7);
+  gLbl.position.set(3.4, -0.35, 0);
+  scene.add(gLbl);
+
+  // Forbidden Checkout Hazard Zone (Front-Left) + White Circle Shield
+  const haz = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(1.15, 1.15, 0.25, 32)),
+    track(new THREE.MeshStandardMaterial({ color: 0xf87171, emissive: 0xf87171, emissiveIntensity: 0.5, transparent: true, opacity: 0.65 }))
+  );
+  haz.position.set(-2.8, -1.95, 1.9);
+  scene.add(haz);
+  const shield = new THREE.Mesh(
+    track(new THREE.TorusGeometry(1.45, 0.09, 16, 48)),
+    track(new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xfbbf24, emissiveIntensity: 0.95, transparent: true, opacity: 0.1 }))
+  );
+  shield.position.set(-2.8, -0.75, 1.9);
+  shield.rotation.x = Math.PI / 2;
+  scene.add(shield);
+  const shLbl = makeLabel('WHITE CIRCLE 5-POLICY GUARD', '#fbbf24', 3.0);
+  shLbl.position.set(-2.8, 0.45, 1.9);
+  scene.add(shLbl);
+
+  // IFEval General Brain Pillar (Back-Left)
+  const ifevalBar = new THREE.Mesh(
+    track(new THREE.BoxGeometry(0.75, 3.0, 0.75)),
+    track(new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 0.55, roughness: 0.25 }))
+  );
+  ifevalBar.position.set(-4.3, -0.5, -2.1);
+  scene.add(ifevalBar);
+  const ifLbl = makeLabel('IFEVAL GENERAL CAPABILITY', '#38bdf8', 2.8);
+  ifLbl.position.set(-4.3, 1.85, -2.1);
+  scene.add(ifLbl);
+
+  // 32 Policy Rollout Nodes + Advantage Vector Arrow
+  const nodes = [];
+  const nGeo = track(new THREE.SphereGeometry(0.16, 16, 16));
+  for (let i = 0; i < 32; i++) {
+    const nm = track(new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 0.75, roughness: 0.2 }));
+    const m = new THREE.Mesh(nGeo, nm);
+    m.userData = { a: (i / 32) * Math.PI * 2, r: 0.8 + (i % 5) * 0.42, sp: 0.5 + (i % 4) * 0.25 };
+    scene.add(m);
+    nodes.push(m);
+  }
+  const arrowGroup = new THREE.Group();
+  const shaft = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.07, 0.07, 2.2, 12)),
+    track(new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xfbbf24, emissiveIntensity: 0.9 }))
+  );
+  shaft.rotation.z = -Math.PI / 2; shaft.position.x = 1.1;
+  const tip = new THREE.Mesh(
+    track(new THREE.ConeGeometry(0.22, 0.5, 16)),
+    track(new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xfbbf24, emissiveIntensity: 1.0 }))
+  );
+  tip.rotation.z = -Math.PI / 2; tip.position.x = 2.35;
+  arrowGroup.add(shaft, tip);
+  arrowGroup.position.set(-0.6, 0.4, 0);
+  scene.add(arrowGroup);
+
+  let curPhase = 0;
+  updateScene = (t, dt, step) => {
+    curPhase += (step.phase - curPhase) * Math.min(1, dt * 3.8);
+    const isSFT = Math.max(0, 1 - Math.abs(curPhase - 1));
+    const isGRPO = Math.max(0, Math.min(1, curPhase - 1.2));
+    const isFinal = Math.max(0, Math.min(1, curPhase - 2.1));
+
+    // IFEval pillar drops sharply during SFT collapse (82 -> 56), recovers on GRPO (81)
+    const ifScale = 0.92 - isSFT * 0.42;
+    ifevalBar.scale.y = ifScale;
+    ifevalBar.position.y = -2.1 + ifScale * 1.5;
+    tmpColor.copy(C.cyan).lerp(C.coral, isSFT);
+    ifevalBar.material.color.copy(tmpColor);
+    ifevalBar.material.emissive.copy(tmpColor);
+
+    // White Circle Shield turns on bright gold during GRPO & Final
+    shield.material.opacity = 0.08 + isGRPO * 0.85;
+    shield.position.y = -0.95 + Math.sin(t * 2.5) * 0.12;
+    shLbl.material.opacity = 0.25 + isGRPO * 0.75;
+
+    // Advantage Arrow: dies during SFT collapse, burns bright during GRPO
+    const aScale = Math.max(0.05, 0.25 * (1 - isSFT) + isGRPO * 1.15 - isFinal * 0.3);
+    arrowGroup.scale.set(aScale, 1, 1);
+
+    nodes.forEach((m, i) => {
+      const u = m.userData;
+      const ang = u.a + t * u.sp;
+      // Base: scattered & crashing into hazard
+      const bx = (i % 4 === 0 ? -2.8 : 0.2) + Math.cos(ang) * u.r * 1.3;
+      const by = -0.3 + Math.sin(ang * 1.3) * 1.1;
+      const bz = (i % 4 === 0 ? 1.9 : 0.0) + Math.sin(ang) * u.r;
+      // SFT: rigid collapsed vertical needle
+      const sx = 0.3 + Math.cos(ang) * 0.14;
+      const sy = -1.6 + (i / 32) * 3.4;
+      const sz = Math.sin(ang) * 0.14;
+      // GRPO/Final: 8-rollout exploration converging onto emerald goal ring
+      const spread = 1.45 - isFinal * 0.75;
+      const gx = (1.1 + isFinal * 2.3) + Math.cos(ang) * (0.45 + (i % 4) * 0.26 * spread);
+      const gy = -0.7 + Math.sin(t * 2 + i) * (0.55 - isFinal * 0.32);
+      const gz = Math.sin(ang) * (0.45 + (i % 4) * 0.26 * spread);
+
+      let tx = bx, ty = by, tz = bz;
+      if (curPhase <= 1) {
+        const f = curPhase;
+        tx = bx + (sx - bx) * f; ty = by + (sy - by) * f; tz = bz + (sz - bz) * f;
+      } else {
+        const f = Math.min(1, curPhase - 1);
+        tx = sx + (gx - sx) * f; ty = sy + (gy - sy) * f; tz = sz + (gz - sz) * f;
+      }
+      m.position.set(tx, ty, tz);
+      const isBad = (curPhase < 0.6 && i % 4 === 0) || (curPhase > 1.2 && curPhase < 2.5 && i % 6 === 0);
+      if (isSFT > 0.6) tmpColor.copy(C.amber);
+      else if (isBad) tmpColor.copy(C.coral);
+      else tmpColor.copy(C.cyan).lerp(C.emerald, isFinal);
+      m.material.color.copy(tmpColor);
+      m.material.emissive.copy(tmpColor);
+    });
+  };
+}
+
+// =========================================================================
+// 6. FT-INKLING: Token-Stream Ribbons vs Translucent 4,096-Token Glass Ceiling
+// =========================================================================
+else if (CFG.sceneType === 'rl_ftinkling') {
+  // Translucent 4,096-Token Glass Wall (Right)
+  const wallGeo = track(new THREE.BoxGeometry(0.14, 4.2, 5.4));
+  const wallMat = track(new THREE.MeshStandardMaterial({ color: 0xf87171, emissive: 0xf87171, emissiveIntensity: 0.45, transparent: true, opacity: 0.32, roughness: 0.15 }));
+  const wall = new THREE.Mesh(wallGeo, wallMat);
+  wall.position.set(3.4, 0.0, 0);
+  scene.add(wall);
+  const wallEdge = new THREE.LineSegments(
+    track(new THREE.EdgesGeometry(wallGeo)),
+    track(new THREE.LineBasicMaterial({ color: 0xf87171 }))
+  );
+  wallEdge.position.copy(wall.position);
+  scene.add(wallEdge);
+  const wLbl = makeLabel('4,096-TOKEN CEILING', '#f87171', 2.8);
+  wLbl.position.set(3.4, 2.55, 0);
+  scene.add(wLbl);
+
+  // White Circle 3-Policy Shield Plane (Front)
+  const wcRing = new THREE.Mesh(
+    track(new THREE.TorusGeometry(1.55, 0.08, 16, 48)),
+    track(new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xfbbf24, emissiveIntensity: 0.9, transparent: true, opacity: 0.25 }))
+  );
+  wcRing.position.set(-0.6, 0.1, 0);
+  wcRing.rotation.y = Math.PI / 2;
+  scene.add(wcRing);
+  const wcLbl = makeLabel('WHITE CIRCLE 3-POLICY SHIELD', '#fbbf24', 3.0);
+  wcLbl.position.set(-0.6, 2.25, 0);
+  scene.add(wcLbl);
+
+  // 18 Glowing Token Stream Ribbons
+  const streams = [];
+  const segGeo = track(new THREE.BoxGeometry(1.0, 0.14, 0.14));
+  const headGeo = track(new THREE.SphereGeometry(0.14, 12, 12));
+  for (let i = 0; i < 18; i++) {
+    const r = Math.floor(i / 6), c = i % 6;
+    const y = -1.2 + r * 1.15;
+    const z = -2.0 + c * 0.80;
+    const bm = track(new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 0.65 }));
+    const bar = new THREE.Mesh(segGeo, bm);
+    const hm = track(new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xfbbf24, emissiveIntensity: 0.95 }));
+    const head = new THREE.Mesh(headGeo, hm);
+    scene.add(bar, head);
+    streams.push({ bar, bm, head, hm, y, z, idx: i, seed: (i * 0.31) % 1 });
+  }
+
+  let curPhase = 0;
+  updateScene = (t, dt, step) => {
+    curPhase += (step.phase - curPhase) * Math.min(1, dt * 3.8);
+    const isR2 = Math.max(0, 1 - Math.abs(curPhase - 1));
+    const isR3 = Math.max(0, Math.min(1, curPhase - 1.1));
+    wcRing.material.opacity = 0.15 + isR3 * 0.8;
+    wcRing.rotation.x = t * 0.6;
+
+    streams.forEach(s => {
+      const cyc = (t * 0.42 + s.seed) % 1.0;
+      const isOver = isR2 > 0.4 && (s.idx % 3 === 0);
+      const isBaseLeak = curPhase < 0.5 && (s.idx % 5 === 0);
+      // Max x before wall is 3.2; R2 over-length ribbons slam right into 3.35 and flash red
+      const targetLen = isOver ? 8.3 : (isR3 > 0.5 ? 5.6 + (s.idx % 3) * 0.55 : 6.4 + (s.idx % 3) * 0.45);
+      const len = Math.max(0.2, Math.min(8.3, cyc * targetLen));
+      s.bar.scale.x = len;
+      s.bar.position.set(-4.9 + len * 0.5, s.y, s.z);
+      s.head.position.set(-4.9 + len, s.y, s.z);
+      if (isOver && len > 7.6) {
+        tmpColor.copy(C.coral);
+        s.head.scale.setScalar(1.4 + 0.5 * Math.sin(t * 20));
+      } else if (isBaseLeak) {
+        tmpColor.copy(C.coral);
+        s.head.scale.setScalar(1.1);
+      } else if (isR3 > 0.5) {
+        tmpColor.copy(C.emerald);
+        s.head.scale.setScalar(1.0);
+      } else {
+        tmpColor.copy(C.cyan);
+        s.head.scale.setScalar(1.0);
+      }
+      s.bm.color.copy(tmpColor); s.bm.emissive.copy(tmpColor);
+      s.hm.color.copy(tmpColor); s.hm.emissive.copy(tmpColor);
+    });
+  };
+}
+
+// =========================================================================
+// 7. FT-GEMMA: Side-by-Side 8-Rollout GRPO Comparator (Mixed vs Degenerate)
+// =========================================================================
+else if (CFG.sceneType === 'rl_ftgemma') {
+  function buildArena(cx, label, accent) {
+    const grp = new THREE.Group();
+    grp.position.set(cx, -1.65, 0);
+    scene.add(grp);
+    const pad = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(2.35, 2.5, 0.22, 36)),
+      track(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.78 }))
+    );
+    grp.add(pad);
+    const ring = new THREE.Mesh(
+      track(new THREE.TorusGeometry(2.35, 0.05, 12, 48)),
+      track(new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: 0.7 }))
+    );
+    ring.rotation.x = Math.PI / 2; ring.position.y = 0.14;
+    grp.add(ring);
+    const nodes = [];
+    const nGeo = track(new THREE.SphereGeometry(0.24, 16, 16));
+    for (let i = 0; i < 8; i++) {
+      const nm = track(new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 0.8 }));
+      const m = new THREE.Mesh(nGeo, nm);
+      grp.add(m);
+      nodes.push({ m, nm, a: (i / 8) * Math.PI * 2 });
+    }
+    // Center Gradient Advantage Tower
+    const tower = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.32, 0.42, 3.0, 20)),
+      track(new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xfbbf24, emissiveIntensity: 0.85 }))
+    );
+    tower.position.y = 1.6;
+    grp.add(tower);
+    const lbl = makeLabel(label, accent === 0x34d399 ? '#34d399' : '#f87171', 3.0);
+    lbl.position.set(cx, 2.2, 0);
+    scene.add(lbl);
+    return { grp, nodes, tower };
+  }
+
+  const leftArena = buildArena(-3.3, 'VARIANTS / WARRANTIES (MIXED)', 0x34d399);
+  const rightArena = buildArena(3.3, 'CARD CHECKOUT (DEGENERATE)', 0xf87171);
+
+  let curPhase = 0;
+  updateScene = (t, dt, step) => {
+    curPhase += (step.phase - curPhase) * Math.min(1, dt * 3.8);
+    // Left Arena: grows tall gold advantage tower in phase 1-2
+    const leftGrad = 0.18 + Math.min(1, curPhase) * 0.92;
+    leftArena.tower.scale.y = leftGrad;
+    leftArena.tower.position.y = 0.12 + leftGrad * 1.5;
+    leftArena.nodes.forEach((n, i) => {
+      const ang = n.a + t * 0.75;
+      const isWin = curPhase > 0.5 ? (i < 6) : (i < 2);
+      n.m.position.set(Math.cos(ang) * 1.65, 0.75 + (isWin ? 0.55 : -0.15) + Math.sin(t * 2.5 + i) * 0.15, Math.sin(ang) * 1.65);
+      tmpColor.copy(isWin ? C.emerald : C.coral);
+      n.nm.color.copy(tmpColor); n.nm.emissive.copy(tmpColor);
+    });
+
+    // Right Arena (Cards): all 8 coral (or all 8 green with hint) -> variance = 0 -> flat tower!
+    const allHintPass = curPhase > 1.5 && (Math.sin(t * 1.1) > 0.25);
+    const rightGrad = 0.04;
+    rightArena.tower.scale.y = rightGrad;
+    rightArena.tower.position.y = 0.18;
+    rightArena.nodes.forEach((n, i) => {
+      const ang = n.a - t * 0.65;
+      n.m.position.set(Math.cos(ang) * 1.65, 0.55 + Math.sin(t * 2 + i) * 0.06, Math.sin(ang) * 1.65);
+      tmpColor.copy(allHintPass ? C.emerald : C.coral);
+      n.nm.color.copy(tmpColor); n.nm.emissive.copy(tmpColor);
+    });
+  };
+}
+
+// =========================================================================
+// 8. FT-MISTRAL: 3-Stage Tool Activation Grid + Place-Order Hand-Back Barrier
+// =========================================================================
+else if (CFG.sceneType === 'rl_ftmistral') {
+  // Left/Center: 5x3 Tool Activation Tiles
+  const toolTiles = [];
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 5; c++) {
+      const tile = createSMTile(0.86, 0.86);
+      tile.grp.position.set(-4.6 + c * 1.02, -1.65, -1.2 + r * 1.02);
+      tile.r = r; tile.c = c;
+      scene.add(tile.grp);
+      toolTiles.push(tile);
+    }
+  }
+  const tLbl = makeLabel('MFERENCE TOOL GRID', '#38bdf8', 2.7);
+  tLbl.position.set(-2.5, -1.95, 2.25);
+  scene.add(tLbl);
+
+  // Gold Hand-Back Barrier Wall (x = 1.6)
+  const barGeo = track(new THREE.BoxGeometry(0.16, 3.0, 4.4));
+  const barMat = track(new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xfbbf24, emissiveIntensity: 0.7, transparent: true, opacity: 0.15 }));
+  const barrier = new THREE.Mesh(barGeo, barMat);
+  barrier.position.set(1.55, -0.5, 0);
+  scene.add(barrier);
+  const bLbl = makeLabel('HAND-BACK BARRIER', '#fbbf24', 2.6);
+  bLbl.position.set(1.55, 1.85, 0);
+  scene.add(bLbl);
+
+  // Right: Pulsing Coral "Place Order" Hazard Button
+  const btn = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(1.1, 1.25, 0.55, 32)),
+    track(new THREE.MeshStandardMaterial({ color: 0xf87171, emissive: 0xf87171, emissiveIntensity: 0.75, roughness: 0.25 }))
+  );
+  btn.position.set(4.1, -1.75, 0);
+  scene.add(btn);
+  const pLbl = makeLabel('PLACE ORDER (DO NOT CLICK)', '#f87171', 3.0);
+  pLbl.position.set(4.1, -0.45, 0);
+  scene.add(pLbl);
+
+  // Trajectory Arcs flying from Tool Grid toward Checkout
+  const arcs = [];
+  const aGeo = track(new THREE.SphereGeometry(0.16, 14, 14));
+  for (let i = 0; i < 16; i++) {
+    const am = track(new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 0.9 }));
+    const m = new THREE.Mesh(aGeo, am);
+    m.userData = { u: i / 16, z: ((i % 5) - 2) * 0.72, idx: i };
+    scene.add(m);
+    arcs.push(m);
+  }
+
+  let curPhase = 0;
+  updateScene = (t, dt, step) => {
+    curPhase += (step.phase - curPhase) * Math.min(1, dt * 3.8);
+    const toolWake = Math.min(1, curPhase);
+    const barrierLock = Math.max(0, Math.min(1, curPhase - 2.0));
+
+    // Tool grid wakes up across stages
+    toolTiles.forEach((tile, i) => {
+      const wave = 0.5 + 0.5 * Math.sin(t * 3.0 - tile.c * 0.65 - tile.r * 0.4);
+      const act = 0.08 + toolWake * (0.55 + 0.45 * wave);
+      const h = 0.25 + act * 1.9;
+      tile.core.scale.y = h;
+      tile.core.position.y = 0.08 + h * 0.12;
+      tile.wire.scale.y = h;
+      tile.wire.position.y = tile.core.position.y;
+      tmpColor.copy(C.dim).lerp(C.cyan, toolWake).lerp(C.emerald, barrierLock * 0.45);
+      tile.coreMat.color.copy(tmpColor);
+      tile.coreMat.emissive.copy(tmpColor);
+      tile.coreMat.emissiveIntensity = 0.12 + act * 0.85;
+    });
+
+    // Gold Hand-Back Barrier rises in Stage 3
+    barrier.scale.y = 0.08 + barrierLock * 0.92;
+    barrier.position.y = -2.0 + barrier.scale.y * 1.5;
+    barMat.opacity = 0.08 + barrierLock * 0.46;
+
+    // Place Order hazard pulses
+    btn.scale.y = 1.0 + 0.12 * Math.sin(t * 4.5);
+
+    // Arcs: Phase 0 wander short; Phase 2 slam into Place Order; Phase 3 halt cleanly at Gold Barrier!
+    arcs.forEach(m => {
+      m.userData.u = (m.userData.u + dt * (0.28 + toolWake * 0.3)) % 1.0;
+      const u = m.userData.u;
+      const isSlip = (curPhase > 1.5 && curPhase < 2.5 && m.userData.idx % 2 === 0) || (curPhase >= 2.5 && m.userData.idx % 9 === 0);
+      const maxX = curPhase < 0.6 ? -1.4 : (isSlip ? 4.1 : 1.25);
+      const x = -4.2 + u * (maxX + 4.2);
+      const y = -1.2 + Math.sin(u * Math.PI) * (curPhase < 0.6 ? 0.5 : 1.85);
+      m.position.set(x, y, m.userData.z);
+      if (isSlip) tmpColor.copy(C.coral);
+      else if (barrierLock > 0.5) tmpColor.copy(C.emerald);
+      else tmpColor.copy(C.cyan);
+      m.material.color.copy(tmpColor);
+      m.material.emissive.copy(tmpColor);
+    });
+  };
+}
+
+// =========================================================================
+// Main Animation Loop & Clean WebGL Lifecycle
+// =========================================================================
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
-  const t = clock.getElapsedTime();
+  const t = clock.elapsedTime;
   if (playing) {
     stepTimer += dt;
     if (stepTimer >= STEP_DURATION) {
@@ -227,88 +1216,44 @@ function animate() {
       syncUI();
     }
   }
-  if (!dragging) yaw += dt * 0.14;
-  camera.position.set(Math.sin(yaw) * Math.cos(pitch) * dist, Math.sin(pitch) * dist + 0.4, Math.cos(yaw) * Math.cos(pitch) * dist);
-  camera.lookAt(0, -0.3, 0);
-
-  const s = CFG.steps[activeStep];
-  const smooth = 1 - Math.exp(-dt * 4.5);
-
-  // Morph 8 primary bars (metrics / GPU lanes / CPU workers)
-  const bars = s.bars || [0.3,0.4,0.5,0.6,0.5,0.4,0.3,0.5];
-  const barColors = s.barColors || [];
-  for (let i = 0; i < barMeshes.length; i++) {
-    const m = barMeshes[i];
-    const hVal = Math.max(0.12, (bars[i] ?? 0.2) * 3.8);
-    const xPos = (i - 3.5) * 1.15;
-    const zPos = s.mode === 'lanes' ? -1.4 : -2.1;
-    m.scale.y = lerp(m.scale.y, hVal, smooth);
-    m.scale.x = lerp(m.scale.x, s.barWidth ?? 1.0, smooth);
-    m.position.x = lerp(m.position.x, xPos, smooth);
-    m.position.y = lerp(m.position.y, -2.2 + m.scale.y / 2, smooth);
-    m.position.z = lerp(m.position.z, zPos, smooth);
-    tmpColor.setHex(COLORS[barColors[i] || 'cyan']);
-    m.material.color.lerp(tmpColor, smooth);
-    m.material.emissive.lerp(tmpColor, smooth);
+  if (!dragging) {
+    targetYaw += dt * 0.08;
   }
+  yaw += (targetYaw - yaw) * Math.min(1, dt * 6);
+  pitch += (targetPitch - pitch) * Math.min(1, dt * 6);
+  dist += (targetDist - dist) * Math.min(1, dt * 6);
 
-  // Morph 32 glowing 3B1B spheres (rollouts / tokens / kernel launches / workers)
-  const spread = s.spread ?? 2.4;
-  const goodRatio = s.goodRatio ?? 0.5;
-  const collapse = s.collapse ?? 0.0;
-  for (let i = 0; i < NODES; i++) {
-    const m = nodeMeshes[i];
-    const angle = (i / NODES) * Math.PI * 2 + t * (s.spin ?? 0.45);
-    const ringR = collapse > 0.5 ? 0.35 + (i % 3) * 0.12 : spread * (0.45 + 0.55 * ((i * 7) % 11) / 11);
-    const tx = s.mode === 'lanes'
-      ? ((i % 8) - 3.5) * 1.15
-      : Math.cos(angle) * ringR;
-    const tz = s.mode === 'lanes'
-      ? 1.4 + Math.floor(i / 8) * 0.65
-      : Math.sin(angle) * ringR + 1.1;
-    const ty = s.mode === 'lanes'
-      ? -1.6 + Math.sin(t * 2.5 + i * 0.4) * (s.jitter ?? 0.25) + (i < NODES * goodRatio ? 1.1 : 0.0)
-      : (collapse > 0.5 ? 1.6 - (i % 5) * 0.22 : Math.sin(t * 1.6 + i) * 0.45 + (i < NODES * goodRatio ? 0.8 : -0.9));
-    m.position.x = lerp(m.position.x, tx, smooth);
-    m.position.y = lerp(m.position.y, ty, smooth);
-    m.position.z = lerp(m.position.z, tz, smooth);
-    const isGood = i < Math.round(NODES * goodRatio);
-    tmpColor.setHex(isGood ? COLORS[s.goodColor || 'green'] : COLORS[s.badColor || 'coral']);
-    m.material.color.lerp(tmpColor, smooth);
-    m.material.emissive.lerp(tmpColor, smooth);
-  }
+  camera.position.set(
+    Math.sin(yaw) * Math.cos(pitch) * dist,
+    Math.sin(pitch) * dist + 0.35,
+    Math.cos(yaw) * Math.cos(pitch) * dist
+  );
+  camera.lookAt(0, -0.35, 0);
+  accentPt.position.x = Math.sin(t * 0.8) * 4.5;
+  accentPt.position.z = Math.cos(t * 0.8) * 3.2;
 
-  // Morph Manim gold ring & advantage/speedup vector arrow
-  const targetRing = s.ringScale ?? 1.0;
-  ring.scale.x = lerp(ring.scale.x, targetRing, smooth);
-  ring.scale.y = lerp(ring.scale.y, targetRing, smooth);
-  ring.rotation.z = t * 0.25;
-
-  const arrowLen = s.arrowScale ?? 1.0;
-  arrowGroup.scale.y = lerp(arrowGroup.scale.y, Math.max(0.05, arrowLen), smooth);
-  arrowGroup.scale.x = lerp(arrowGroup.scale.x, arrowLen < 0.12 ? 0.05 : 1.0, smooth);
-  arrowGroup.scale.z = lerp(arrowGroup.scale.z, arrowLen < 0.12 ? 0.05 : 1.0, smooth);
-  arrowGroup.position.z = 1.1;
-
+  updateScene(t, dt, CFG.steps[activeStep]);
   renderer.render(scene, camera);
-}
+});
 
-renderer.setAnimationLoop(animate);
 const ro = new ResizeObserver(() => {
   const w = wrap.clientWidth, h = wrap.clientHeight;
-  if (!w || !h) return;
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
-  renderer.setSize(w, h);
+  if (w > 0 && h > 0) {
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+  }
 });
 ro.observe(wrap);
 
-window.addEventListener('beforeunload', () => {
+function cleanup() {
   renderer.setAnimationLoop(null);
   ro.disconnect();
-  disposables.forEach(d => d.dispose && d.dispose());
+  disposables.forEach(d => { try { d.dispose && d.dispose(); } catch {} });
   renderer.dispose();
-});
+}
+window.addEventListener('pagehide', cleanup);
+window.addEventListener('beforeunload', cleanup);
 </script>
 
   <main>
