@@ -12,6 +12,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Best-use tracks: none
 - Team lead: @NeelM0906
 - Branch of the public fork that holds the final code: opt-gemma
+- Writeup: https://huggingface.co/spaces/LordNeel/halo-opt-gemma
 
 ## What changed and why
 
@@ -45,7 +46,7 @@ Sequence lengths 8k, 16k and 32k do not fit on two H200s on either side. Peak al
 python scripts/benchmarks/reference/compare.py measure gemma4-26b-a4b-sft-ep2 --point 2048x1
 ```
 
-It needs two GPUs, measured on H200. It takes about 3 minutes from an empty HF cache, the 51.6 GB model download and the data build included. That figure is an estimate from the jobs' logs, not a timed run.
+It needs two GPUs, measured on H200. Timed from a clean checkout with an empty HF cache and data root, model download and data build included, it took 2.8 minutes (170 s) on this branch and 3.4 minutes (203 s) on `base_commit`, and both printed the same `batch_digests_sha256` (`competition/artifacts/reproduce-h200-20261213`).
 
 ## What it builds on
 

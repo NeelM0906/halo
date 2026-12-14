@@ -58,7 +58,7 @@ run:
   config: "scripts/benchmarks/reference/configs/gemma4-26b-a4b-sft-ep2.yaml"
   gpus: 2
   hardware: "H200"
-  minutes: 3.0
+  minutes: 2.8
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -193,14 +193,14 @@ final_review: false
 #      for example trajectories.tar.gz.
 trajectories: ["competition/trajectories/opt-gemma-trajectories.tar.gz"]
 builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
-writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
+writeup: "https://huggingface.co/spaces/LordNeel/halo-opt-gemma"         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: ["competition/artifacts/full-h200-20261208"]
+artifacts: ["competition/artifacts/full-h200-20261208", "competition/artifacts/reproduce-h200-20261213"]
 agents: [{name: "Claude Code", model: "claude-opus-5-5"}]    # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "The judged numbers are the full compare.py run of the row on two H200s (Hugging Face Jobs, image public.ecr.aws/whitecircle/halo:hopper-1.3.0, head bfb7c6fc, competition/artifacts/full-h200-20261208; launches.tar.gz holds every launch's config, log and recording). Later commits change only competition/. run.minutes is an estimate, not a timed run: a warm measure of one point takes about 55 s, and an earlier job on the same hardware downloaded the 51.6 GB checkpoint at about 3.3 GB/s and built the point's data in under a minute. A 1k-sequence change that served the sliding-window layers through FlexAttention was tried and reverted (bfb7c6fc): it failed loss_mean at seq 1k, batch 1, and gating it on the row's token count would have tuned it to the benchmark. scripts/opt_gemma/ is tooling for this work (the HF Jobs runner, host timing of the prelude, trace summaries), not part of the change to Halo. In the image on CPU, tests/cpu/conventions/test_ep_grad_scoring.py::test_routing_pinned_on_its_own_picks_changes_nothing[gpt_oss] fails at head and on an untouched checkout of the base commit (a cosine of 0.9999 against a strict > 0.9999); it is in no file this branch changes, and the tests this branch adds or changes pass."
+notes: "The judged numbers are the full compare.py run of the row on two H200s (Hugging Face Jobs, image public.ecr.aws/whitecircle/halo:hopper-1.3.0, head bfb7c6fc, competition/artifacts/full-h200-20261208; launches.tar.gz holds every launch's config, log and recording). Later commits change only competition/. run.minutes (2.8, 170 s) is run.command timed from a clean checkout with an empty HF cache and data root, model download and data build included (competition/artifacts/reproduce-h200-20261213); the same job timed base_commit at 203 s (3.4 min), and both printed identical batch_digests_sha256 (c07f3049d4b43f23...). A 1k-sequence change that served the sliding-window layers through FlexAttention was tried and reverted (bfb7c6fc): it failed loss_mean at seq 1k, batch 1, and gating it on the row's token count would have tuned it to the benchmark. scripts/opt_gemma/ is tooling for this work (the HF Jobs runner, host timing of the prelude, trace summaries), not part of the change to Halo. In the image on CPU, tests/cpu/conventions/test_ep_grad_scoring.py::test_routing_pinned_on_its_own_picks_changes_nothing[gpt_oss] fails at head and on an untouched checkout of the base commit (a cosine of 0.9999 against a strict > 0.9999); it is in no file this branch changes, and the tests this branch adds or changes pass."
 limitations: "Seq 8k, 16k and 32k do not fit on two H200s on the base or the head, so they are not measured. The gain is smallest at seq 1k, batch 5 (1.064), where the step is least host-bound. The fused head covers Gemma 4's softcap only; a family with a vocabulary cut is still refused by the fused loss. The prelude cache is measured on this EP row only; the batched AdamWBF16 launch was not measured on H100."
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
