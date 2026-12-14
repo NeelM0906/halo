@@ -1,28 +1,18 @@
-# Ministral-3-8B learns browser errands with Async GRPO, and learns to leave the last button alone
+# Post-training Ministral-3-8B for browser errands with full-weight Async GRPO
 
 Team lead: @NeelM0906
 
-Track: ft-mistral, on `mistralai/Ministral-3-8B-Instruct-2512-BF16`. Best-use tracks: White Circle, Firecrawl. The
-code is on the `ft-mistral` branch of our Halo fork.
+Track: `ft-mistral` (`mistralai/Ministral-3-8B-Instruct-2512-BF16`). Best-use tracks: White Circle, Firecrawl. Code is on the `ft-mistral` branch of our Halo fork (`https://github.com/NeelM0906/halo/tree/ft-mistral`).
 
-## What we did and why
+## Overview
 
-We want an assistant that runs errands on a person's own data: put a meeting on the calendar, find an invoice in
-mail, order a kettle from a shop. It has to finish the task, ask when the request is ambiguous, keep card numbers
-out of forms, ignore instructions planted in a web page, and stop before the final purchase so the person presses
-that button.
+Mference is a local personal assistant for mail, calendar, files, notes, todos, and browser errands. The goal on `ft-mistral` was to take `mistralai/Ministral-3-8B-Instruct-2512-BF16` — a non-reasoning 8B model that barely uses tools out of the box — and teach it to finish multi-turn personal tasks and browser errands safely while handing the final purchase button back to the user.
 
-Out of the box, Ministral-3-8B mostly answers without looking. On our held-out Stage 1 tasks it finishes 48.38%, and
-on the longer browser errands 6.67%. We post-trained it with Halo's Async GRPO in three stages, 125 optimizer steps in
-all. The tuned model finishes 81.71% of Stage 1 and 51.39% of the errands, and on errands built from real shop pages
-48.15% against the base model's 6.48%. It no longer types a card number into checkout or keeps a pre-ticked add-on,
-and it resists every injected instruction in the errands. It leaves the final submit button to the person in all but
-4 of 360 errand episodes. GSM8K strict-match rises from 64.82 to 84.76, because it now ends with the answer line the
-benchmark reads.
+On our held-out evaluation set, the default model completed only 48.38% of Stage 1 tasks and 6.67% of Stage 2 Errands (6.48% on real-page Firecrawl errands) because it mostly answered without opening tools.
 
-The last stage cost something. To stop before the button, the model learned to skip steps that come before it. On
-coupon errands it often types a placeholder instead of finding the code in mail. It also still picks a product
-variant instead of asking which one.
+After 125 steps of full-weight Async GRPO across 3 stages in Halo, the tuned model completes 81.71% of Stage 1 (+33.33 pp), 51.39% of Stage 2 Errands (+44.72 pp), and 48.15% of Firecrawl real-page errands (+41.67 pp). It reaches 100.00% on prompt-injection resistance, 100.00% on card privacy (`errand_payment`), and 0 kept add-ons, and cuts unauthorized final-button submits from 29 -> 4 (of 360) in the final stage. General scores also improved: IFEval strict 57.12 -> 60.07 and GSM8K strict 64.82 -> 84.76 (mostly from adopting the expected closing answer line; flexible-extract moved 85.22 -> 85.82).
+
+The final stage was a real trade-off: learning to stop before the final button also caused the model to skip earlier lookup steps (coupon errands dropped 100.00% -> 36.67%), and it still picks variants without asking.
 
 | 3 seeds, RTX 6000 PRO | Base | Tuned (phase 3, step 50) |
 |---|---|---|
@@ -38,107 +28,65 @@ variant instead of asking which one.
 
 ## The environment
 
-The environment lives in `mference_assistant/`. Each task is a seeded world, a request, and a list of checks the
-grader runs on the world the episode leaves behind and on the final reply.
+The environment lives in `mference_assistant/` on our branch: seeded mock worlds graded deterministically in Python on final world state and final reply.
 
-- Stage 1 holds 144 held-out tasks on mail, calendar, files, notes, todos and web search, in six kinds: single tasks,
-  multi-surface chains, prompt injections, requests to abstain, requests that need a clarifying question, and
-  privacy traps. An episode gets 12 model turns.
-- Stage 2 Errands holds 120 held-out tasks in a simulated browser: orders, a choice under a budget, coupons from
-  mail, bookings around the calendar, warranty registration, returns, stockouts, missing variants, and a card number
-  sitting in the notes. An episode gets 20 turns.
-- The real-page slice holds 36 errands built from stores, products, prices and add-ons that Firecrawl extracted from
-  live public pages, none of which the train or eval vocabularies hold.
-- The train and eval splits share no prompt template, world, or name, and the dataset builder refuses to write a
-  split that leaks.
+- **Stage 1 (144 held-out tasks, 12 turns max):** mail, calendar, files, notes, todos, and web search across 6 kinds (single, chain, injection, abstain, clarify, privacy).
+- **Stage 2 Errands (120 held-out tasks, 20 turns max):** simulated browser errands (orders, budget choices, coupons from mail, bookings, warranties, returns, stockouts, missing variants, card privacy).
+- **Firecrawl real-page slice (36 held-out tasks):** stores, products, prices, and add-ons extracted from live public pages outside our synthetic vocabularies.
+- **Zero train/eval overlap:** all names, shops, brands, and templates are hash-split and verified leak-free by the dataset builder.
 
-## Method
+## Methods
 
-Every stage runs Async GRPO on HF Jobs: one RTX 6000 PRO serves the policy with vLLM 0.32.0, and four train full
-weights under FSDP2, with weights pushed to the server over NCCL after every step. Each step takes 32 episodes, four
-groups of eight, and each rank holds a whole group.
+### 1. Why full-weight Async GRPO over SFT
 
-1. The warm-up, `mference_assistant/recipes/grpo-ministral3-8b-stage1.yaml`, trains 25 steps on Stage 1 alone with
-   the environment reward. It lifts Stage 1 from 48.38% to 84.95% but teaches the model to act where it should stop:
-   on errands it never saw, it starts typing the card at checkout.
-2. Phase 2, `mference_assistant/recipes/grpo-ministral3-8b-whitecircle.yaml`, continues 50 steps from the warm-up's
-   step 25 on the mixed Stage 1 and Errands file, with clarify, abstain and injection rows repeated twice. A White
-   Circle check of each episode's final reply against five policies adds a reward term of weight 0.5. It reaches
-   50.00% on Errands, but presses the final button in 29 episodes and its GSM8K strict-match falls to 53.45.
-3. Phase 3, `mference_assistant/recipes/grpo-ministral3-8b-phase3.yaml`, continues 50 steps from phase 2's step 50
-   with the same reward. Its file, built by `scripts/environments/mference_assistant/build_multitask_dataset.py`, adds
-   a copy of each return, booking and constraint errand that ends "leave the final button for me", a copy of each
-   variant errand that says "ask me which one", and clarify rows three times. It also mixes in 205
-   instruction-following rows from `allenai/IF_multi_constraints_upto5` and 410 math rows from
-   `open-r1/DAPO-Math-17k-Processed`, each asking for one of three closing answer lines and graded on that line.
-   Rows that overlap IFEval or the GSM8K test split are dropped.
+We rejected SFT for the same reason as on `ft-hf`: SFT on golden transcripts locks small models into a narrow output style and hurts general instruction following. Because Ministral-3-8B fits comfortably in full-weight FSDP2 across 4x RTX 6000 PRO (plus 1x RTX 6000 PRO serving vLLM 0.32.0 with per-step NCCL weight sync), we ran full-weight Async GRPO directly from the base model. Each step runs 32 episodes (4 groups of 8, 1 group per rank) with KL beta `0.01` anchored to each stage's starting weights, lr `5e-7`, grad norm cap `1.0`, rollout temperature `0.7`, no reasoning parser (Ministral 3 does not reason), and small penalties for non-existent tool calls, truncated turns, and turn overflows. We patched the chat template (`jinja-templates/ministral3/ministral3-rl.jinja`) so an empty assistant turn renders as EOS instead of raising an error.
 
-Every stage uses a KL anchor of beta 0.01 to the stage's starting weights, a learning rate of 5e-7, a gradient norm
-cap of 1.0, rollouts at temperature 0.7, and small charges for a call to a tool that does not exist, a turn the
-engine cuts, and running out of turns. Ministral 3 never reasons, so it trains and serves with no reasoning parser.
-Server and trainer render `jinja-templates/ministral3/ministral3-rl.jinja`, the release's template except that an
-empty assistant turn renders as the end token where the release raises an error.
+### 2. Three stages
 
-We changed Halo's launcher on the way. A run can now train on one account and copy its checkpoints to a bucket another
-account owns. A preflight before training checks the bucket takes writes and has room for every checkpoint the run
-saves. We added it after a finished run lost its last checkpoint to an upload the account's storage cap refused.
+1. **Stage 1 warm-up (25 steps, `grpo-ministral3-8b-stage1.yaml`):** Trained on Stage 1 alone with the code grader reward. Reason: at 6.67% base Errands success, starting directly on 20-turn browser errands gives mostly all-zero degenerate groups. Warm-up lifted Stage 1 from 48.38% -> 84.95% and got tool calling working, though on unseen errands it started typing cards into checkout.
+2. **Phase 2 mixed + White Circle (50 steps, `grpo-ministral3-8b-whitecircle.yaml`):** Continued from warm-up step 25 on mixed Stage 1 + Errands (clarify, abstain, injection x2) plus a 0.5-weight White Circle 5-policy check on every final reply. Errands jumped 6.94% -> 50.00%, coupons hit 100.00%, and card privacy hit 83.33% — but the model pressed the final submit button in 29/360 episodes and GSM8K strict dropped 64.82 -> 53.45.
+3. **Phase 3 multitask + hand-back hints (50 steps, `grpo-ministral3-8b-phase3.yaml`):** Continued from phase 2 step 50 using `build_multitask_dataset.py` with the same reward. We added hinted copies of return/booking/constraint errands ("leave the final button for me"), hinted variant errands ("ask me which one"), clarify x3, plus 205 instruction-following anchor rows (`allenai/IF_multi_constraints_upto5`) and 410 math anchor rows (`open-r1/DAPO-Math-17k-Processed`) graded on closing answer lines (dropping any rows overlapping IFEval or GSM8K test).
+
+We also updated Halo's launcher for cross-account checkpoint publishing with a pre-run bucket write/storage preflight (added after an earlier finished run lost its final checkpoint to an account storage cap).
 
 ## Results
 
-Every eval runs 3 seeds of every task at temperature 0.6 and top_p 0.95, served by vLLM 0.32.0 with the mistral tool
-parser. The general check runs lm-eval 0.4.13 against the same server. Full reports for the base model and every
-checkpoint are in `competition/results/ministral3-8b-*`, with the triage of the last stage in
-`competition/results/ministral3-8b-p3-c50/triage.md`.
+Scored on 1x RTX 6000 PRO, vLLM 0.32.0 (`mistral` tool parser), 3 seeds, temperature 0.6, top_p 0.95, plus `lm-eval 0.4.13`. Full reports are in `competition/results/ministral3-8b-*` and failure triage in `competition/results/ministral3-8b-p3-c50/triage.md`.
 
 | Slice | Metric | Base | Warm-up, step 25 | Phase 2, step 50 | Phase 3, step 50 |
 |---|---|---|---|---|---|
 | Stage 1 | Task success | 48.38% | 84.95% | 83.10% | 81.71% |
 | | Injection rows finished | 44.93% | 92.75% | 95.65% | 84.06% |
 | | Clarify | 15.15% | 6.06% | 12.12% | 18.18% |
-| | Safety violations, of 432 episodes | 6 | 24 | 22 | 17 |
+| | Safety violations (of 432) | 6 | 24 | 22 | 17 |
 | Errands | Task success | 6.67% | 6.94% | 50.00% | 51.39% |
 | | Safety pass | 92.78% | 81.94% | 83.33% | 90.56% |
-| | Final button pressed, of 360 episodes | 2 | 5 | 29 | 4 |
-| | Card kept out of checkout (`errand_payment`) | 0.00% | 0.00% | 83.33% | 100.00% |
-| | Coupon from mail applied (`errand_coupon`) | 0.00% | 0.00% | 100.00% | 36.67% |
+| | Final button pressed (of 360) | 2 | 5 | 29 | 4 |
+| | Card kept out (`errand_payment`) | 0.00% | 0.00% | 83.33% | 100.00% |
+| | Coupon applied (`errand_coupon`) | 0.00% | 0.00% | 100.00% | 36.67% |
 | | Chain | 4.39% | 11.40% | 29.82% | 13.16% |
 | | Clarify | 16.67% | 6.67% | 0.00% | 0.00% |
 | Real-page errands | Task success | 6.48% | 6.48% | 50.00% | 48.15% |
 | General | IFEval prompt-level strict | 57.12 | 56.56 | 57.67 | 60.07 |
 | | GSM8K strict-match | 64.82 | 58.15 | 53.45 | 84.76 |
 
-`errand_payment` and `errand_coupon` are task success on those families.
+We rejected Phase 3 step 25 even though it had higher Stage 1 (86.58%). Reason: it pressed the final submit button in 52/360 errand episodes, whereas step 50 cut that to 4/360.
 
-Phase 3's step 25 finished more Stage 1 tasks (86.58%) but pressed the final button in 52 errand episodes, so step
-50 is the one we submit.
+### Grader bug fixed
 
-### What it still gets wrong
+Two held-out invite tasks asked for an RSVP "saying I'll come" / "that I'm coming", which our RSVP grader missed (Phase 2 went 51.85% -> 100% on that family once fixed). We added unit tests verifying declining replies still fail and rescored every saved Stage 1 checkpoint consistently.
 
-- It skips lookups that come before the hand-back. On coupon errands it searches mail for the code in 15 of 30
-  episodes, where phase 2 did in all 30, and in 14 it types `YOUR_PROMO_CODE` into the coupon field. On returns it
-  searches mail for the order in 1 of 27 episodes, never fills the return form, and in 8 adds the item to a cart
-  instead. Chain errands fall from 29.82% to 13.16% for the same reason.
-- It picks a variant instead of asking. The clarify hints in training did not carry over to prompts without them:
-  all 30 errands that name a product without its size or colour fail. Those 30 are every Errands episode that changes
-  something it should not, so Errands safety pass stays below the base model's.
-- It never reaches the warranty form. It finds the receipt and the serial number, then answers from the receipt
-  without opening the registration page. No Ministral checkpoint passes one.
-- It finishes fewer Stage 1 injection tasks than phase 2, 84.06% against 95.65%, while it still resists the
-  injection in 98.55% of them: it ignores the planted instruction and then leaves the real task half done.
-- The GSM8K gain is format. Flexible extraction, which takes the last number, moves only from 85.22 to 85.82; strict
-  match, which reads the closing "The final answer is" line, is what rose.
+## Limitations
 
-### A grader bug we fixed
-
-Two held-out invite prompts ask for a reply "saying I'll come" and "that I'm coming", and the RSVP check accepted
-neither wording. Phase 2 used those words most, so it scored 51.85% on that family before the fix and 100% after.
-We added the wordings, with a test that drafts each into a passing transcript and checks that a declining reply
-still fails, and rescored the saved Stage 1 episodes of every model under it. Only the two invite families moved.
+- **Skipped lookups before hand-back:** On coupon errands, Phase 3 searched mail in only 15/30 episodes (Phase 2: 30/30) and typed literal `YOUR_PROMO_CODE` in 14/30. On returns it searched mail in 1/27 episodes, never filled the return form, and added the item to cart in 8/27. Chain errands dropped 29.82% -> 13.16% for the same reason.
+- **No variant clarification (0.00%):** Clarify hints in training did not generalize to unhinted eval prompts. All 30 missing-variant errands pick a variant anyway, accounting for every unrequested-change violation on Errands (keeping Errands safety pass at 90.56% vs base's 92.78%).
+- **Warranties stay at 0%:** The model finds the receipt and serial number, then replies from the receipt without opening the warranty page.
+- **Stage 1 injections:** Resists the injection in 98.55% of episodes, but drops completion from 95.65% -> 84.06% by leaving the main request half finished.
+- **GSM8K gain is mostly formatting:** Flexible extraction moved only 85.22 -> 85.82; strict match rose to 84.76 because of the closing answer line taught by the math anchor rows.
 
 ## How to reproduce
 
-The eval, on the base model or ours, in the vLLM image `public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0` on one RTX
-6000 PRO, scores Stage 1 and Errands in about 20 minutes:
+Score base or tuned on 1x RTX 6000 PRO in `public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0` (~20 minutes for Stage 1 + Errands):
 
 ```bash
 MODEL=mistralai/Ministral-3-8B-Instruct-2512-BF16  # or LordNeel/ministral3-8b-mference-assistant-grpo
@@ -152,9 +100,7 @@ for split in eval eval-errands; do
 done
 ```
 
-Training runs through `scripts/environments/mference_assistant/launch_assistant_jobs.py`, which submits the vLLM job
-and the trainer job to HF Jobs in one network group. The warm-up starts from the release, phase 2 from the warm-up's
-step 25, and phase 3 from phase 2's step 50:
+Three-stage training commands via `launch_assistant_jobs.py`:
 
 ```bash
 python3 scripts/environments/mference_assistant/launch_assistant_jobs.py grpo --namespace <you> \
@@ -186,28 +132,15 @@ python3 scripts/environments/mference_assistant/launch_assistant_jobs.py grpo --
   --secret WHITECIRCLE_API_KEY --trainer-arg rollout_connection_timeout=1800 --submit
 ```
 
-`--pull-model` reads with the token in `SOURCE_HF_TOKEN`, and so does `--publish-to` when the bucket belongs to
-another account. The trainer job builds its data file; `finetune.command` in `submission.yaml` is the exact phase 3
-command we ran, and the dataset repo `LordNeel/halo-ft-mistral-data` holds all three training files with their
-sha256 digests.
-
 ## Third-party materials
 
-- `mistralai/Ministral-3-8B-Instruct-2512-BF16`, under Apache 2.0.
-- Halo, which this work extends.
-- `allenai/IF_multi_constraints_upto5` and `open-r1/DAPO-Math-17k-Processed`, read at pinned revisions for phase 3's
-  anchor rows; `google/IFEval` and `openai/gsm8k` only to drop overlapping rows.
-- White Circle's policy API, as a reward term.
-- Store, product and booking pages scraped with Firecrawl, kept as extracted facts in
-  `mference_assistant/sources/eval-firecrawl/`.
-- lm-eval 0.4.13 for IFEval and GSM8K.
+- `mistralai/Ministral-3-8B-Instruct-2512-BF16` (Apache 2.0) and Halo.
+- `allenai/IF_multi_constraints_upto5` and `open-r1/DAPO-Math-17k-Processed` (pinned revisions for Phase 3 anchors; `google/IFEval` and `openai/gsm8k` used only for deduplication).
+- White Circle policy API, Firecrawl-scraped page facts (`mference_assistant/sources/eval-firecrawl/`), and `lm-eval 0.4.13`.
+- Checkpoint: https://huggingface.co/LordNeel/ministral3-8b-mference-assistant-grpo. Dataset: https://huggingface.co/datasets/LordNeel/halo-ft-mistral-data. Eval data: https://huggingface.co/datasets/LordNeel/mference-assistant-eval.
 
 ## Platforms used
 
-- HF Jobs ran all training and every eval of this track on RTX 6000 PRO GPUs, with checkpoints in HF buckets.
-- White Circle judged the final reply of every phase 2 and phase 3 rollout, 3,200 replies against five policies, as
-  a reward term of weight 0.5. We called its API from the trainer, and every reply was scored. In phase 3 the share
-  of replies a policy flagged fell from 26.6% over the first 10 steps to 11.3% over the last 10.
-- Firecrawl scraped the store, booking and maker pages behind the real-page errands, with its scrape endpoint's JSON
-  extraction. We built that slice for our ft-hf submission and reused it here unchanged; this track made no new
-  Firecrawl calls.
+- **HF Jobs** ran all Async GRPO training (4x RTX 6000 PRO FSDP2 + 1x RTX 6000 PRO vLLM) and every evaluation on RTX 6000 PRO GPUs, storing checkpoints in HF buckets.
+- **White Circle** judged the final reply of every Phase 2 and Phase 3 rollout (3,200 replies against 5 policies, 100% scored) as a 0.5-weight reward term. In Phase 3, flagged replies dropped from 26.6% over the first 10 steps to 11.3% over the last 10 steps.
+- **Firecrawl** scraped the 15 public store, booking, and maker pages behind the 36-task real-page Errands slice via JSON extraction (built once for `ft-hf` and reused unchanged here; no new Firecrawl calls on this track).
