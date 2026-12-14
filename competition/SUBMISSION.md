@@ -10,6 +10,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Category (optimization tracks): <!-- data-processing | tokenization | sft-step-time | async-rl | weight-sync | other -->
 - Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
 - Best-use tracks: modal, white-circle, firecrawl
+- X post: https://x.com/LeeNArtim/status/2132328555413410144
 - Team lead: @NeelM0906
 - Branch of the public fork that holds the final code: work
 - Writeup: https://huggingface.co/spaces/LordNeel/halo-ft-hf
