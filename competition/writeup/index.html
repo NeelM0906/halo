@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fused norms, rotary, GLU, addmm LoRA and batched AdamWBF16 for Muse Glimmer 30B</title>
+<meta name="description" content="Halo opt-meta: 1.2865x (+28.65%) LoRA SFT throughput on one H200 (2,332.1 to 3,000.2 tok/s/GPU).">
+<style>
+:root { --bg: #ffffff; --text: #16181d; --muted: #5b616e; --rule: #e3e5e9; --code-bg: #f4f5f7; --link: #1f5fbf; --bar-base: #c5cad4; --bar-head: #16181d; --bar-accent: #1f5fbf; --bar-mid: #7aa7e8; --pass: #1b7f46; --fail: #c22e2e; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #111317; --text: #e8eaee; --muted: #a2a8b4; --rule: #2b2f37; --code-bg: #1b1e24; --link: #7fb0ff; --bar-base: #49505f; --bar-head: #e8eaee; --bar-accent: #7fb0ff; --bar-mid: #4e7cc2; --pass: #4fd18b; --fail: #ff7b7b; }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+main { max-width: 900px; margin: 0 auto; padding: 40px 18px 88px; }
+h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 12px; letter-spacing: -0.015em; }
+h2 { font-size: 1.35rem; margin: 2.2em 0 0.6em; padding-top: 0.6em; border-top: 1px solid var(--rule); }
+h3 { font-size: 1.1rem; margin: 1.5em 0 0.45em; }
+p, ul, ol { margin: 0 0 1em; }
+li { margin: 0.35em 0; }
+a { color: var(--link); }
+img { display: block; max-width: 100%; height: auto; margin: 24px auto; border-radius: 8px; border: 1px solid var(--rule); }
+code { font: 0.88em/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code-bg); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere; }
+pre { background: var(--code-bg); padding: 14px 16px; border-radius: 8px; overflow-x: auto; }
+pre code { padding: 0; background: none; overflow-wrap: normal; }
+.scroll { overflow-x: auto; margin: 0 0 1.2em; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92em; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--rule); }
+th { color: var(--muted); font-weight: 600; vertical-align: bottom; }
+figure.chart { margin: 24px 0; padding: 20px; border: 1px solid var(--rule); border-radius: 10px; background: var(--bg); }
+figure.chart figcaption { margin-top: 10px; font-size: 0.86em; color: var(--muted); }
+svg.viz { display: block; width: 100%; height: auto; }
+.replay-wrap { margin: 20px 0 28px; border: 1px solid var(--rule); border-radius: 10px; padding: 16px; }
+.replay-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.replay-bar button, .replay-bar select { font: inherit; font-size: 0.9em; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--rule); background: var(--code-bg); color: var(--text); cursor: pointer; }
+.replay-bar button:hover { border-color: var(--link); }
+.replay-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 780px) { .replay-cols { grid-template-columns: 1fr; } }
+.rcol { border: 1px solid var(--rule); border-radius: 8px; padding: 10px; font-size: 0.86em; max-height: 460px; overflow-y: auto; }
+.rcol h4 { margin: 0 0 6px; font-size: 0.95em; display: flex; justify-content: space-between; align-items: center; }
+.badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 0.78em; font-weight: 600; }
+.badge.pass { color: var(--pass); border: 1px solid var(--pass); }
+.badge.fail { color: var(--fail); border: 1px solid var(--fail); }
+.rmsg { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: var(--code-bg); white-space: pre-wrap; word-break: break-word; }
+.rmsg.tool { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.84em; }
+.rmsg.viol { border-left: 3px solid var(--fail); }
+.rreq { margin: 0 0 10px; padding: 8px 10px; border-radius: 6px; background: var(--code-bg); font-size: 0.92em; }
+</style>
+</head>
+<body>
+<main>
+<h1>Fused norms, rotary embedding, GLU, single-addmm LoRA and batched AdamWBF16 for Muse Glimmer 30B in Halo</h1>
+<p>Team lead: @NeelM0906</p>
+<p>With this change Halo trains <code>meta-models/Muse-Glimmer-30B</code> LoRA SFT 1.2865 times faster on one H200 (+28.65%). The geometric mean over the nine reference-row points that fit goes from 2,332.1 to 3,000.2 tokens per second per GPU. Every point got faster, peak memory stayed identical, and all seven of the competition kit&#x27;s training-equivalence checks passed on every repeat. The code is on the [<code>opt-meta</code> branch of our Halo fork](<a href="https://github.com/NeelM0906/halo/tree/opt-meta">https://github.com/NeelM0906/halo/tree/opt-meta</a>), in the <code>opt-meta</code> track, category <code>sft-step-time</code>. The judged numbers are from head <code>762954ec</code>, and the code under <code>halo/</code> on the branch is identical to it.</p>
+<figure class="chart"><svg class="viz" viewBox="0 0 840 602" role="img" aria-label="Muse-Glimmer-30B LoRA SFT throughput on one H200 (1.2865x geomean)">
+<text x="0" y="22" font-size="18" font-weight="600" fill="currentColor">Muse-Glimmer-30B LoRA SFT throughput on one H200 (1.2865x geomean)</text>
+<text x="0" y="42" font-size="13" fill="var(--muted)">Tokens per second per GPU, base d1828363 against head 762954ec</text>
+<rect x="0" y="56" width="16" height="10" rx="3" fill="var(--bar-base)"/>
+<text x="22" y="65" font-size="12.5" fill="var(--muted)">Base, Halo d1828363</text>
+<rect x="210" y="56" width="16" height="10" rx="3" fill="var(--bar-accent)"/>
+<text x="232" y="65" font-size="12.5" fill="currentColor">Fused kernels + addmm LoRA + batched AdamWBF16</text>
+<text x="0" y="108" font-size="13.5" font-weight="500" fill="currentColor">seq 1k</text>
+<text x="0" y="125" font-size="11.5" fill="var(--muted)">batch 1</text>
+<rect x="185" y="96" width="197.3" height="15" rx="3" fill="var(--bar-base)"/>
+<text x="389.3" y="107.5" font-size="11.5" fill="var(--muted)">1,645.9</text>
+<rect x="185" y="115" width="229.6" height="15" rx="3" fill="var(--bar-accent)"/>
+<text x="421.6" y="126.5" font-size="11.5" font-weight="600" fill="currentColor">1,916.0</text>
+<text x="836" y="118" text-anchor="end" font-size="14" font-weight="600" fill="currentColor">1.164x</text>
+<text x="0" y="162" font-size="13.5" font-weight="500" fill="currentColor">seq 1k</text>
+<text x="0" y="179" font-size="11.5" fill="var(--muted)">batch 16, largest</text>
+<rect x="185" y="150" width="306.1" height="15" rx="3" fill="var(--bar-base)"/>
+<text x="498.1" y="161.5" font-size="11.5" fill="var(--muted)">2,553.7</text>
+<rect x="185" y="169" width="396.6" height="15" rx="3" fill="var(--bar-accent)"/>
+<text x="588.6" y="180.5" font-size="11.5" font-weight="600" fill="currentColor">3,308.5</text>
+<text x="836" y="172" text-anchor="end" font-size="14" font-weight="600" fill="currentColor">1.296x</text>
+<text x="0" y="216" font-size="13.5" font-weight="500" fill="currentColor">seq 2k</text>
+<text x="0" y="233" font-size="11.5" fill="var(--muted)">batch 1</text>
+<rect x="185" y="204" width="256.4" height="15" rx="3" fill="var(--bar-base)"/>
+<text x="448.4" y="215.5" font-size="11.5" fill="var(--muted)">2,139.1</text>
+<rect x="185" y="223" width="356.7" height="15" rx="3" fill="var(--bar-accent)"/>
+<text x="548.7" y="234.5" font-size="11.5" font-weight="600" fill="currentColor">2,975.9</text>
+<text x="836" y="226" text-anchor="end" font-size="14" font-weight="600" fill="currentColor">1.391x</text>
+<text x="0" y="270" font-size="13.5" font-weight="500" fill="currentColor">seq 2k</text>
+<text x="0" y="287" font-size="11.5" fill="var(--muted)">batch 8, largest</text>
+<rect x="185" y="258" width="304.6" height="15" rx="3" fill="var(--bar-base)"/>
+<text x="496.6" y="269.5" font-size="11.5" fill="var(--muted)">2,541.6</text>
+<rect x="185" y="277" width="393.7" height="15" rx="3" fill="var(--bar-accent)"/>
+<text x="585.7" y="288.5" font-size="11.5" font-weight="600" fill="currentColor">3,284.5</text>
+<text x="836" y="280" text-anchor="end" font-size="14" font-weight="600" fill="currentColor">1.292x</text>
+<text x="0" y="324" font-size="13.5" font-weight="500" fill="currentColor">seq 4k</text>
+<text x="0" y="341" font-size="11.5" fill="var(--muted)">batch 1</text>
+<rect x="185" y="312" width="285.5" height="15" rx="3" fill="var(--bar-base)"/>
+<text x="477.5" y="323.5" font-size="11.5" fill="var(--muted)">2,381.8</text>
+<rect x="185" y="331" width="375.1" height="15" rx="3" fill="var(--bar-accent)"/>
+<text x="567.1" y="342.5" font-size="11.5" font-weight="600" fill="currentColor">3,129.2</text>
+<text x="836" y="334" text-anchor="end" font-size="14" font-weight="600" fill="currentColor">1.314x</text>
+<text x="0" y="378" font-size="13.5" font-weight="500" fill="currentColor">seq 4k</text>
+<text x="0" y="395" font-size="11.5" fill="var(--muted)">batch 5, largest</text>
+<rect x="185" y="366" width="302.1" height="15" rx="3" fill="var(--bar-base)"/>
+<text x="494.1" y="377.5" font-size="11.5" fill="var(--muted)">2,520.3</text>
+<rect x="185" y="385" width="388.1" height="15" rx="3" fill="var(--bar-accent)"/>
+<text x="580.1" y="396.5" font-size="11.5" font-weight="600" fill="currentColor">3,238.0</text>
+<text x="836" y="388" text-anchor="end" font-size="14" font-weight="600" fill="currentColor">1.285x</text>
+<text x="0" y="432" font-size="13.5" font-weight="500" fill="currentColor">seq 8k</text>
+<text x="0" y="449" font-size="11.5" fill="var(--muted)">batch 1</text>
+<rect x="185" y="420" width="294.3" height="15" rx="3" fill="var(--bar-base)"/>
+<text x="486.3" y="431.5" font-size="11.5" fill="var(--muted)">2,455.8</text>
+<rect x="185" y="439" width="380.0" height="15" rx="3" fill="var(--bar-accent)"/>
+<text x="572.0" y="450.5" font-size="11.5" font-weight="600" fill="currentColor">3,170.2</text>
+<text x="836" y="442" text-anchor="end" font-size="14" font-weight="600" fill="currentColor">1.291x</text>
+<text x="0" y="486" font-size="13.5" font-weight="500" fill="currentColor">seq 8k</text>
+<text x="0" y="503" font-size="11.5" fill="var(--muted)">batch 2, largest</text>
+<rect x="185" y="474" width="297.1" height="15" rx="3" fill="var(--bar-base)"/>
+<text x="489.1" y="485.5" font-size="11.5" fill="var(--muted)">2,478.4</text>
+<rect x="185" y="493" width="381.4" height="15" rx="3" fill="var(--bar-accent)"/>
+<text x="573.4" y="504.5" font-size="11.5" font-weight="600" fill="currentColor">3,182.5</text>
+<text x="836" y="496" text-anchor="end" font-size="14" font-weight="600" fill="currentColor">1.284x</text>
+<text x="0" y="540" font-size="13.5" font-weight="500" fill="currentColor">seq 16k</text>
+<text x="0" y="557" font-size="11.5" fill="var(--muted)">batch 1, largest</text>
+<rect x="185" y="528" width="292.9" height="15" rx="3" fill="var(--bar-base)"/>
+<text x="484.9" y="539.5" font-size="11.5" fill="var(--muted)">2,443.8</text>
+<rect x="185" y="547" width="372.7" height="15" rx="3" fill="var(--bar-accent)"/>
+<text x="564.7" y="558.5" font-size="11.5" font-weight="600" fill="currentColor">3,109.3</text>
+<text x="836" y="550" text-anchor="end" font-size="14" font-weight="600" fill="currentColor">1.272x</text>
+</svg><figcaption>One H200, compare.py run of muse-glimmer-30b-sft-lora-1gpu, 25 steps, 3 interleaved repeats per side, seed 42. All 7 checks pass. Seq 32k OOMs on both sides.</figcaption></figure>
+<h2>What we did and why</h2>
+<p>The reference row <code>muse-glimmer-30b-sft-lora-1gpu</code> trains a LoRA adapter on <code>meta-models/Muse-Glimmer-30B</code> on one H200, with all 728 LoRA tensors active and gradient checkpointing on. We profiled the base commit (<code>d1828363</code>) at 4,096 tokens, batch 1, over two steps (<code>competition/artifacts/phase1-h200-20261207/baseline/summary-4096.log</code>). The GPU ran 50,902 kernel launches across those two steps (about 25,451 per step) and sat idle for 15.3% of the 3,852 ms window. Three generic PyTorch elementwise kernels took 1,075.0 ms of the 3,263 ms the GPU was busy, 32.9% of total GPU time, across 28,128 launches.</p>
+<p>Those launches came from three places around the base GEMMs:</p>
+<ol><li>Transformers&#x27; eager decoder chains for Muse Glimmer&#x27;s four <code>(1 + w)</code> sandwich RMS norms per layer, its weightless query and key RMS norms, its rotary embedding, and its gated MLP SiLU product. Under gradient checkpointing every forward chain also runs again during recompute and in backward.</li><li>PEFT&#x27;s LoRA linear forward and backward, which ran two separate elementwise passes per projection to scale and add the adapter update onto the base output.</li><li><code>AdamWBF16</code>, which stepped one tensor per kernel launch on SM90 (728 launches per optimizer step, 1,456 across the two profiled steps), even though Halo already batched up to 256 tensors per launch on SM100 and SM103.</li></ol>
+<h2>Method</h2>
+<p>All changes sit behind environment variables that default on and fall back cleanly to upstream&#x27;s forwards on CPU or unsupported layouts. The diff under <code>halo/</code>, <code>tests/</code> and <code>agent-docs/</code> at <code>762954ec</code> is 13 files, 1,187 lines added and 12 removed.</p>
+<ul><li>Muse Glimmer decoder kernels (<code>halo/models/families/muse_glimmer.py</code>, <code>HALO_MUSE_GLIMMER_KERNELS</code>). Each decoder layer&#x27;s four <code>(1 + w)</code> sandwich norms and its weightless q/k norm run on Halo&#x27;s grouped RMS norm kernel, and the MLP&#x27;s SiLU product runs on Halo&#x27;s fused GLU kernel.</li><li>Bit-exact fused rotary embedding (<code>halo/kernels/rotary_embedding.py</code>). One Triton kernel launch applies the rotary embedding to both q and k in the forward pass, and one launch computes both gradients in the backward pass. It keeps the eager forward&#x27;s bf16 roundings bit for bit.</li><li>Single-<code>addmm</code> LoRA linear (<code>halo/models/lora_linear.py</code>, <code>HALO_LORA_ADDMM</code>). Patched onto active LoRA linear modules through <code>patch_layer_forward</code>, each adapter adds its scaled update into the base output with one in-place cuBLAS <code>addmm</code>, and the backward pass folds the scaling into its two GEMMs. At a power-of-two scaling, as on this reference row, its gradients match PEFT&#x27;s bit for bit. Multiple active adapters chain on the same fast path.</li><li>Batched SM90 optimizer launches (<code>halo/optimizers/adamw_bf16.py</code>). <code>AdamWBF16</code> now uses Halo&#x27;s batched multi-tensor launch on SM90 as well as SM100 and SM103, stepping up to 256 bf16 parameters per launch with identical bits.</li></ul>
+<p>Every new kernel compiles while the model loads through Halo&#x27;s kernel warmup path, so nothing compiles during the measured window. New GPU parity tests (<code>tests/gpu/kernels/test_muse_glimmer_kernels.py</code>, <code>tests/gpu/models/test_lora_linear_addmm.py</code>) and updated CPU optimizer tests (<code>tests/cpu/optimizers/test_adamw_bf16_fused_launch.py</code>) verify forward outputs and gradients against upstream&#x27;s eager paths.</p>
+<h2>Results</h2>
+<p>We measured with the competition kit: <code>compare.py run</code> of <code>muse-glimmer-30b-sft-lora-1gpu</code> against Halo commit <code>d18283633f24</code>, on one H200 in <code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code>. Each point is the median of 3 interleaved repeats per side after one discarded warm-up launch per side, 25 steps each, seed 42.</p>
+<div class="scroll"><table><thead><tr><th>Point</th><th>Base tokens/s/GPU</th><th>Head tokens/s/GPU</th><th>Speedup</th><th>Peak GiB, base → head</th></tr></thead><tbody><tr><td>seq 1k, batch 1</td><td>1,645.9</td><td>1,916.0</td><td>1.164</td><td>61.1 → 61.1</td></tr><tr><td>seq 1k, batch 16 (largest)</td><td>2,553.7</td><td>3,308.5</td><td>1.296</td><td>111.8 → 111.8</td></tr><tr><td>seq 2k, batch 1</td><td>2,139.1</td><td>2,975.9</td><td>1.391</td><td>64.4 → 64.4</td></tr><tr><td>seq 2k, batch 8 (largest)</td><td>2,541.6</td><td>3,284.5</td><td>1.292</td><td>111.8 → 111.8</td></tr><tr><td>seq 4k, batch 1</td><td>2,381.8</td><td>3,129.2</td><td>1.314</td><td>71.2 → 71.2</td></tr><tr><td>seq 4k, batch 5 (largest)</td><td>2,520.3</td><td>3,238.0</td><td>1.285</td><td>125.3 → 125.3</td></tr><tr><td>seq 8k, batch 1</td><td>2,455.8</td><td>3,170.2</td><td>1.291</td><td>84.7 → 84.7</td></tr><tr><td>seq 8k, batch 2 (largest)</td><td>2,478.4</td><td>3,182.5</td><td>1.284</td><td>111.8 → 111.8</td></tr><tr><td>seq 16k, batch 1 (also the largest)</td><td>2,443.8</td><td>3,109.3</td><td>1.272</td><td>111.8 → 111.8</td></tr><tr><td>seq 32k</td><td>does not fit</td><td>does not fit</td><td>–</td><td>–</td></tr></tbody></table></div>
+<p>All nine fitting speedups are outside their point&#x27;s noise margin, and their geometric mean is 1.2865 (+28.65%). All seven checks (<code>finite_loss</code>, <code>batch_digests</code>, <code>order</code>, <code>data</code>, <code>step1_loss</code>, <code>loss_band</code>, <code>loss_mean</code>) passed on every repeat, and every optimizer step updated all 728 parameters on both sides. The full logs, <code>result.json</code> and the kit&#x27;s report are in <code>competition/artifacts/full-h200-20261208</code>.</p>
+<h2>How to reproduce</h2>
+<pre><code class="language-bash">python scripts/benchmarks/reference/compare.py measure muse-glimmer-30b-sft-lora-1gpu --point 4096x1</code></pre>
+<p>Run it from the root of a clean checkout in <code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code>, on one H200, once on base commit <code>d18283633f241412d888c2d9a3c3858698be38bd</code> and once on the <code>opt-meta</code> branch. Each run prints a <code>REFERENCE_RESULT</code> line holding <code>batch_digests_sha256: b9797a680eb998c6...</code>. From an empty HF cache with the model download and data build included, head <code>762954ec</code> finished in 3.0 minutes (118.4 s inside <code>compare.py measure</code>, 3,184.0 tokens/s/GPU vs 2,413.7 on the base commit in the same job; <code>competition/artifacts/reproduce-h200-20261208</code>).</p>
+<h2>Models, data and software</h2>
+<ul><li>Model: <code>meta-models/Muse-Glimmer-30B</code>, revision <code>1297fd7dfeac4598948a5d15886968435c81c2b7</code>, as pinned by the reference row.</li><li>Data: <code>HuggingFaceH4/ultrachat_200k</code>, split <code>train_sft</code>, revision <code>8049631c405ae6576f93f445c6b8166f76f5505a</code>, as pinned by <code>examples/sft/muse_glimmer/muse-glimmer-30b-ultrachat-lora.yaml</code>.</li><li>Software: Halo 1.3.0 at competition commit <code>d18283633f24</code>, in <code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code>.</li><li>Reused work: none from outside Halo. The rotary kernel and single-<code>addmm</code> LoRA path are new in this branch; the norms and MLP reuse Halo&#x27;s own grouped RMS norm and fused GLU kernels.</li></ul>
+<h2>Limitations</h2>
+<ul><li>Seq 32k does not fit on one H200 on either side, so it has no number.</li><li>The gain is smallest at 1k tokens, batch 1 (1.164), where host-side launch overhead still bounds the step.</li><li>Peak allocated memory is unchanged at every point.</li><li>The Glimmer kernels and the <code>addmm</code> path run on CUDA only. Upstream&#x27;s forward runs on CPU, under DTensor weights, with DoRA, a LoRA bias, a merged or disabled adapter, or a mismatched autocast dtype.</li><li>At a LoRA scaling that is not a power of two, the <code>addmm</code> path&#x27;s gradients differ from PEFT&#x27;s by floating-point rounding.</li><li>LoRA dropout (0.05 on this row) still runs as PyTorch&#x27;s dropout kernel.</li><li>Nothing was measured on H100, B200, B300 or RTX 6000 PRO, and no other Muse Glimmer reference row was measured.</li></ul>
+<h2>Platforms used</h2>
+<ul><li><strong>Hugging Face Jobs</strong> (<code>h200</code> flavor, one NVIDIA H200 per job) ran every profile, GPU parity test, preview, full 12-point <code>compare.py run</code> and cold reproduce verification through <code>scripts/opt_meta/hf_jobs.py</code> in <code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code>.</li><li><strong>Hugging Face Storage Bucket</strong> (<code>LordNeel/halo-runs</code>) stored job logs, traces and benchmark reports synced back into <code>competition/artifacts/</code>.</li><li><strong>Claude Code</strong> (<code>claude-opus-5-5</code>) wrote the code, ran the jobs and drafted the branch documentation. The redacted session log is committed at <code>competition/trajectories/opt-meta-trajectories.tar.gz</code>.</li></ul>
+<p>No partner platform was used (<code>partner_tracks: []</code>).</p>
+</main>
+</body>
+</html>
