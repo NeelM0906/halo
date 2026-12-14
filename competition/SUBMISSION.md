@@ -11,9 +11,9 @@ update this file in the same commit as the manifest, and state no number here th
 - Reference row (optimization tracks): qwen3-4b-data-processing-cpu16
 - Best-use tracks: none
 - Team lead: @NeelM0906
-- Branch of the public fork that holds the final code: `opt-hf` (not pushed to the public fork yet)
+- Branch of the public fork that holds the final code: `opt-hf`
 - Trajectories: `competition/trajectories/opt-hf-trajectories.tar.gz`, the Claude Code session with secrets and personal details redacted
-- Writeup: `competition/writeup/`, kept on a private HuggingFace Space until it is published
+- Writeup: https://huggingface.co/spaces/LordNeel/halo-opt-hf (`competition/writeup/`)
 
 ## What changed and why
 
