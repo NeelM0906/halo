@@ -8,14 +8,31 @@
 :root { --bg:#fafafa; --surface:#ffffff; --ink:#15181c; --muted:#56606b; --border:#e3e7ec; --accent:#1d4ed8; --accent-soft:#eff6ff; --code-bg:#f3f5f8; }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.68 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,sans-serif; }
-.wrap { max-width:900px; margin:0 auto; padding:44px 24px 80px; }
-header.hero { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:28px 30px; margin-bottom:26px; }
+.wrap { max-width:940px; margin:0 auto; padding:40px 24px 80px; }
+header.hero { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:28px 30px; margin-bottom:22px; }
 header.hero h1 { margin:0 0 10px; font-size:28px; line-height:1.22; letter-spacing:-0.02em; }
-header.hero .meta { color:var(--muted); font-size:14px; margin:0 0 18px; }
-.kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-top:16px; }
+header.hero .meta { color:var(--muted); font-size:14px; margin:0 0 16px; }
+.kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-top:14px; }
 .kpi { background:var(--accent-soft); border:1px solid #dbeafe; border-radius:10px; padding:12px 14px; }
 .kpi .val { font-size:22px; font-weight:700; color:var(--accent); line-height:1.2; }
 .kpi .lbl { font-size:12px; color:var(--muted); margin-top:4px; }
+/* 3Blue1Brown Three.js Interactive Stage */
+.stage-card { background:#0b0f17; color:#e6edf3; border:1px solid #1f2a3c; border-radius:14px; overflow:hidden; margin-bottom:24px; box-shadow:0 10px 30px rgba(11,15,23,0.16); }
+.stage-top { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:14px 18px; border-bottom:1px solid #1c2638; background:#0f1522; }
+.stage-title { font-size:14px; font-weight:600; color:#58c4dd; letter-spacing:0.01em; }
+.stage-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.stage-btn { background:#182235; color:#e6edf3; border:1px solid #2b3a55; border-radius:8px; padding:5px 11px; font-size:12.5px; cursor:pointer; transition:all .15s; }
+.stage-btn:hover { border-color:#58c4dd; color:#58c4dd; }
+.stage-btn.active { background:#58c4dd; color:#0b0f17; border-color:#58c4dd; font-weight:600; }
+.stage-canvas-wrap { position:relative; width:100%; height:360px; background:radial-gradient(circle at 50% 45%, #131c2e 0%, #0b0f17 75%); }
+.stage-canvas-wrap canvas { display:block; width:100%; height:100%; }
+.stage-hud { position:absolute; top:12px; left:14px; pointer-events:none; font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace; color:#9fb3c8; background:rgba(11,15,23,0.72); border:1px solid rgba(88,196,221,0.22); border-radius:8px; padding:7px 10px; }
+.stage-hud strong { color:#f0c419; }
+.stage-hint { position:absolute; bottom:10px; right:14px; pointer-events:none; font-size:11px; color:#64748b; }
+.stage-story { padding:16px 20px 18px; background:#0d1320; border-top:1px solid #1c2638; }
+.stage-story .step-kicker { font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace; color:#f0c419; text-transform:uppercase; letter-spacing:0.06em; margin-bottom:4px; }
+.stage-story h3 { margin:0 0 6px; font-size:17px; color:#f8fafc; }
+.stage-story p { margin:0; font-size:14.5px; line-height:1.6; color:#cbd5e1; }
 main { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:30px 32px; }
 h2 { margin:30px 0 12px; font-size:21px; padding-bottom:6px; border-bottom:1px solid var(--border); }
 h2:first-child { margin-top:0; }
@@ -55,6 +72,245 @@ a:hover { text-decoration:underline; }
     <p class="meta">Team lead: @NeelM0906 · Track: opt-hf · Qwen/Qwen3-4B-Instruct-2507 · 16 CPUs</p>
     <div class="kpis"><div class="kpi"><div class="val">1.5637x</div><div class="lbl">Speedup (+56.37%)</div></div><div class="kpi"><div class="val">4,812.1</div><div class="lbl">rows/s (base 3,077.3)</div></div><div class="kpi"><div class="val">36.1 s</div><div class="lbl">Median wall (base 47.9 s)</div></div><div class="kpi"><div class="val">Bit-exact</div><div class="lbl">Identical batch digests</div></div></div>
   </header>
+
+<section class="stage-card" id="b1b-stage">
+  <div class="stage-top">
+    <div class="stage-title">3D Visual Story (Three.js · 3Blue1Brown style) — 16-CPU Raw-Text Dataset Pipeline Race (Bit-Identical)</div>
+    <div class="stage-controls" id="b1b-controls">
+      <button class="stage-btn" id="b1b-play">Pause</button>
+    </div>
+  </div>
+  <div class="stage-canvas-wrap" id="b1b-wrap">
+    <div class="stage-hud" id="b1b-hud">Loading WebGL scene...</div>
+    <div class="stage-hint">Drag to orbit · Click chapters to step</div>
+  </div>
+  <div class="stage-story">
+    <div class="step-kicker" id="b1b-kicker"></div>
+    <h3 id="b1b-heading"></h3>
+    <p id="b1b-caption"></p>
+  </div>
+</section>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+
+const CFG = {"title": "16-CPU Raw-Text Dataset Pipeline Race (Bit-Identical)", "steps": [{"short": "Base (47.9s)", "tag": "3,077.3 rows/s", "heading": "6s pickle freeze, uneven workers, and a full second filter pass", "story": "Base Halo spent ~6s pickling Python vocab/merges before 16 workers even started, tokenized one doc at a time, gave workers equal row counts (so whoever got long docs lagged), and ran a full second filter pass to drop empty docs.", "hud": "Base: <strong>3,077.3 rows/s</strong><br/>Wall time: <strong>47.9 s</strong><br/>Pickle stall: <strong>~6 s</strong>", "mode": "lanes", "bars": [0.45, 0.95, 0.52, 0.4, 0.88, 0.48, 0.61, 0.98], "barColors": ["coral", "coral", "coral", "coral", "coral", "coral", "coral", "coral"], "goodRatio": 0.25, "jitter": 0.55, "arrowScale": 0.25, "ringScale": 1.3}, {"short": "Batched + Rust", "tag": "4,657.4 rows/s", "heading": "Drop empties inline + serialize only the Rust JSON tokenizer", "story": "Batched map drops empty docs inline (killing the second pass), batched tokenizer calls add +10.6%, and pickling only the Rust tokenizers JSON kills the ~6s Python pickle stall (+13.54%).", "hud": "After C1-C3: <strong>4,657.4 rows/s</strong><br/>Rust enc gain: <strong>+13.54%</strong>", "mode": "lanes", "bars": [0.72, 0.9, 0.75, 0.7, 0.86, 0.74, 0.78, 0.91], "barColors": ["cyan", "gold", "cyan", "cyan", "gold", "cyan", "cyan", "gold"], "goodRatio": 0.72, "jitter": 0.22, "arrowScale": 1.0, "ringScale": 1.0}, {"short": "Byte-Balanced", "tag": "4,812.1 rows/s \u00b7 36.1s", "heading": "Equal text bytes per worker = all 16 finish together (1.5637x)", "story": "Splitting Arrow string columns by equal text bytes instead of equal row counts kills the tail stragglers (+9.16%). Final speed: 4,812.1 rows/s (1.5637x) with bit-identical batch_digests_sha256.", "hud": "Head: <strong>4,812.1 rows/s</strong><br/>Speedup: <strong>1.5637x (+56.37%)</strong><br/>Batches: <strong>Bit-identical</strong>", "mode": "lanes", "bars": [0.92, 0.93, 0.92, 0.91, 0.93, 0.92, 0.92, 0.93], "barColors": ["green", "green", "green", "green", "green", "green", "green", "green"], "goodRatio": 1.0, "jitter": 0.04, "arrowScale": 1.45, "ringScale": 0.85}]};
+const wrap = document.getElementById('b1b-wrap');
+const hud = document.getElementById('b1b-hud');
+const kicker = document.getElementById('b1b-kicker');
+const heading = document.getElementById('b1b-heading');
+const caption = document.getElementById('b1b-caption');
+const controls = document.getElementById('b1b-controls');
+const playBtn = document.getElementById('b1b-play');
+
+let activeStep = 0;
+let playing = true;
+let stepTimer = 0;
+const STEP_DURATION = 5.5;
+
+const stepBtns = CFG.steps.map((s, idx) => {
+  const b = document.createElement('button');
+  b.className = 'stage-btn' + (idx === 0 ? ' active' : '');
+  b.textContent = (idx + 1) + '. ' + s.short;
+  b.onclick = () => { activeStep = idx; stepTimer = 0; syncUI(); };
+  controls.appendChild(b);
+  return b;
+});
+playBtn.onclick = () => { playing = !playing; playBtn.textContent = playing ? 'Pause' : 'Play'; };
+
+function syncUI() {
+  const s = CFG.steps[activeStep];
+  kicker.textContent = `Chapter ${activeStep + 1} of ${CFG.steps.length} · ${s.tag}`;
+  heading.textContent = s.heading;
+  caption.textContent = s.story;
+  hud.innerHTML = s.hud;
+  stepBtns.forEach((b, i) => b.classList.toggle('active', i === activeStep));
+}
+syncUI();
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+wrap.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(44, wrap.clientWidth / wrap.clientHeight, 0.1, 100);
+let yaw = 0.38, pitch = 0.36, dist = 12.2;
+let dragging = false, lx = 0, ly = 0;
+renderer.domElement.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; });
+window.addEventListener('pointerup', () => { dragging = false; });
+window.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  yaw -= (e.clientX - lx) * 0.007;
+  pitch = Math.max(0.08, Math.min(1.25, pitch + (e.clientY - ly) * 0.006));
+  lx = e.clientX; ly = e.clientY;
+});
+
+scene.add(new THREE.AmbientLight(0xdbeafe, 0.75));
+const keyLight = new THREE.DirectionalLight(0x58c4dd, 1.3);
+keyLight.position.set(6, 10, 7);
+scene.add(keyLight);
+const rimLight = new THREE.DirectionalLight(0xf0c419, 0.7);
+rimLight.position.set(-7, 5, -6);
+scene.add(rimLight);
+
+// 3Blue1Brown coordinate grid
+const grid = new THREE.GridHelper(14, 14, 0x26466d, 0x162338);
+grid.position.y = -2.2;
+scene.add(grid);
+
+const COLORS = {
+  cyan: 0x58c4dd,
+  gold: 0xf0c419,
+  green: 0x83c167,
+  coral: 0xfc6255,
+  muted: 0x475569,
+  purple: 0x9a72ac,
+};
+
+const disposables = [];
+const trackMat = (m) => { disposables.push(m); return m; };
+const trackGeo = (g) => { disposables.push(g); return g; };
+
+// Build reusable 3B1B animated primitives (32 morphing nodes + 8 bars + 1 accent ring + 1 gradient arrow)
+const NODES = 32;
+const nodeGeo = trackGeo(new THREE.SphereGeometry(0.19, 18, 18));
+const nodeMeshes = [];
+for (let i = 0; i < NODES; i++) {
+  const mat = trackMat(new THREE.MeshStandardMaterial({ color: COLORS.cyan, emissive: COLORS.cyan, emissiveIntensity: 0.35, roughness: 0.25, metalness: 0.15 }));
+  const m = new THREE.Mesh(nodeGeo, mat);
+  scene.add(m);
+  nodeMeshes.push(m);
+}
+
+const barGeo = trackGeo(new THREE.BoxGeometry(0.68, 1, 0.68));
+const barMeshes = [];
+for (let i = 0; i < 8; i++) {
+  const mat = trackMat(new THREE.MeshStandardMaterial({ color: COLORS.cyan, emissive: COLORS.cyan, emissiveIntensity: 0.22, roughness: 0.3, transparent: true, opacity: 0.92 }));
+  const m = new THREE.Mesh(barGeo, mat);
+  scene.add(m);
+  barMeshes.push(m);
+}
+
+const ringGeo = trackGeo(new THREE.TorusGeometry(2.3, 0.045, 16, 80));
+const ringMat = trackMat(new THREE.MeshStandardMaterial({ color: COLORS.gold, emissive: COLORS.gold, emissiveIntensity: 0.5 }));
+const ring = new THREE.Mesh(ringGeo, ringMat);
+ring.rotation.x = Math.PI / 2;
+ring.position.y = -2.15;
+scene.add(ring);
+
+// Advantage / speedup arrow
+const arrowGroup = new THREE.Group();
+const shaftGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 16));
+const headGeo = trackGeo(new THREE.ConeGeometry(0.18, 0.45, 18));
+const arrowMat = trackMat(new THREE.MeshStandardMaterial({ color: COLORS.gold, emissive: COLORS.gold, emissiveIntensity: 0.55 }));
+const shaft = new THREE.Mesh(shaftGeo, arrowMat);
+shaft.position.y = 1.1;
+const head = new THREE.Mesh(headGeo, arrowMat);
+head.position.y = 2.35;
+arrowGroup.add(shaft, head);
+arrowGroup.position.set(0, -2.0, 0);
+scene.add(arrowGroup);
+
+const clock = new THREE.Clock();
+const tmpColor = new THREE.Color();
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+
+function animate() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.getElapsedTime();
+  if (playing) {
+    stepTimer += dt;
+    if (stepTimer >= STEP_DURATION) {
+      stepTimer = 0;
+      activeStep = (activeStep + 1) % CFG.steps.length;
+      syncUI();
+    }
+  }
+  if (!dragging) yaw += dt * 0.14;
+  camera.position.set(Math.sin(yaw) * Math.cos(pitch) * dist, Math.sin(pitch) * dist + 0.4, Math.cos(yaw) * Math.cos(pitch) * dist);
+  camera.lookAt(0, -0.3, 0);
+
+  const s = CFG.steps[activeStep];
+  const smooth = 1 - Math.exp(-dt * 4.5);
+
+  // Morph 8 primary bars (metrics / GPU lanes / CPU workers)
+  const bars = s.bars || [0.3,0.4,0.5,0.6,0.5,0.4,0.3,0.5];
+  const barColors = s.barColors || [];
+  for (let i = 0; i < barMeshes.length; i++) {
+    const m = barMeshes[i];
+    const hVal = Math.max(0.12, (bars[i] ?? 0.2) * 3.8);
+    const xPos = (i - 3.5) * 1.15;
+    const zPos = s.mode === 'lanes' ? -1.4 : -2.1;
+    m.scale.y = lerp(m.scale.y, hVal, smooth);
+    m.scale.x = lerp(m.scale.x, s.barWidth ?? 1.0, smooth);
+    m.position.x = lerp(m.position.x, xPos, smooth);
+    m.position.y = lerp(m.position.y, -2.2 + m.scale.y / 2, smooth);
+    m.position.z = lerp(m.position.z, zPos, smooth);
+    tmpColor.setHex(COLORS[barColors[i] || 'cyan']);
+    m.material.color.lerp(tmpColor, smooth);
+    m.material.emissive.lerp(tmpColor, smooth);
+  }
+
+  // Morph 32 glowing 3B1B spheres (rollouts / tokens / kernel launches / workers)
+  const spread = s.spread ?? 2.4;
+  const goodRatio = s.goodRatio ?? 0.5;
+  const collapse = s.collapse ?? 0.0;
+  for (let i = 0; i < NODES; i++) {
+    const m = nodeMeshes[i];
+    const angle = (i / NODES) * Math.PI * 2 + t * (s.spin ?? 0.45);
+    const ringR = collapse > 0.5 ? 0.35 + (i % 3) * 0.12 : spread * (0.45 + 0.55 * ((i * 7) % 11) / 11);
+    const tx = s.mode === 'lanes'
+      ? ((i % 8) - 3.5) * 1.15
+      : Math.cos(angle) * ringR;
+    const tz = s.mode === 'lanes'
+      ? 1.4 + Math.floor(i / 8) * 0.65
+      : Math.sin(angle) * ringR + 1.1;
+    const ty = s.mode === 'lanes'
+      ? -1.6 + Math.sin(t * 2.5 + i * 0.4) * (s.jitter ?? 0.25) + (i < NODES * goodRatio ? 1.1 : 0.0)
+      : (collapse > 0.5 ? 1.6 - (i % 5) * 0.22 : Math.sin(t * 1.6 + i) * 0.45 + (i < NODES * goodRatio ? 0.8 : -0.9));
+    m.position.x = lerp(m.position.x, tx, smooth);
+    m.position.y = lerp(m.position.y, ty, smooth);
+    m.position.z = lerp(m.position.z, tz, smooth);
+    const isGood = i < Math.round(NODES * goodRatio);
+    tmpColor.setHex(isGood ? COLORS[s.goodColor || 'green'] : COLORS[s.badColor || 'coral']);
+    m.material.color.lerp(tmpColor, smooth);
+    m.material.emissive.lerp(tmpColor, smooth);
+  }
+
+  // Morph Manim gold ring & advantage/speedup vector arrow
+  const targetRing = s.ringScale ?? 1.0;
+  ring.scale.x = lerp(ring.scale.x, targetRing, smooth);
+  ring.scale.y = lerp(ring.scale.y, targetRing, smooth);
+  ring.rotation.z = t * 0.25;
+
+  const arrowLen = s.arrowScale ?? 1.0;
+  arrowGroup.scale.y = lerp(arrowGroup.scale.y, Math.max(0.05, arrowLen), smooth);
+  arrowGroup.scale.x = lerp(arrowGroup.scale.x, arrowLen < 0.12 ? 0.05 : 1.0, smooth);
+  arrowGroup.scale.z = lerp(arrowGroup.scale.z, arrowLen < 0.12 ? 0.05 : 1.0, smooth);
+  arrowGroup.position.z = 1.1;
+
+  renderer.render(scene, camera);
+}
+
+renderer.setAnimationLoop(animate);
+const ro = new ResizeObserver(() => {
+  const w = wrap.clientWidth, h = wrap.clientHeight;
+  if (!w || !h) return;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+});
+ro.observe(wrap);
+
+window.addEventListener('beforeunload', () => {
+  renderer.setAnimationLoop(null);
+  ro.disconnect();
+  disposables.forEach(d => d.dispose && d.dispose());
+  renderer.dispose();
+});
+</script>
+
   <main>
 <figure><svg viewBox="0 0 760 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Raw-text dataset bake (opt-hf) — Throughput on 16 CPUs (rows/s)">
 <rect width="760" height="300" fill="#ffffff"/>
@@ -100,23 +356,23 @@ a:hover { text-decoration:underline; }
 <p>Team lead: @NeelM0906</p>
 <p>Track: <code>opt-hf</code> (<code>Qwen/Qwen3-4B-Instruct-2507</code> tokenizer, category <code>data-processing</code>, reference row <code>qwen3-4b-data-processing-cpu16</code>). Partner tracks: none. Code is on the <code>opt-hf</code> branch of our Halo fork (<code>https://github.com/NeelM0906/halo/tree/opt-hf</code>).</p>
 <h2>Overview</h2>
-<p>The goal on <code>opt-hf</code> was to speed up Halo&#x27;s packed raw-text dataset bake (<code>prepare_dataset.py --mode text --pack_sequences</code>) on CPU while keeping every single output batch bit-identical.</p>
-<p>On the default Halo base commit (<code>f08583f6</code>), the reference row <code>qwen3-4b-data-processing-cpu16</code> (100,000 rows of FineWeb-Edu, 16 pinned CPU workers) processed 3,077.3 rows/s (median wall time 47.9 s). Profiling showed the bake wasting time in four places: a full second <code>filter</code> pass rewriting the entire tokenized dataset just to drop empty documents, per-document Python calls into the tokenizer, ~6 seconds spent pickling the Python <code>transformers</code> tokenizer&#x27;s vocab and merges before any worker even started, and tail stragglers caused by splitting workers by equal row count instead of equal text bytes.</p>
-<p>Fixing all four lifts throughput from 3,077.3 -&gt; 4,812.1 rows/s — a <strong>1.5637x (+56.37%)</strong> speedup (wall time 47.9 s -&gt; 36.1 s) — with bit-identical <code>batch_digests_sha256</code> on every repeat.</p>
+<p>The goal on <code>opt-hf</code> was to speed up Halo&#x27;s packed raw-text dataset bake (<code>prepare_dataset.py --mode text --pack_sequences</code>) on CPU while keeping every output batch bit-identical.</p>
+<p>On the default Halo base commit (<code>f08583f6</code>), the reference row <code>qwen3-4b-data-processing-cpu16</code> (100,000 rows of FineWeb-Edu, 16 pinned CPU workers) processed 3,077.3 rows/s (median wall time 47.9 s). Profiling showed four clear bottlenecks: a full second <code>filter</code> pass rewriting the tokenized dataset just to drop empty documents, per-document Python calls into the tokenizer, ~6 seconds spent pickling the Python <code>transformers</code> tokenizer&#x27;s vocab and merges before any worker started, and tail stragglers from splitting workers by equal row count instead of equal text bytes.</p>
+<p>Fixing all four raises throughput from 3,077.3 -&gt; 4,812.1 rows/s, a 1.5637x (+56.37%) speedup (wall time 47.9 s -&gt; 36.1 s), with bit-identical <code>batch_digests_sha256</code> on every repeat.</p>
 <h2>Methods</h2>
-<p>We profiled first with <code>cProfile</code> on 20,000 rows, then instrumented per-worker batch start/end timestamps across all 16 workers to catch multiprocessing startup and load-imbalance costs. Each change was measured individually against the commit before it:</p>
+<p>We profiled first with <code>cProfile</code> on 20,000 rows, then logged per-worker batch start and end timestamps across all 16 workers to catch multiprocessing startup and load-imbalance costs. Each change was measured individually against the commit before it:</p>
 <ol>
-<li><strong>Batched map with inline empty-document drop (<code>halo/data/pipeline/text_rows.py</code>):</strong> Switched raw-text tokenization from per-row to batched <code>map</code> and dropped empty / zero-token documents inline, eliminating the entire second <code>filter</code> pass. Reason we pin explicit Arrow output features (<code>int32 input_ids</code>, <code>int8 attention_mask</code>): if a worker shard contains only empty documents, <code>datasets</code> cannot infer column types from zero rows. Splits that end up empty still raise the same error.</li>
-<li><strong>Batched tokenizer calls (<code>halo/data/preprocessed/tokenization.py</code>):</strong> Passed each batch&#x27;s documents to the tokenizer in one list call instead of one call per document (applying truncation and EOS identically afterward). Gain over change 1 alone: 3,712.4 -&gt; 4,106.8 rows/s (<strong>1.106x / +10.6%</strong>).</li>
-<li><strong>Direct Rust tokenizer encoding (<code>halo/model_loading/tokenizer_backend.py</code>):</strong> Per-worker timing revealed ~6 seconds of main-process dead time pickling the Python <code>transformers</code> tokenizer before workers started. <code>find_direct_encoder</code> detects compatible <code>TokenizersBackend</code> instances (stock encode path, no backend truncation/padding, matching <code>split_special_tokens</code>) and pickles only the underlying Rust <code>tokenizers</code> object (which serializes as JSON), hashing its content into the cache key. Any other tokenizer falls back to the stock call. Gain over changes 1–2: 4,102.1 -&gt; 4,657.4 rows/s (<strong>1.1354x / +13.54%</strong>).</li>
-<li><strong>Byte-balanced Arrow worker sharding (<code>halo/data/pipeline/coordinated_map.py</code>):</strong> <code>datasets</code> gives each worker equal row counts, so whichever worker draws longer documents finishes last. For text columns backed by Arrow files, <code>coordinated_string_column_map</code> cuts worker ranges to equal text bytes while preserving exact row order and cache keys. In-memory datasets stay on the stock map (range mapping would pickle rows into every worker). Gain over changes 1–3: 4,555.2 -&gt; 4,972.4 rows/s (<strong>1.0916x / +9.16%</strong>).</li>
+<li>Batched map with inline empty-document drop (<code>halo/data/pipeline/text_rows.py</code>): Switched raw-text tokenization from per-row to batched <code>map</code> and dropped empty or zero-token documents inline, removing the second <code>filter</code> pass. Reason we pin explicit Arrow output features (<code>int32 input_ids</code>, <code>int8 attention_mask</code>): if a worker shard contains only empty documents, <code>datasets</code> cannot infer column types from zero rows. Splits that end up empty still raise the same error.</li>
+<li>Batched tokenizer calls (<code>halo/data/preprocessed/tokenization.py</code>): Passed each batch&#x27;s documents to the tokenizer in one list call instead of one call per document, applying truncation and EOS identically afterward. Gain over change 1 alone: 3,712.4 -&gt; 4,106.8 rows/s (1.106x, +10.6%).</li>
+<li>Direct Rust tokenizer encoding (<code>halo/model_loading/tokenizer_backend.py</code>): Per-worker timing caught ~6 seconds of main-process dead time pickling the Python <code>transformers</code> tokenizer before workers began. <code>find_direct_encoder</code> checks for compatible <code>TokenizersBackend</code> instances (stock encode path, no backend truncation or padding, matching <code>split_special_tokens</code>) and pickles only the underlying Rust <code>tokenizers</code> object (which serializes as JSON), hashing its content into the cache key. Any other tokenizer falls back to the stock call. Gain over changes 1–2: 4,102.1 -&gt; 4,657.4 rows/s (1.1354x, +13.54%).</li>
+<li>Byte-balanced Arrow worker sharding (<code>halo/data/pipeline/coordinated_map.py</code>): <code>datasets</code> gives each worker equal row counts, so whichever worker draws longer documents finishes last. For text columns backed by Arrow files, <code>coordinated_string_column_map</code> splits worker ranges to equal text bytes while keeping exact row order and cache keys. In-memory datasets stay on the stock map because range mapping would pickle rows into every worker. Gain over changes 1–3: 4,555.2 -&gt; 4,972.4 rows/s (1.0916x, +9.16%).</li>
 </ol>
 <h3>What we tried and rejected</h3>
 <ul>
-<li><strong>Enlarging the Rust tokenizer&#x27;s BPE cache per worker (rejected):</strong> Gave ~7.5% faster encoding in an isolated microbenchmark, which translates to a whole-bake gain inside the ~3–4% noise margin, and required calling a private <code>tokenizers</code> method. We left it out.</li>
+<li>Enlarging the Rust tokenizer&#x27;s BPE cache per worker (rejected): Gave ~7.5% faster encoding in an isolated microbenchmark, which translates to a whole-bake gain inside the ~3–4% noise margin, and required calling a private <code>tokenizers</code> method. We left it out.</li>
 </ul>
 <h2>Results</h2>
-<p>Measured with <code>compare.py run qwen3-4b-data-processing-cpu16</code> on HF Jobs <code>cpu-performance</code> (AMD EPYC 7R13, 32 vCPUs, 16 pinned workers, <code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code>), cold whole-sample runs, 1 warm-up + 3 interleaved repeats per side:</p>
+<p>Measured with <code>compare.py run qwen3-4b-data-processing-cpu16</code> on HF Jobs <code>cpu-performance</code> (AMD EPYC 7R13, 32 vCPUs, 16 pinned workers, <code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code>), cold whole-sample runs, 1 warm-up plus 3 interleaved repeats per side:</p>
 <table><thead><tr><th>Comparison</th><th>Base rows/s</th><th>Head rows/s</th><th>Gain</th><th>Noise margin</th></tr></thead><tbody>
 <tr><td>Base <code>f08583f6</code> vs all 4 changes <code>84ee468a</code> (headline)</td><td>3,077.3</td><td>4,812.1</td><td>1.5637 (+56.37%)</td><td>3.56%</td></tr>
 <tr><td>Change 1 <code>4fdb8cb1</code> vs 1–2 <code>601216d9</code></td><td>3,712.4</td><td>4,106.8</td><td>1.106 (+10.6%)</td><td>3.68%</td></tr>
@@ -127,14 +383,14 @@ a:hover { text-decoration:underline; }
 <h2>Limitations</h2>
 <ul>
 <li>Applies to raw-text bakes (<code>--mode text</code>) only; chat and instruction bakes are unchanged.</li>
-<li>Changes 3 and 4 activate only when their safety checks hold (direct-encodable Rust backend and Arrow-backed text column); other inputs take changes 1–2.</li>
-<li>Measured on 1 row only (<code>Qwen3-4B-Instruct-2507</code> tokenizer, 16 CPU workers); other tokenizers, worker counts, tokenization row, and GPU hosts were not benchmarked.</li>
-<li>Batched map holds one batch of documents/ids in memory at once instead of one document; peak RAM was not measured.</li>
+<li>Changes 3 and 4 activate only when their safety checks hold (direct-encodable Rust backend and Arrow-backed text column); other inputs run changes 1–2.</li>
+<li>Measured on 1 row only (<code>Qwen3-4B-Instruct-2507</code> tokenizer, 16 CPU workers). Other tokenizers, worker counts, the tokenization row, and GPU hosts were not benchmarked.</li>
+<li>Batched map holds one batch of documents and ids in memory at once instead of one document; peak RAM was not measured.</li>
 <li>Machine has no GPU, so <code>run.hardware</code> is empty in <code>submission.yaml</code>.</li>
 </ul>
 <h2>How to reproduce</h2>
 <pre><code>python scripts/benchmarks/reference/compare.py measure qwen3-4b-data-processing-cpu16</code></pre>
-<p>Run from a clean checkout inside <code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code> (no GPU, no token). Cold from an empty HF cache and data root (download included), it took <strong>63.9 s (1.07 min)</strong> on head vs <strong>76.1 s</strong> on base with identical <code>batch_digests_sha256</code> (<code>competition/artifacts/reproduce/measure-cold-head-and-base.log</code>). Full 3-repeat compare:</p>
+<p>Run from a clean checkout inside <code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code> (no GPU, no token). Cold from an empty HF cache and data root (download included), it took 63.9 s (1.07 min) on head vs 76.1 s on base with identical <code>batch_digests_sha256</code> (<code>competition/artifacts/reproduce/measure-cold-head-and-base.log</code>). Full 3-repeat compare:</p>
 <pre><code>python scripts/benchmarks/reference/compare.py run qwen3-4b-data-processing-cpu16 --base f08583f65e4bb927f0f3d61d6d16daaa01ef7824 --repeats 3</code></pre>
 <h2>Models, data and software</h2>
 <ul>
@@ -144,9 +400,9 @@ a:hover { text-decoration:underline; }
 </ul>
 <h2>Platforms used</h2>
 <ul>
-<li><strong>HuggingFace Jobs</strong> (<code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code>) ran all profiles, comparisons, reproduce checks, and CPU test suites: 16 <code>cpu-performance</code> jobs (AMD EPYC 7R13, 32 vCPUs, 106.1 min recorded + 1 cancelled ~11 min job) and 5 early <code>cpu-xl</code> jobs (97.4 min, discarded from reported results due to high repeat variance), ~22 jobs / ~$5.35 total.</li>
-<li><strong>HuggingFace Storage Bucket</strong> held job artifacts synced back into <code>competition/artifacts/</code>.</li>
-<li><strong>Claude Code</strong> (<code>claude-opus-5-5</code>) wrote the code and ran the jobs; redacted session log is committed at <code>competition/trajectories/opt-hf-trajectories.tar.gz</code>.</li>
+<li>HuggingFace Jobs (<code>public.ecr.aws/whitecircle/halo:hopper-1.3.0</code>) ran all profiles, comparisons, reproduce checks, and CPU test suites: 16 <code>cpu-performance</code> jobs (AMD EPYC 7R13, 32 vCPUs, 106.1 min recorded plus 1 cancelled ~11 min job) and 5 early <code>cpu-xl</code> jobs (97.4 min, discarded from reported results due to high repeat variance), ~22 jobs (~$5.35 total).</li>
+<li>HuggingFace Storage Bucket held job artifacts synced back into <code>competition/artifacts/</code>.</li>
+<li>Claude Code (<code>claude-opus-5-5</code>) wrote the code and ran the jobs. Redacted session log is committed at <code>competition/trajectories/opt-hf-trajectories.tar.gz</code>.</li>
 </ul>
 <p>No partner platform was used (<code>partner_tracks: []</code>).</p>
   </main>
